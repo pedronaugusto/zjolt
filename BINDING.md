@@ -2,7 +2,7 @@
 
 How a new subsystem gets bound, written down so every one of them comes out
 the same shape. This is the contract a change has to satisfy; the *reasons*
-behind most of it are in `README.md` under Design, and are not repeated here.
+behind most of it are in `docs/design.md`, and are not repeated here.
 
 ## Start with recon
 

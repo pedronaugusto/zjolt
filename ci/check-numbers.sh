@@ -113,10 +113,10 @@ claim 'README entry points' README.md \
   '\*\*[0-9]+ C entry points\*\*' "$entry_points"
 claim 'README public headers' README.md \
   '\*\*[0-9]+ headers\*\*' "$headers"
-claim 'README entry points returning an error code' README.md \
-  'returning an error code . none . [0-9]+' "$returns_result"
+claim 'README entry points returning a result' README.md \
+  '\*\*[0-9]+ entry points return a .ZJoltResult.\*\*' "$returns_result"
 claim 'README entry points returning void' README.md \
-  'returning .void. . the large majority . [0-9]+' "$returns_void"
+  '\*\*[0-9]+ return .void.\*\*' "$returns_void"
 claim 'README ABI drift mutations' README.md \
   '[0-9]+ kinds of deliberate drift' "$drift_mutations"
 claim 'README other-guard mutations' README.md \
