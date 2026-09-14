@@ -23,5 +23,6 @@
         "CHANGELOG.md",
         "README.md",
         "UPSTREAM.md",
+        "docs",
     },
 }
