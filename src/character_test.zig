@@ -547,7 +547,7 @@ test "checkCollision answers about a placement without moving the character" {
     try std.testing.expect(here.len > 0);
     try std.testing.expectEqual(world.floor, here[0].body);
     // A body hit names no character, and that is how the two are told apart.
-    try std.testing.expectEqual(zjolt.invalid_character_id, here[0].character_id);
+    try std.testing.expectEqual(zjolt.CharacterId.invalid, here[0].character_id);
 
     // Fifty metres up there is nothing to overlap — and asking neither moved
     // the character nor disturbed the contacts it already had.
@@ -887,7 +887,7 @@ test "a rigid character answers the same three questions about itself" {
     try std.testing.expect(here.len > 0);
     try std.testing.expectEqual(world.floor, here[0].body);
     // Nothing here walks a character-vs-character list, so no hit names one.
-    try std.testing.expectEqual(zjolt.invalid_character_id, here[0].character_id);
+    try std.testing.expectEqual(zjolt.CharacterId.invalid, here[0].character_id);
     try std.testing.expectEqual(standing, character.getPosition());
 
     // The supporting volume crosses in both directions here too. A rigid

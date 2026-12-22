@@ -1,14 +1,12 @@
-//! A downstream consumer of the `zjolt` Zig module.
-//!
-//! It is the README's quick start, and the README QUOTES THIS FILE:
-//! `ci/check-examples.sh` fails the build if the two drift apart. What is
-//! under test is that a consumer can reach the module through `b.dependency`
-//! at all, that the example in the README compiles and runs, and that the
-//! build options zjolt was compiled with are visible from out here.
+//! The README's Usage section, as a program that has to compile and run: a
+//! ball dropped into a world of one gravity and no floor. The tests build and
+//! run this, and the docs check holds README.md's block to the marked region.
+
 const std = @import("std");
 const zjolt = @import("zjolt");
 
-// Which layers exist, and what collides with what. Plain Zig functions.
+/// Which layers exist, and what collides with what: plain Zig functions,
+/// which `zjolt.layersFromType` turns into Jolt's three layer interfaces.
 const Layers = struct {
     pub const static: zjolt.ObjectLayer = 0;
     pub const moving: zjolt.ObjectLayer = 1;
@@ -36,11 +34,10 @@ const Layers = struct {
     }
 };
 
-pub fn main() !void {
-    var gpa_state = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa_state.deinit() == .ok);
-    const gpa = gpa_state.allocator();
+pub fn main(init: std.process.Init) !void {
+    const gpa = init.gpa;
 
+    // --- README:usage ---
     try zjolt.init(.{ .allocator = gpa });
     defer zjolt.deinit();
 
@@ -66,27 +63,9 @@ pub fn main() !void {
         if (update_error.contact_constraints_full) return error.ContactConstraintsFull;
     }
 
-    // The ball began at y = 10 and gravity is the whole point, so this is
-    // what says the library linked here really stepped.
     const transform = system.bodies().getTransform(ball);
+    // --- README:usage ---
+
+    // The ball began at y = 10, so falling is what says the library stepped.
     if (!(transform.position.y < 10)) return error.BallDidNotFall;
-
-    try reportBuild();
-}
-
-/// The half a real program would not have: what a consumer can learn about
-/// the library it linked, checked here because nothing else can check it.
-fn reportBuild() !void {
-    // `options` is a separate module the dependency has to export alongside
-    // `zjolt` itself, and it is what a consumer branches on to know whether
-    // `Real` is 4 or 8 bytes wide. Reaching it from out here is the test.
-    if (zjolt.options.double_precision != (@sizeOf(zjolt.Real) == 8)) {
-        return error.OptionsDisagreeWithLayout;
-    }
-
-    const cpu = zjolt.cpuFeatures();
-    std.debug.print(
-        "zig consumer ok: zjolt {f}, jolt {f}, real {d} bytes, avx2 {}\n",
-        .{ zjolt.version(), zjolt.joltVersion(), @sizeOf(zjolt.Real), cpu.avx2 },
-    );
 }

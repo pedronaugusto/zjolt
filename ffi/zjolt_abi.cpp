@@ -9,7 +9,7 @@
 //
 // The other direction, the C header against a consumer's own declarations,
 // is not checked here: Zig consumers @cImport the header and compare by
-// reflection instead (src/abi_check.zig). What remains for a consumer that
+// reflection instead (src/abi_test.zig). What remains for a consumer that
 // cannot do that is zjoltAbiLayout() — config id, build flags, two scalar
 // widths — enough to refuse a mismatched library.
 //===----------------------------------------------------------------------===//

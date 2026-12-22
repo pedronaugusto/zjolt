@@ -68,15 +68,15 @@ fn hostile(comptime T: type) T {
     return switch (@typeInfo(T)) {
         .pointer => @ptrFromInt(zero),
         .optional => null,
-        .@"enum" => @enumFromInt(zero),
+        .@"enum" => @fromBackingInt(@intCast(zero)),
         else => std.mem.zeroes(T),
     };
 }
 
 fn hostileArgs(comptime Fn: type) std.meta.ArgsTuple(Fn) {
     var args: std.meta.ArgsTuple(Fn) = undefined;
-    inline for (@typeInfo(@TypeOf(args)).@"struct".fields) |f| {
-        @field(args, f.name) = hostile(f.type);
+    inline for (&args) |*arg| {
+        arg.* = hostile(@TypeOf(arg.*));
     }
     return args;
 }
@@ -84,8 +84,8 @@ fn hostileArgs(comptime Fn: type) std.meta.ArgsTuple(Fn) {
 /// Whether an entry point takes a pointer at all. One that does not has no
 /// null to refuse, so the second sweep has nothing to ask of it.
 fn takesPointer(comptime Fn: type) bool {
-    inline for (@typeInfo(Fn).@"fn".params) |p| {
-        const P = p.type orelse continue;
+    inline for (@typeInfo(Fn).@"fn".param_types) |p| {
+        const P = p orelse continue;
         const info = @typeInfo(P);
         if (info == .pointer) return true;
         if (info == .optional and @typeInfo(info.optional.child) == .pointer) return true;
@@ -122,17 +122,17 @@ const Counts = struct {
 fn ownedEntryPoints(comptime m: type, comptime mi: usize) []const []const u8 {
     @setEvalBranchQuota(1_000_000);
     comptime var names: []const []const u8 = &.{};
-    inline for (@typeInfo(m).@"struct".decls) |d| {
-        const Decl = @TypeOf(@field(m, d.name));
+    inline for (@typeInfo(m).@"struct".decl_names) |name| {
+        const Decl = @TypeOf(@field(m, name));
         if (@typeInfo(Decl) != .@"fn") continue;
-        if (@typeInfo(Decl).@"fn".calling_convention == .auto) continue;
-        if (isExcluded(d.name)) continue;
+        if (@typeInfo(Decl).@"fn".attrs.@"callconv" == .auto) continue;
+        if (isExcluded(name)) continue;
         comptime var earlier = false;
         inline for (c.modules, 0..) |other, oi| {
-            if (oi < mi and @hasDecl(other, d.name)) earlier = true;
+            if (oi < mi and @hasDecl(other, name)) earlier = true;
         }
         if (earlier) continue;
-        names = names ++ [_][]const u8{d.name};
+        names = names ++ [_][]const u8{name};
     }
     return names;
 }
@@ -222,12 +222,12 @@ fn sweepNullsModule(comptime m: type, comptime mi: usize) !usize {
 fn outOfRange(comptime E: type) E {
     @setRuntimeSafety(false);
     comptime var max: comptime_int = 0;
-    inline for (@typeInfo(E).@"enum".fields) |f| {
-        if (f.value > max) max = f.value;
+    inline for (@typeInfo(E).@"enum".field_values) |value| {
+        if (value > max) max = value;
     }
     var raw: usize = max + 1;
     _ = &raw;
-    return @enumFromInt(raw);
+    return @fromBackingInt(@intCast(raw));
 }
 
 /// True when `T` is an `extern struct` with at least one enum field — the
@@ -238,8 +238,8 @@ fn outOfRange(comptime E: type) E {
 /// poisoning.
 fn hasEnumField(comptime T: type) bool {
     if (@typeInfo(T) != .@"struct") return false;
-    inline for (@typeInfo(T).@"struct".fields) |f| {
-        if (@typeInfo(f.type) == .@"enum") return true;
+    inline for (@typeInfo(T).@"struct".field_types) |F| {
+        if (@typeInfo(F) == .@"enum") return true;
     }
     return false;
 }
@@ -266,8 +266,9 @@ fn structNeedingStorage(comptime P: type) ?type {
 /// and a host leaving the rest of a settings struct zeroed is unremarkable.
 fn poisoned(comptime T: type) T {
     var out: T = std.mem.zeroes(T);
-    inline for (@typeInfo(T).@"struct".fields) |f| {
-        if (@typeInfo(f.type) == .@"enum") @field(out, f.name) = outOfRange(f.type);
+    const info = @typeInfo(T).@"struct";
+    inline for (info.field_names, info.field_types) |name, F| {
+        if (@typeInfo(F) == .@"enum") @field(out, name) = outOfRange(F);
     }
     return out;
 }
@@ -279,8 +280,8 @@ fn poisoned(comptime T: type) T {
 /// again with the same null/zero arguments would just inflate this sweep's
 /// count without testing anything new.
 fn takesEnum(comptime Fn: type) bool {
-    inline for (@typeInfo(Fn).@"fn".params) |p| {
-        const P = p.type orelse continue;
+    inline for (@typeInfo(Fn).@"fn".param_types) |p| {
+        const P = p orelse continue;
         if (@typeInfo(P) == .@"enum") return true;
         if (structNeedingStorage(P) != null) return true;
     }
@@ -306,19 +307,19 @@ fn liveHandleFor(comptime P: type, system: *core.PhysicsSystem) ?P {
 /// `enumHostileArgs`'s pointers into it are valid for the call's duration
 /// and no longer; the caller owns the storage and builds it per call.
 fn StorageFor(comptime Fn: type) type {
-    const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".fields;
+    const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".field_types;
     comptime var types: [fields.len]type = undefined;
-    inline for (fields, 0..) |f, i| {
-        types[i] = structNeedingStorage(f.type) orelse u0;
+    inline for (fields, 0..) |F, i| {
+        types[i] = structNeedingStorage(F) orelse u0;
     }
-    return std.meta.Tuple(&types);
+    return @Tuple(&types);
 }
 
 fn poisonedStorage(comptime Fn: type) StorageFor(Fn) {
     var storage: StorageFor(Fn) = undefined;
-    const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".fields;
-    inline for (fields, 0..) |f, i| {
-        if (structNeedingStorage(f.type)) |S| {
+    const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".field_types;
+    inline for (fields, 0..) |F, i| {
+        if (structNeedingStorage(F)) |S| {
             storage[i] = poisoned(S);
         } else {
             storage[i] = 0;
@@ -339,15 +340,15 @@ fn enumHostileArgs(
     system: *core.PhysicsSystem,
 ) std.meta.ArgsTuple(Fn) {
     var args: std.meta.ArgsTuple(Fn) = undefined;
-    inline for (@typeInfo(@TypeOf(args)).@"struct".fields, 0..) |f, i| {
-        if (@typeInfo(f.type) == .@"enum") {
-            @field(args, f.name) = outOfRange(f.type);
-        } else if (structNeedingStorage(f.type) != null) {
-            @field(args, f.name) = &storage[i];
-        } else if (liveHandleFor(f.type, system)) |handle| {
-            @field(args, f.name) = handle;
+    inline for (@typeInfo(@TypeOf(args)).@"struct".field_types, 0..) |F, i| {
+        if (@typeInfo(F) == .@"enum") {
+            args[i] = outOfRange(F);
+        } else if (structNeedingStorage(F) != null) {
+            args[i] = &storage[i];
+        } else if (liveHandleFor(F, system)) |handle| {
+            args[i] = handle;
         } else {
-            @field(args, f.name) = hostile(f.type);
+            args[i] = hostile(F);
         }
     }
     return args;
@@ -412,9 +413,7 @@ test "every entry point refuses a call made before init" {
 test "every entry point survives null pointers" {
     @setEvalBranchQuota(1_000_000);
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-    const allocator = gpa.allocator();
+    const allocator = std.testing.allocator;
 
     var bridged = @import("memory.zig").bridge(allocator);
     var desc: core.InitDesc = .{ .allocator = &bridged };

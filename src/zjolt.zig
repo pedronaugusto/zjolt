@@ -103,7 +103,6 @@ pub const ShapeSupportFunction = shape_mod.SupportFunction;
 pub const PolyhedronSubmergedVolumeCalculator = shape_mod.PolyhedronSubmergedVolumeCalculator;
 pub const sortReverseAndStore = shape_mod.sortReverseAndStore;
 pub const countAndSortTrues = shape_mod.countAndSortTrues;
-pub const sub_shape_id_empty = shape_mod.sub_shape_id_empty;
 pub const height_field_no_collision = shape_mod.height_field_no_collision;
 pub const default_active_edge_cos_threshold_angle = shape_mod.default_active_edge_cos_threshold_angle;
 
@@ -178,7 +177,8 @@ pub const AddBatch = batch_mod.AddBatch;
 
 pub const GroupFilter = group_mod.GroupFilter;
 pub const CollisionGroup = group_mod.CollisionGroup;
-pub const collision_group_invalid = group_mod.invalid;
+pub const GroupId = group_mod.GroupId;
+pub const SubGroupId = group_mod.SubGroupId;
 pub const max_sub_groups = group_mod.max_sub_groups;
 
 /// A host-supplied byte stream, for saving and restoring through a caller's own
@@ -289,7 +289,6 @@ pub const ExcludeBody = query_mod.ExcludeBody;
 pub const OnlyObjectLayer = query_mod.OnlyObjectLayer;
 pub const CollidePointHit = query_mod.CollidePointHit;
 pub const QueryShapeFilter = query_mod.ShapeFilter;
-pub const empty_sub_shape_id = query_mod.empty_sub_shape_id;
 pub const HitAction = query_mod.HitAction;
 pub const RayCastSettings = query_mod.RayCastSettings;
 pub const CollideShapeSettings = query_mod.CollideShapeSettings;
@@ -315,7 +314,6 @@ pub const BackFaceMode = character_mod.BackFaceMode;
 pub const CharacterUpdateSettings = character_mod.UpdateSettings;
 pub const defaultCharacterUpdateSettings = character_mod.defaultUpdateSettings;
 pub const CharacterId = character_mod.CharacterId;
-pub const invalid_character_id = character_mod.invalid_character_id;
 pub const CharacterContact = character_mod.CharacterContact;
 pub const CharacterContactSettings = character_mod.CharacterContactSettings;
 pub const CharacterSupportingVolume = character_mod.SupportingVolume;
@@ -446,9 +444,11 @@ pub const SolverBody = constraint_mod.SolverBody;
 pub const SolverBodyPair = constraint_mod.SolverBodyPair;
 pub const StateRecorder = constraint_mod.StateRecorder;
 pub const ConstraintSettings = constraint_mod.ConstraintSettings;
-pub const constraint_part = @import("constraint_part.zig");
+pub const constraint_part = @import("solver_part.zig");
 pub const SkeletalAnimation = ragdoll_mod.SkeletalAnimation;
+pub const AnimatedJointIndex = ragdoll_mod.AnimatedJointIndex;
 pub const SkeletonMapper = ragdoll_mod.SkeletonMapper;
+pub const SkeletonMapperChainIndex = ragdoll_mod.SkeletonMapperChainIndex;
 pub const RagdollSettings = ragdoll_mod.RagdollSettings;
 pub const RagdollPartDesc = ragdoll_mod.RagdollPartDesc;
 pub const RagdollConstraintDesc = ragdoll_mod.RagdollConstraintDesc;
@@ -784,6 +784,7 @@ test {
     _ = debug_mod;
     _ = hair_mod;
     _ = constraint_mod;
+    _ = constraint_part;
     _ = factory_mod;
     _ = @import("integration_test.zig");
     _ = @import("body_test.zig");
@@ -799,6 +800,12 @@ test {
     _ = @import("softbody_test.zig");
     _ = @import("factory_test.zig");
     _ = @import("math_test.zig");
+    _ = @import("math_value_test.zig");
+    _ = @import("query_shape_test.zig");
+    _ = @import("softbody_sim_test.zig");
+    _ = @import("transformed_test.zig");
+    _ = @import("scene_test.zig");
+    _ = @import("constraint_motion_test.zig");
 
     // Mechanical, and it has to be: it calls every entry point in the ABI
     // with nulls, discovered by reflection rather than listed.
@@ -808,14 +815,12 @@ test {
     // type-checked. This walks every public declaration and forces it.
     _ = @import("analysis_test.zig");
 
-    // Test-only: this one @cImport-s the C header. Reached from a test block
-    // and nowhere else, so a normal build never analyses it and the shipped
-    // module stays translate-c-free.
-    _ = @import("abi_check.zig");
+    // Compares every declaration in src/c/ with the translated C header.
+    _ = @import("abi_test.zig");
 }
 
 test "the library reports the build the wrapper was compiled for" {
-    // What abi_check.zig cannot see. It compares this wrapper against the
+    // What abi_test.zig cannot see. It compares this wrapper against the
     // header as THIS build's preprocessor rendered it — which says nothing
     // about whether the library linked here was compiled with the same macros.
     // ZJoltReal and ZJoltObjectLayer change width with those macros, so a
@@ -878,7 +883,7 @@ test "the reported instruction set is Jolt's own implication order" {
     // One of the two vector back ends is always compiled in: Vec4 and Quat
     // have an SSE form and a NEON form, and the scalar fallback is the third.
     // On the two architectures zjolt is built for, one of these holds.
-    const arch = @import("builtin").cpu.arch;
+    const arch = @import("builtin").target.cpu.arch;
     if (arch.isX86()) try std.testing.expect(cpu.sse);
     if (arch.isAARCH64()) try std.testing.expect(cpu.neon);
 
@@ -887,7 +892,7 @@ test "the reported instruction set is Jolt's own implication order" {
 }
 
 test "version reporting is wired up" {
-    // Against the mirrored constants rather than literals: abi_check.zig
+    // Against the mirrored constants rather than literals: abi_test.zig
     // already ties those to the header's ZJOLT_VERSION_* macros, so this
     // completes the chain library -> Zig mirror -> header without a third
     // copy of the number that would need editing when a version is cut.
@@ -907,10 +912,10 @@ test "every result has its own name, and none falls through" {
     // as named. Two of twelve had been forgotten. Naming the fallthrough, and
     // requiring the names to be distinct, is what makes the check say what it
     // claims to.
-    const fields = @typeInfo(core.Result).@"enum".fields;
-    var seen: [fields.len][]const u8 = undefined;
-    inline for (fields, 0..) |field, i| {
-        const name = resultName(@enumFromInt(field.value));
+    const values = @typeInfo(core.Result).@"enum".field_values;
+    var seen: [values.len][]const u8 = undefined;
+    inline for (values, 0..) |value, i| {
+        const name = resultName(@fromBackingInt(@intCast(value)));
         try std.testing.expect(name.len > 0);
         try std.testing.expect(!std.mem.eql(u8, name, "unknown result"));
         for (seen[0..i]) |earlier| {
@@ -926,6 +931,6 @@ test "the published package version is the header's version" {
     // the .zon's own string through, so nothing here is a third copy.
     const v = version();
     var buf: [32]u8 = undefined;
-    const printed = try std.fmt.bufPrint(&buf, "{f}", .{v});
+    const printed = try std.mem.print(&buf, "{f}", .{v});
     try std.testing.expectEqualStrings(options.package_version, printed);
 }

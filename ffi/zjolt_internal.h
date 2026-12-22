@@ -1303,7 +1303,7 @@ inline void BodyDescDefaults(ZJoltBodyDesc *desc) {
   desc->linear_velocity = ToC(defaults.mLinearVelocity);
   desc->angular_velocity = ToC(defaults.mAngularVelocity);
   desc->shape = nullptr;
-  // Not all-zero: "no group" is ZJOLT_COLLISION_GROUP_INVALID, and 0 is a
+  // Not all-zero: "no group" is ZJOLT_GROUP_ID_INVALID, and 0 is a
   // perfectly good group id.
   desc->collision_group.filter = nullptr;
   desc->collision_group.group_id = defaults.mCollisionGroup.GetGroupID();

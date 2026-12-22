@@ -7,15 +7,14 @@
 
 const std = @import("std");
 const c = @import("c/shape.zig");
+const foreign = @import("c/foreign.zig");
 const err = @import("error.zig");
 const material_mod = @import("material.zig");
 const math = @import("math.zig");
-const transformed_mod = @import("transformed.zig");
 const stream_mod = @import("stream.zig");
 
 pub const SubType = c.ShapeSubType;
 pub const PhysicsMaterial = material_mod.PhysicsMaterial;
-pub const TransformedShape = transformed_mod.TransformedShape;
 pub const MeshBuildQuality = c.MeshBuildQuality;
 
 /// Vertices `Shape.supportingFace` can report in one call. Jolt's own
@@ -54,13 +53,6 @@ pub const height_field_no_collision: f32 = std.math.floatMax(f32);
 pub const auto_min_height_value: f32 = 1.0e15;
 pub const auto_max_height_value: f32 = -1.0e15;
 
-/// The sub-shape id meaning "the shape itself, no leaf below it".
-///
-/// Required rather than convenient: Jolt asserts on any other value for a
-/// shape that has no leaves, so `sphere.material(0)` aborts a build with
-/// asserts on. @see `Shape.material`.
-pub const sub_shape_id_empty: c.SubShapeId = c.sub_shape_id_empty;
-
 /// Pops `bits` bits off the front of `id`, parents before children -- the
 /// decode direction of `SubShapeIdCreator.push`. Returns the popped value
 /// and what remains of `id`; feed the remainder back in to decode the next
@@ -72,7 +64,7 @@ pub fn popSubShapeId(
     bits: u32,
 ) err.Error!struct { value: u32, remainder: c.SubShapeId } {
     var value: u32 = 0;
-    var remainder: c.SubShapeId = 0;
+    var remainder: c.SubShapeId = .empty;
     try err.check(c.zjoltSubShapeIdPopID(id, bits, &value, &remainder));
     return .{ .value = value, .remainder = remainder };
 }
@@ -146,8 +138,8 @@ pub const Shape = struct {
     /// one that mutates a COMPOUND's structure, takes it as `const
     /// ZJoltShape *` or reaches it through `MutableCompound` below.
     /// `setUserData`/`setDensity` are the two exceptions — plain
-    /// non-const setters on every shape kind — so those two `@constCast`
-    /// at the call site rather than widen this field.
+    /// non-const setters on every shape kind — so those two drop
+    /// the `const` at the call rather than widen this field.
     handle: *const c.Shape,
 
     //=========================================================================
@@ -564,7 +556,7 @@ pub const Shape = struct {
     /// beyond `compoundChildCount`.
     pub fn setCompoundChildUserData(self: Shape, index: u32, user_data: u32) err.Error!void {
         try err.check(
-            c.zjoltShapeCompoundSetChildUserData(@constCast(self.handle), index, user_data),
+            c.zjoltShapeCompoundSetChildUserData(foreign.mutable(self.handle), index, user_data),
         );
     }
 
@@ -574,7 +566,7 @@ pub const Shape = struct {
     /// `SubShapeIdCreator` instead. `error.InvalidArgument` if this is
     /// not a compound, or `index` is at or beyond `compoundChildCount`.
     pub fn subShapeIDFromIndex(self: Shape, index: u32) err.Error!c.SubShapeId {
-        var out: c.SubShapeId = 0;
+        var out: c.SubShapeId = .empty;
         try err.check(c.zjoltShapeGetSubShapeIDFromIndex(self.handle, index, &out));
         return out;
     }
@@ -597,7 +589,7 @@ pub const Shape = struct {
         sub_shape_id: c.SubShapeId,
     ) err.Error!struct { index: u32, remainder: c.SubShapeId } {
         var index: u32 = 0;
-        var remainder: c.SubShapeId = 0;
+        var remainder: c.SubShapeId = .empty;
         try err.check(c.zjoltShapeGetSubShapeIndexFromID(
             self.handle,
             sub_shape_id,
@@ -716,7 +708,7 @@ pub const Shape = struct {
     }
 
     pub fn setUserData(self: Shape, user_data: u64) void {
-        c.zjoltShapeSetUserData(@constCast(self.handle), user_data);
+        c.zjoltShapeSetUserData(foreign.mutable(self.handle), user_data);
     }
 
     //=========================================================================
@@ -731,7 +723,7 @@ pub const Shape = struct {
     /// shape; one built without a material answers with the shared
     /// default — compare `PhysicsMaterial.default()` to tell apart.
     /// `sub_shape_id` comes from a hit or contact manifold, not one
-    /// composed by hand; pass `sub_shape_id_empty` for a shape with no
+    /// composed by hand; pass `SubShapeId.empty` for a shape with no
     /// leaves. Borrowed, `addRef` to outlive this shape.
     pub fn material(self: Shape, sub_shape_id: c.SubShapeId) ?PhysicsMaterial {
         const handle = c.zjoltShapeGetMaterial(self.handle, sub_shape_id) orelse
@@ -746,7 +738,7 @@ pub const Shape = struct {
     /// `new_material`; `error.InvalidArgument` for a non-convex shape.
     pub fn setMaterial(self: Shape, new_material: ?PhysicsMaterial) err.Error!void {
         try err.check(c.zjoltShapeSetMaterial(
-            @constCast(self.handle),
+            foreign.mutable(self.handle),
             if (new_material) |m| m.handle else null,
         ));
     }
@@ -815,7 +807,7 @@ pub const Shape = struct {
     /// does not until it is rebuilt or given a mass override. Same
     /// `error.InvalidArgument` restriction as `density`.
     pub fn setDensity(self: Shape, new_density: f32) err.Error!void {
-        try err.check(c.zjoltShapeSetDensity(@constCast(self.handle), new_density));
+        try err.check(c.zjoltShapeSetDensity(foreign.mutable(self.handle), new_density));
     }
 
     /// This shape's support function for GJK/EPA (`geometry.zig`), placed
@@ -1093,7 +1085,7 @@ pub const Shape = struct {
     /// `material` and friends could safely be given — every shape kind
     /// but a compound just asserts on a bad id instead of reporting it.
     /// For a shape with no leaves, valid means exactly
-    /// `sub_shape_id_empty`. A mesh/height field checks only structural
+    /// `SubShapeId.empty`. A mesh/height field checks only structural
     /// well-formedness, not that the id names a real triangle or quad.
     pub fn isSubShapeIDValid(self: Shape, sub_shape_id: c.SubShapeId) bool {
         return c.zjoltShapeIsSubShapeIDValid(self.handle, sub_shape_id);
@@ -1103,7 +1095,7 @@ pub const Shape = struct {
     /// `sub_shape_id`, both relative to this shape's own center of mass.
     /// A face normal, not a vertex or edge one — for a hit's contact
     /// normal use `-penetration_axis` from the hit itself. `sub_shape_id`
-    /// follows `material`'s rule: pass `sub_shape_id_empty` for a shape
+    /// follows `material`'s rule: pass `SubShapeId.empty` for a shape
     /// with no leaves.
     pub fn surfaceNormal(
         self: Shape,
@@ -1156,44 +1148,9 @@ pub const Shape = struct {
         return err.filled(out_vertices, count);
     }
 
-    pub const SubShapeTransformedShapeOptions = struct {
-        /// The child's transform relative to this shape's own center of
-        /// mass. Null keeps the origin / no rotation — the usual choice when
-        /// this shape is not itself placed in the world yet.
-        position: ?math.Vec3 = null,
-        rotation: ?math.Quat = null,
-        /// Null keeps (1, 1, 1).
-        scale: ?math.Vec3 = null,
-    };
-
-    /// The direct child at `sub_shape_id`, as a fresh `TransformedShape` —
-    /// `deinit` it when done. For a shape with no children this is the shape
-    /// itself, wrapped at the given placement.
-    ///
-    /// The returned value's body id is always `invalid_body_id`: this
-    /// relates two shapes, and there is no body on either side of it.
-    pub fn subShapeTransformedShape(
-        self: Shape,
-        sub_shape_id: c.SubShapeId,
-        opts: SubShapeTransformedShapeOptions,
-    ) err.Error!struct { shape: TransformedShape, remainder: c.SubShapeId } {
-        var handle: *c.TransformedShape = undefined;
-        var remainder: c.SubShapeId = 0;
-        try err.check(c.zjoltShapeGetSubShapeTransformedShape(
-            self.handle,
-            sub_shape_id,
-            optionalPtr(math.Vec3, &opts.position),
-            optionalPtr(math.Quat, &opts.rotation),
-            optionalPtr(math.Vec3, &opts.scale),
-            &handle,
-            &remainder,
-        ));
-        return .{ .shape = .{ .handle = handle }, .remainder = remainder };
-    }
-
     /// The innermost real shape at `sub_shape_id`, drilling through every
     /// compound and decoration — the identity-transform counterpart of
-    /// `subShapeTransformedShape`.
+    /// `TransformedShape.initSubShape`.
     ///
     /// Borrowed: valid as long as this shape is — `addRef` to outlive it.
     /// Null if `sub_shape_id` did not resolve to a leaf, rather than an assert.
@@ -1201,7 +1158,7 @@ pub const Shape = struct {
         self: Shape,
         sub_shape_id: c.SubShapeId,
     ) ?struct { shape: Shape, remainder: c.SubShapeId } {
-        var remainder: c.SubShapeId = 0;
+        var remainder: c.SubShapeId = .empty;
         const handle = c.zjoltShapeGetLeafShape(self.handle, sub_shape_id, &remainder) orelse
             return null;
         return .{ .shape = .{ .handle = handle }, .remainder = remainder };
@@ -1364,7 +1321,7 @@ pub const Shape = struct {
         local_position: math.Vec3,
     ) err.Error!?struct { position: math.Vec3, sub_shape_id: c.SubShapeId } {
         var position: math.Vec3 = undefined;
-        var sub_shape_id: c.SubShapeId = 0;
+        var sub_shape_id: c.SubShapeId = .empty;
         var found: bool = false;
         try err.check(c.zjoltShapeHeightFieldProjectOntoSurface(
             self.handle,
@@ -1442,7 +1399,7 @@ pub const Shape = struct {
         if (heights.len < @as(usize, size_x) * size_y)
             return err.Error.InvalidArgument;
         try err.check(c.zjoltShapeHeightFieldSetHeights(
-            @constCast(self.handle),
+            foreign.mutable(self.handle),
             x,
             y,
             size_x,
@@ -1500,7 +1457,7 @@ pub const Shape = struct {
         if (material_list.len > handles.len) return err.Error.InvalidArgument;
         for (material_list, 0..) |m, i| handles[i] = m.handle;
         try err.check(c.zjoltShapeHeightFieldSetMaterials(
-            @constCast(self.handle),
+            foreign.mutable(self.handle),
             x,
             y,
             size_x,

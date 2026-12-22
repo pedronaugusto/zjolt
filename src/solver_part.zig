@@ -2230,15 +2230,15 @@ fn forceAnalysis(comptime T: type, comptime depth: u8) void {
     if (depth == 0) return;
 
     const decls = switch (@typeInfo(T)) {
-        .@"struct" => |s| s.decls,
-        .@"union" => |u| u.decls,
-        .@"enum" => |e| e.decls,
-        .@"opaque" => |o| o.decls,
+        .@"struct" => |s| s.decl_names,
+        .@"union" => |u| u.decl_names,
+        .@"enum" => |e| e.decl_names,
+        .@"opaque" => |o| o.decl_names,
         else => return,
     };
 
-    inline for (decls) |d| {
-        const field = @field(T, d.name);
+    inline for (decls) |name| {
+        const field = @field(T, name);
         const FieldType = @TypeOf(field);
 
         if (FieldType == type) {

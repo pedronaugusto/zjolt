@@ -248,5 +248,5 @@ test "a refused rotateVector still leaves the C library's own message behind" {
     );
     // The refusal went through the entry point rather than being invented in
     // Zig, which is the only reason there is a sentence here at all.
-    try std.testing.expect(std.mem.indexOf(u8, zjolt.lastError(), "unit length") != null);
+    try std.testing.expect(std.mem.find(u8, zjolt.lastError(), "unit length") != null);
 }

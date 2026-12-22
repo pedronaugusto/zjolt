@@ -1064,7 +1064,7 @@ void zjoltSoftBodyDescInit(ZJoltSoftBodyDesc *desc) {
 
   *desc = ZJoltSoftBodyDesc{};
   desc->shared_settings = nullptr;
-  // Not all-zero: "no group" is ZJOLT_COLLISION_GROUP_INVALID, and 0 is a
+  // Not all-zero: "no group" is ZJOLT_GROUP_ID_INVALID, and 0 is a
   // perfectly good group id.
   desc->collision_group.filter = nullptr;
   desc->collision_group.group_id = defaults.mCollisionGroup.GetGroupID();

@@ -13,7 +13,6 @@
 //! Jolt's broad phase is single precision, matching its own narrow-phase entry
 //! points.
 
-const std = @import("std");
 const c = @import("c/broadphase.zig");
 const err = @import("error.zig");
 const math = @import("math.zig");

@@ -743,8 +743,8 @@ const SyntheticContact = struct {
 
         self.hits_added += 1;
         system_mod.addSimCollideHit(collector, id2, .{
-            .sub_shape_id1 = zjolt.sub_shape_id_empty,
-            .sub_shape_id2 = zjolt.sub_shape_id_empty,
+            .sub_shape_id1 = zjolt.SubShapeId.empty,
+            .sub_shape_id2 = zjolt.SubShapeId.empty,
             .contact_point_on_1 = zjolt.vec3(0, 0, 0),
             .contact_point_on_2 = zjolt.vec3(0, 0, 0),
             .penetration_axis = zjolt.vec3(0, 1, 0),
@@ -852,8 +852,8 @@ const EarlyOutProbe = struct {
 
         // Identical to the hit the test above adds, and this one must not land.
         system_mod.addSimCollideHit(collector, id2, .{
-            .sub_shape_id1 = zjolt.sub_shape_id_empty,
-            .sub_shape_id2 = zjolt.sub_shape_id_empty,
+            .sub_shape_id1 = zjolt.SubShapeId.empty,
+            .sub_shape_id2 = zjolt.SubShapeId.empty,
             .contact_point_on_1 = zjolt.vec3(0, 0, 0),
             .contact_point_on_2 = zjolt.vec3(0, 0, 0),
             .penetration_axis = zjolt.vec3(0, 1, 0),

@@ -6,6 +6,7 @@
 //! test file (`tree_test.zig`); neither depends on the other.
 
 const c = @import("c/tree.zig");
+const foreign = @import("c/foreign.zig");
 const system_c = @import("c/system.zig");
 const err = @import("error.zig");
 const math_mod = @import("math.zig");
@@ -207,7 +208,7 @@ pub const AABBTreeBuffer = struct {
         var ptr: ?[*]const u8 = null;
         var size: usize = 0;
         c.zjoltAABBTreeBufferGetData(self.handle, &ptr, &size);
-        return if (ptr) |p| p[0..size] else &.{};
+        return foreign.span(ptr, size);
     }
 
     pub fn nodeHeader(self: AABBTreeBuffer) err.Error!AABBTreeNodeHeader {
@@ -438,6 +439,9 @@ pub const IslandBuilder = struct {
 // uses, so a host driving one can drive this too.
 //=============================================================================
 
+/// A body of a constraint, by its index in the host's active body list.
+pub const ActiveBody = struct { index: u32, dynamic: bool };
+
 /// `LargeIslandSplitter::cNumSplits` / `cNonParallelSplitIdx`: how many
 /// parallel splits fit in one `u32` mask, and the reserved index for a body
 /// that could not join any of the other 31 without colliding with itself.
@@ -472,35 +476,33 @@ pub const SplitMasks = struct {
     /// for. Assigns both bodies to the lowest split index neither already
     /// occupies, or just the one body if the other is not dynamic or out
     /// of range for this splitter. Returns the split index assigned.
-    pub fn assignSplit(
-        self: SplitMasks,
-        body1_index: u32,
-        body1_dynamic: bool,
-        body2_index: u32,
-        body2_dynamic: bool,
-    ) u32 {
-        const active1 = body1_dynamic and body1_index < self.masks.len;
-        const active2 = body2_dynamic and body2_index < self.masks.len;
-        if (!active1) return self.assignOne(body2_index);
-        if (!active2) return self.assignOne(body1_index);
+    pub fn assignSplit(self: SplitMasks, bodies: [2]ActiveBody) u32 {
+        if (!self.holds(bodies[0])) return self.assignOne(bodies[1].index);
+        if (!self.holds(bodies[1])) return self.assignOne(bodies[0].index);
 
-        const trailing: u32 = @intCast(@ctz(~(self.masks[body1_index] | self.masks[body2_index])));
+        const first = &self.masks[bodies[0].index];
+        const second = &self.masks[bodies[1].index];
+        const trailing: u32 = @ctz(~(first.* | second.*));
         const split = @min(trailing, non_parallel_split_index);
-        const bit = @as(u32, 1) << @as(u5, @intCast(split));
-        self.masks[body1_index] |= bit;
-        self.masks[body2_index] |= bit;
+        const bit = @as(u32, 1) << @intCast(split);
+        first.* |= bit;
+        second.* |= bit;
         return split;
+    }
+
+    fn holds(self: SplitMasks, body: ActiveBody) bool {
+        return body.dynamic and body.index < self.masks.len;
     }
 
     /// `Constraint::BuildIslandSplits` for a single-body constraint — what
     /// `VehicleConstraint`'s override calls
     /// `LargeIslandSplitter::AssignToNonParallelSplit` for: pins
-    /// `body_index` to the reserved non-parallel split. A no-op, still
-    /// returning `non_parallel_split_index`, if `dynamic` is false or
-    /// `body_index` is out of range for this splitter.
-    pub fn assignToNonParallelSplit(self: SplitMasks, body_index: u32, dynamic: bool) u32 {
-        if (dynamic and body_index < self.masks.len) {
-            self.masks[body_index] |= @as(u32, 1) << @as(u5, @intCast(non_parallel_split_index));
+    /// `body` to the reserved non-parallel split. A no-op, still returning
+    /// `non_parallel_split_index`, if it is not dynamic or out of range for
+    /// this splitter.
+    pub fn assignToNonParallelSplit(self: SplitMasks, body: ActiveBody) u32 {
+        if (self.holds(body)) {
+            self.masks[body.index] |= @as(u32, 1) << @as(u5, @intCast(non_parallel_split_index));
         }
         return non_parallel_split_index;
     }

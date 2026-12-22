@@ -6,7 +6,6 @@
 //! nothing to drift. `src/c.zig` lists every one of these and is what the ABI
 //! cross-check and the misuse sweep walk.
 
-const std = @import("std");
 const core = @import("core.zig");
 const query = @import("query.zig");
 const transformed = @import("transformed.zig");
@@ -124,9 +123,7 @@ pub extern fn zjoltCharacterGetInnerBodyId(character: *const Character) BodyId;
 
 pub extern fn zjoltCharacterSetInnerBodyShape(character: *Character, shape: *const Shape) Result;
 
-pub const CharacterId = u32;
-
-pub const character_id_invalid: CharacterId = 0xffff_ffff;
+pub const CharacterId = enum(u32) { invalid = 0xffff_ffff, _ };
 
 pub extern fn zjoltCharacterGetId(character: *const Character) CharacterId;
 

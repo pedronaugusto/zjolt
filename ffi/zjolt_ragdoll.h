@@ -39,11 +39,15 @@ typedef struct ZJoltSkeletonPose ZJoltSkeletonPose;
 /// A skinned animation: keyframed local-space rotation/translation per
 /// animated joint, sampled onto a ZJoltSkeletonPose. Reference counted.
 typedef struct ZJoltSkeletalAnimation ZJoltSkeletalAnimation;
+/// A joint of an animation, which is not the index of a skeleton's joint.
+typedef uint32_t ZJoltAnimatedJointIndex;
 
 /// A correspondence between the joints of two skeletons, and the poses that
 /// can be pushed across it. Reference counted. Built once with
 /// zjoltSkeletonMapperInitialize and then read-only on every frame it maps.
 typedef struct ZJoltSkeletonMapper ZJoltSkeletonMapper;
+/// A run of joints the mapper maps as one, from 0 up to its chain count.
+typedef uint32_t ZJoltSkeletonMapperChainIndex;
 
 /// The reusable template a ragdoll is spawned from: a skeleton plus one body
 /// part per joint. Reference counted; see the file comment above for why this
@@ -211,7 +215,7 @@ ZJOLT_API uint32_t zjoltSkeletalAnimationGetRefCount(
 /// index. `name` is copied, and is what zjoltSkeletalAnimationSample looks up
 /// in the pose's skeleton — it need not match one yet.
 ZJOLT_API ZJoltResult zjoltSkeletalAnimationAddAnimatedJoint(
-    ZJoltSkeletalAnimation *animation, const char *name, uint32_t *out_index);
+    ZJoltSkeletalAnimation *animation, const char *name, ZJoltAnimatedJointIndex *out_index);
 
 /// 0 if `animation` is NULL.
 ZJOLT_API uint32_t zjoltSkeletalAnimationGetAnimatedJointCount(
@@ -220,23 +224,23 @@ ZJOLT_API uint32_t zjoltSkeletalAnimationGetAnimatedJointCount(
 /// Borrowed; valid until the animation is destroyed. "" if `animation` is
 /// NULL or `joint_index` is out of range.
 ZJOLT_API const char *zjoltSkeletalAnimationGetAnimatedJointName(
-    const ZJoltSkeletalAnimation *animation, uint32_t joint_index);
+    const ZJoltSkeletalAnimation *animation, ZJoltAnimatedJointIndex joint_index);
 
 /// Appends a keyframe to animated joint `joint_index`. Keyframes must be
 /// added in non-decreasing `time` order: zjoltSkeletalAnimationSample does a
 /// binary search over them that assumes it, and Jolt does not check.
 ZJOLT_API ZJoltResult zjoltSkeletalAnimationAddKeyframe(
-    ZJoltSkeletalAnimation *animation, uint32_t joint_index, float time,
+    ZJoltSkeletalAnimation *animation, ZJoltAnimatedJointIndex joint_index, float time,
     const ZJoltQuat *rotation, const ZJoltVec3 *translation);
 
 /// 0 if `animation` is NULL or `joint_index` is out of range.
 ZJOLT_API uint32_t zjoltSkeletalAnimationGetKeyframeCount(
-    const ZJoltSkeletalAnimation *animation, uint32_t joint_index);
+    const ZJoltSkeletalAnimation *animation, ZJoltAnimatedJointIndex joint_index);
 
 /// Fails with ZJOLT_RESULT_INVALID_ARGUMENT if `joint_index` or
 /// `keyframe_index` is out of range.
 ZJOLT_API ZJoltResult zjoltSkeletalAnimationGetKeyframe(
-    const ZJoltSkeletalAnimation *animation, uint32_t joint_index,
+    const ZJoltSkeletalAnimation *animation, ZJoltAnimatedJointIndex joint_index,
     uint32_t keyframe_index, float *out_time, ZJoltQuat *out_rotation,
     ZJoltVec3 *out_translation);
 
@@ -355,18 +359,20 @@ ZJOLT_API uint32_t zjoltSkeletonMapperGetChainCount(
 /// The length of chain `chain_index`'s two joint-index runs: skeleton 1's and
 /// skeleton 2's. Both 0 if `mapper` is NULL or `chain_index` is past the end.
 ZJOLT_API void zjoltSkeletonMapperGetChainJointCounts(
-    const ZJoltSkeletonMapper *mapper, uint32_t chain_index,
+    const ZJoltSkeletonMapper *mapper, ZJoltSkeletonMapperChainIndex chain_index,
     uint32_t *out_count1, uint32_t *out_count2);
 
 /// One joint index of chain `chain_index`'s skeleton-1 run. -1 if `mapper` is
 /// NULL or either index is out of range.
 ZJOLT_API int32_t zjoltSkeletonMapperGetChainJointIndex1(
-    const ZJoltSkeletonMapper *mapper, uint32_t chain_index, uint32_t index);
+    const ZJoltSkeletonMapper *mapper,
+    ZJoltSkeletonMapperChainIndex chain_index, uint32_t index);
 
 /// One joint index of chain `chain_index`'s skeleton-2 run. -1 if `mapper` is
 /// NULL or either index is out of range.
 ZJOLT_API int32_t zjoltSkeletonMapperGetChainJointIndex2(
-    const ZJoltSkeletonMapper *mapper, uint32_t chain_index, uint32_t index);
+    const ZJoltSkeletonMapper *mapper,
+    ZJoltSkeletonMapperChainIndex chain_index, uint32_t index);
 
 /// How many joints of skeleton 2 could not be mapped to skeleton 1 at all. 0
 /// before zjoltSkeletonMapperInitialize.
@@ -374,10 +380,10 @@ ZJOLT_API uint32_t zjoltSkeletonMapperGetUnmappedCount(
     const ZJoltSkeletonMapper *mapper);
 
 /// One unmapped joint of skeleton 2: its own index and its parent's, both in
-/// skeleton 2. `parent_joint_index` is -1 for one with no parent.
+/// skeleton 2. `parent` is -1 for one with no parent.
 typedef struct ZJoltSkeletonMapperUnmapped {
-  int32_t joint_index;
-  int32_t parent_joint_index;
+  int32_t joint;
+  int32_t parent;
 } ZJoltSkeletonMapperUnmapped;
 
 /// Fails with ZJOLT_RESULT_INVALID_ARGUMENT if `mapper` is NULL or `index` is

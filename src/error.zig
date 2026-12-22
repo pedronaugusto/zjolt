@@ -2,7 +2,7 @@
 //! result enum to an error set, and its count to a slice.
 
 const std = @import("std");
-const c = @import("c/core.zig");
+const c = @import("c/result.zig");
 
 pub const Error = error{
     /// A call was made before `init`, or after `deinit`.
@@ -42,7 +42,7 @@ pub const Error = error{
 /// The switch is exhaustive over `c.Result` with no `else` branch: adding a
 /// result to the C enum without handling it here is a compile error. The
 /// enumerator values themselves are checked against the header by
-/// `abi_check.zig`.
+/// `abi_test.zig`.
 pub fn check(result: c.Result) Error!void {
     return switch (result) {
         .ok => {},
@@ -77,7 +77,7 @@ pub fn filled(buffer: anytype, count: usize) Error!Slice(@TypeOf(buffer)) {
 fn Slice(comptime Buffer: type) type {
     const ptr = @typeInfo(Buffer).pointer;
     const child = if (ptr.size == .one) @typeInfo(ptr.child).array.child else ptr.child;
-    return if (ptr.is_const) []const child else []child;
+    return if (ptr.attrs.@"const") []const child else []child;
 }
 
 /// Borrowed, static description of a result, for logging.
@@ -105,7 +105,7 @@ pub fn lastError() [:0]const u8 {
 // the set is unreachable. `zjolt.zig` holds the same walk over `resultName`.
 //=============================================================================
 
-const result_fields = @typeInfo(c.Result).@"enum".fields;
+const result_info = @typeInfo(c.Result).@"enum";
 
 test "filled refuses a count its buffer cannot hold and hands back the prefix otherwise" {
     var buffer: [4]u32 = .{ 1, 2, 3, 4 };
@@ -122,11 +122,11 @@ test "filled refuses a count its buffer cannot hold and hands back the prefix ot
 }
 
 test "check turns ok into success and every other result into an error of its own" {
-    var seen: [result_fields.len]anyerror = undefined;
+    var seen: [result_info.field_names.len]anyerror = undefined;
     var count: usize = 0;
 
-    inline for (result_fields) |field| {
-        const result: c.Result = @enumFromInt(field.value);
+    inline for (result_info.field_values) |value| {
+        const result: c.Result = @fromBackingInt(@intCast(value));
         if (result == .ok) {
             try check(result);
         } else if (check(result)) |_| {
@@ -141,6 +141,6 @@ test "check turns ok into success and every other result into an error of its ow
     // Both directions. The first says every failing result produced an error;
     // the second says every error in the set was produced by one, which is
     // what makes an error nothing can raise a failure rather than dead code.
-    try std.testing.expectEqual(result_fields.len - 1, count);
-    try std.testing.expectEqual(@typeInfo(Error).error_set.?.len, count);
+    try std.testing.expectEqual(result_info.field_names.len - 1, count);
+    try std.testing.expectEqual(@typeInfo(Error).error_set.error_names.?.len, count);
 }

@@ -252,287 +252,160 @@ const zjolt_ffi_sources = [_][]const u8{
     "ffi/zjolt_tree.cpp",
 };
 
+/// How the C++ was built. Every ABI- or behaviour-affecting option is mirrored
+/// into the `zjolt_options` module, so the wrapper can never disagree with the
+/// library it links; `zjoltInitWithConfig` checks the two at run time as well.
+const Options = struct {
+    shared: bool = false,
+    enable_asserts: bool,
+    sanitize_c: bool = false,
+    double_precision: bool = false,
+    object_layer_bits: u8 = 16,
+    cross_platform_deterministic: bool = false,
+    debug_renderer: bool = false,
+    profile: bool = false,
+    cpu_compute: bool = true,
+    object_stream: bool = true,
+    track_simulation_stats: bool = false,
+    track_broadphase_stats: bool = false,
+    external_profile: bool = false,
+    track_narrowphase_stats: bool = false,
+};
+
+/// What a project that depends on zjolt builds: the `zjolt` C library (Jolt
+/// plus the C boundary in ffi/) and the `zjolt` module over it.
+///
+/// No -Dsimd: Jolt reads the compiler's own __AVX2__ and friends, so `-Dcpu=`
+/// already is the lever, and zjoltCpuFeatures reports what a build resolved to.
 pub fn build(b: *std.Build) void {
-    // No -Dsimd here on purpose: Jolt reads the compiler's own __AVX2__ and
-    // friends, so `-Dcpu=` already IS the lever, and zjoltCpuFeatures reports
-    // what a build resolved to. README "The instruction set is the target's".
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-
-    const options = .{
-        .shared = b.option(
-            bool,
-            "shared",
-            "Build the C library as a shared object",
-        ) orelse false,
-        .enable_asserts = b.option(
-            bool,
-            "enable_asserts",
-            "Keep Jolt's internal asserts (defaults to on in Debug)",
-        ) orelse (optimize == .Debug),
-        // Off by default, and deliberately NOT tied to `optimize`.
-        //
-        // Zig's full C sanitizer emits calls into a runtime that is linked
-        // only into a compilation that is itself sanitized. Defaulting it on
-        // in Debug means a consumer who writes `b.dependency("zjolt", .{})` —
-        // forgetting to forward `optimize`, the most common Zig packaging
-        // mistake — gets a Debug zjolt inside a release executable and a link
-        // failure reading `undefined symbol: __ubsan_handle_shift_out_of_bounds`,
-        // which names nothing they can act on.
-        //
-        // zjolt's own suite turns it on explicitly instead: `ci/run.sh` and CI
-        // both pass `-Dsanitize_c=true` for the Debug runs. A library should
-        // not decide that its consumers are running a sanitizer.
-        .sanitize_c = b.option(
-            bool,
-            "sanitize_c",
-            "Compile the C and C++ with Zig's undefined-behaviour sanitizer",
-        ) orelse false,
-        .double_precision = b.option(
-            bool,
-            "double_precision",
-            "Store world positions as doubles (JPH_DOUBLE_PRECISION), for large worlds",
-        ) orelse false,
-        .object_layer_bits = b.option(
-            u8,
-            "object_layer_bits",
-            "Width of an object layer, 16 or 32 (JPH_OBJECT_LAYER_BITS)",
-        ) orelse 16,
-        .cross_platform_deterministic = b.option(
-            bool,
-            "cross_platform_deterministic",
-            "Trade speed for bit-identical results across platforms (JPH_CROSS_PLATFORM_DETERMINISTIC)",
-        ) orelse false,
-        // Off by default: JPH_DEBUG_RENDERER pulls DebugRenderer.cpp,
-        // DebugRendererSimple.cpp and every shape's Draw() out of the empty
-        // translation unit they otherwise compile to, which is code most
-        // consumers never call.
-        //
-        // The declared C surface in ffi/zjolt_debug.h does not move with this
-        // flag — every entry point exists either way and reports
-        // ZJOLT_RESULT_UNSUPPORTED when it is off — so this is the one
-        // build-affecting option that is not also folded into ZJOLT_CONFIG_ID
-        // in zjolt_core.h: nothing it changes is observable through the
-        // header a consumer compiles against.
-        .debug_renderer = b.option(
-            bool,
-            "debug_renderer",
-            "Build Jolt's debug-draw geometry collection (JPH_DEBUG_RENDERER)",
-        ) orelse false,
-        // Off by default, same reasoning as debug_renderer: JPH_PROFILE_ENABLED
-        // instruments every JPH_PROFILE scope Jolt's own source places, which
-        // is per-step overhead most consumers never asked for.
-        //
-        // The declared surface in ffi/zjolt_reflect.h does not move with this
-        // flag — every zjoltProfiler*/zjoltProfileThread*/zjoltProfileMeasurement*
-        // entry point exists either way and reports ZJOLT_RESULT_UNSUPPORTED
-        // when it is off — so, like debug_renderer, this is not folded into
-        // ZJOLT_CONFIG_ID.
-        .profile = b.option(
-            bool,
-            "profile",
-            "Build Jolt's profiler (JPH_PROFILE_ENABLED)",
-        ) orelse false,
-        // On by default, and it costs a graphics SDK exactly nothing: this is
-        // Jolt's own CPU implementation of its compute interface, which is what
-        // the hair solver runs on when the host has no device to lend. Turning
-        // it off does not remove a declaration — zjoltComputeSystemCreateCpu
-        // still exists and returns ZJOLT_RESULT_UNSUPPORTED — it removes five
-        // translation units and the shader wrappers they carry.
-        .cpu_compute = b.option(
-            bool,
-            "cpu_compute",
-            "Compile Jolt's CPU compute backend, which is what runs hair without a GPU",
-        ) orelse true,
-        // On by default, like cpu_compute: it costs no SDK, and turning it off
-        // does not remove a declaration — every zjolt*ObjectStream* entry
-        // point still exists and returns ZJOLT_RESULT_UNSUPPORTED — it removes
-        // eight translation units most consumers never call into.
-        //
-        // Not folded into ZJOLT_CONFIG_ID, the way debug_renderer is not:
-        // JPH_OBJECT_STREAM changes two things outside its own directory
-        // (Core/RTTI.h's RTTI::mAttributes, and a friend declaration in
-        // Geometry/Plane.h), and neither is a type this ABI passes across the
-        // boundary — RTTI never crosses it at all, and a friend declaration
-        // changes no class's size. So there is nothing here a consumer
-        // compiled against a different setting could misread.
-        .object_stream = b.option(
-            bool,
-            "object_stream",
-            "Compile Jolt's reflective object stream (JPH_OBJECT_STREAM), for its text and binary editor format",
-        ) orelse true,
-        // Off by default, like debug_renderer: the tracking itself costs
-        // per-step work Jolt does not do otherwise, so a consumer opts in.
-        //
-        // The declared C surface does not move with this flag either --
-        // zjoltBodyGetSimulationStatsLocked and
-        // zjoltPhysicsSystemReportBroadphaseStats both exist either way and
-        // report ZJOLT_RESULT_UNSUPPORTED when it is off -- so, like
-        // debug_renderer, this is not folded into ZJOLT_CONFIG_ID. It changes
-        // JPH::MotionProperties's own C++ layout (adds a SimulationStats
-        // member) but that type never crosses the ABI raw -- every access
-        // goes through a body lock and a projection into ZJoltSimulationStats
-        // -- so a consumer compiled against a different setting can never
-        // misread anything.
-        .track_simulation_stats = b.option(
-            bool,
-            "track_simulation_stats",
-            "Track Jolt's own per-body simulation stats (JPH_TRACK_SIMULATION_STATS)",
-        ) orelse false,
-        // Same shape as track_simulation_stats, for the broad phase's own
-        // query stats instead. Adds a virtual GetDescription() to
-        // ObjectLayerFilter and a ReportStats() to BroadPhase/
-        // BroadPhaseQuadTree -- again nothing a consumer ever instantiates or
-        // sizes across the ABI, since a host never subclasses either type
-        // directly (@see BINDING.md, Callbacks: no mirrored C++ vtables).
-        // Also turns on JPH_PROFILE_ENABLED internally -- see
-        // applyBuildMacros for why.
-        .track_broadphase_stats = b.option(
-            bool,
-            "track_broadphase_stats",
-            "Track Jolt's own broad-phase query stats (JPH_TRACK_BROADPHASE_STATS)",
-        ) orelse false,
-        // Off by default: bridging every JPH_PROFILE scope out to a
-        // host-supplied hook costs a call pair per scope, which most
-        // consumers do not want paid unasked.
-        //
-        // The declared surface in ffi/zjolt_core.h does not move with this
-        // flag — zjoltExternalProfilerSetHooks exists either way and
-        // reports ZJOLT_RESULT_UNSUPPORTED when it is off — so, like
-        // profile, this is not folded into ZJOLT_CONFIG_ID. JPH_EXTERNAL_PROFILE
-        // puts Jolt/Core/Profiler.h into a THIRD state, mutually exclusive
-        // with the plain and JPH_TRACK_BROADPHASE_STATS-driven forms of
-        // JPH_PROFILE_ENABLED — see applyBuildMacros for how the three stay
-        // exclusive.
-        .external_profile = b.option(
-            bool,
-            "external_profile",
-            "Bridge Jolt's profiling scopes to a host-supplied profiler (JPH_EXTERNAL_PROFILE)",
-        ) orelse false,
-        .track_narrowphase_stats = b.option(
-            bool,
-            "track_narrowphase_stats",
-            "Track Jolt's own per-shape-pair narrow-phase timing stats (JPH_TRACK_NARROWPHASE_STATS)",
-        ) orelse false,
-    };
-
-    if (options.object_layer_bits != 16 and options.object_layer_bits != 32) {
-        std.debug.panic(
-            "-Dobject_layer_bits must be 16 or 32, got {d}",
-            .{options.object_layer_bits},
-        );
-    }
-
-    // Every ABI- or behaviour-affecting option is mirrored into a Zig module
-    // so the wrapper can never disagree with how the C++ was compiled. The
-    // single `options` struct above is the one source both sides read from,
-    // and `zjoltInitWithConfig` checks the two at run time as well.
-    const options_step = b.addOptions();
-    inline for (std.meta.fields(@TypeOf(options))) |field| {
-        options_step.addOption(field.type, field.name, @field(options, field.name));
-    }
-    // The version build.zig.zon publishes, handed to the Zig side so a test
-    // can compare it against ffi/zjolt_core.h's ZJOLT_VERSION_*. Two numbers
-    // naming one fact drift the moment one of them is edited alone; this is
-    // the gate that stops that, and the .zon stays the only place the string
-    // is written.
-    options_step.addOption([]const u8, "package_version", @import("build.zig.zon").version);
-    const options_module = options_step.createModule();
+    const options = readOptions(b, optimize);
 
     const lib = b.addLibrary(.{
         .name = "zjolt",
         .linkage = if (options.shared) .dynamic else .static,
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-        }),
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
     });
-
-    lib.root_module.link_libc = true;
     if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
-
     // Jolt includes itself as <Jolt/...>, so its repository root is the include
-    // path — not the Jolt/ directory itself.
+    // path, not the Jolt/ directory itself.
     lib.root_module.addIncludePath(b.path("libs/JoltPhysics"));
     lib.root_module.addIncludePath(b.path("ffi"));
-
     applyBuildMacros(lib.root_module, options);
     if (options.shared and target.result.abi == .msvc) {
         lib.root_module.addCMacro("ZJOLT_SHARED", "");
         lib.root_module.addCMacro("ZJOLT_BUILD", "");
     }
-
-    // Jolt throws nothing and brings its own RTTI, so both are disabled where
-    // doing so is reliable. Under the MSVC ABI they are not: the Microsoft
-    // standard library headers Jolt pulls in are written assuming exceptions
-    // are available, and disabling them through Clang flags is a well-known
-    // source of header errors. The saving is a little code size; the cost
-    // would be a toolchain-specific build failure, so the MSVC ABI keeps the
-    // defaults.
-    //
-    // Note what is NOT here on any target: no -fno-access-control (the FFI
-    // layer uses only Jolt's public API, so it has no reason to defeat access
-    // checking) and no blanket -fno-sanitize=undefined (UBSan stays on in
-    // Debug, controlled by the `sanitize_c` option, so that real undefined
-    // behaviour surfaces instead of being suppressed).
-    const cxx_flags: []const []const u8 = if (target.result.abi == .msvc)
-        &.{"-std=c++17"}
-    else
-        &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" };
-
-    // Upstream defect (@see UPSTREAM.md): under JPH_TRACK_BROADPHASE_STATS,
-    // QuadTree.h names UnorderedMap<String, Stat> without ever including its
-    // definition, so every translation unit that pulls the header in fails
-    // to instantiate it. Forced in rather than patched into the vendored,
-    // byte-identical copy; Jolt.h first, since every Jolt header assumes it
-    // already ran.
-    const jolt_cxx_flags: []const []const u8 = if (options.track_broadphase_stats)
-        std.mem.concat(b.allocator, []const u8, &.{
-            cxx_flags,
-            &.{
-                "-include", "libs/JoltPhysics/Jolt/Jolt.h",
-                "-include", "libs/JoltPhysics/Jolt/Core/UnorderedMap.h",
-            },
-        }) catch @panic("OOM")
-    else
-        cxx_flags;
-
-    lib.root_module.addCSourceFiles(.{
-        .files = &jolt_sources,
-        .flags = jolt_cxx_flags,
-    });
-    if (options.cpu_compute) {
-        lib.root_module.addCSourceFiles(.{
-            .files = &cpu_compute_sources,
-            .flags = cxx_flags,
-        });
-    }
-    if (options.object_stream) {
-        lib.root_module.addCSourceFiles(.{
-            .files = &object_stream_sources,
-            .flags = cxx_flags,
-        });
-    }
-    lib.root_module.addCSourceFiles(.{
-        .files = &zjolt_ffi_sources,
-        .flags = cxx_flags,
-    });
+    addSources(b, lib.root_module, options);
     lib.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
 
     // Consumers get the public headers without reaching into the source tree.
-    // zjolt.h is the umbrella; the rest are its parts, split by concern because
-    // one header carrying the whole surface stopped being readable.
+    // zjolt.h is the umbrella; the rest are its parts, one per concern.
     for (public_headers) |header| {
-        lib.installHeader(b.path(header), std.fs.path.basename(header));
+        lib.installHeader(b.path(header), std.Io.Dir.path.basename(header));
     }
+    const config_header = configHeader(b, options);
+    lib.installHeader(config_header, "zjolt_config.h");
+    // On the library's own include path too, so the in-repo build reads the
+    // same file a consumer does rather than a second description of it.
+    lib.root_module.addIncludePath(config_header.dirname());
+    // Registered unconditionally: `std.Build.Dependency.artifact` scans the
+    // dependency's install step, so an artifact not installed here is one
+    // `dep.artifact("zjolt")` cannot find.
+    b.installArtifact(lib);
 
-    // And the one header that is not in the tree: what a consumer's compiler
-    // has to agree about, written from the options this library was compiled
-    // with. `linkLibrary` propagates include paths and libraries, never -D
-    // flags, so a C host had no way to learn them and got
-    // ZJOLT_RESULT_CONFIG_MISMATCH at init when it guessed wrong -- or, for
-    // ZJOLT_SHARED on the MSVC ABI, an unresolved symbol at link.
-    const config_header = b.addWriteFiles().add("zjolt_config.h", b.fmt(
+    // No include path on the module: the wrapper hand-writes its externs rather
+    // than translating the header, so nothing Zig-side compiles C.
+    const module = b.addModule("zjolt", .{
+        .root_source_file = b.path("src/zjolt.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zjolt_options", .module = optionsModule(b, options) },
+            .{ .name = "aegis", .module = b.dependency("aegis", .{ .target = target, .optimize = optimize }).module("aegis") },
+        },
+    });
+    module.linkLibrary(lib);
+}
+
+/// The package's `-D` options. The declared C surface moves with none of them:
+/// an entry point whose support is compiled out returns ZJOLT_RESULT_UNSUPPORTED.
+/// Only `double_precision` and `object_layer_bits` change a type that crosses
+/// the ABI, and they are the two ZJOLT_CONFIG_ID carries.
+fn readOptions(b: *std.Build, optimize: std.lang.Optimize) Options {
+    const options: Options = .{
+        .shared = b.option(bool, "shared", "Build the C library as a shared object") orelse false,
+        .enable_asserts = b.option(bool, "enable_asserts", "Keep Jolt's internal asserts (defaults to on in Debug)") orelse (optimize == .debug),
+        // Off by default, and deliberately NOT tied to `optimize`: Zig's C
+        // sanitizer emits calls into a runtime linked only into a compilation
+        // that is itself sanitized, so defaulting it on in Debug hands a
+        // consumer who forgot to forward `optimize` a link failure naming a
+        // __ubsan symbol.
+        .sanitize_c = b.option(bool, "sanitize_c", "Compile the C and C++ with Zig's undefined-behaviour sanitizer") orelse false,
+        .double_precision = b.option(bool, "double_precision", "Store world positions as doubles (JPH_DOUBLE_PRECISION), for large worlds") orelse false,
+        .object_layer_bits = b.option(u8, "object_layer_bits", "Width of an object layer, 16 or 32 (JPH_OBJECT_LAYER_BITS)") orelse 16,
+        .cross_platform_deterministic = b.option(bool, "cross_platform_deterministic", "Trade speed for bit-identical results across platforms (JPH_CROSS_PLATFORM_DETERMINISTIC)") orelse false,
+        .debug_renderer = b.option(bool, "debug_renderer", "Build Jolt's debug-draw geometry collection (JPH_DEBUG_RENDERER)") orelse false,
+        .profile = b.option(bool, "profile", "Build Jolt's profiler (JPH_PROFILE_ENABLED)") orelse false,
+        // Costs no graphics SDK: Jolt's own CPU implementation of its compute
+        // interface, which hair runs on when the host has no device to lend.
+        .cpu_compute = b.option(bool, "cpu_compute", "Compile Jolt's CPU compute backend, which is what runs hair without a GPU") orelse true,
+        .object_stream = b.option(bool, "object_stream", "Compile Jolt's reflective object stream (JPH_OBJECT_STREAM), for its text and binary editor format") orelse true,
+        .track_simulation_stats = b.option(bool, "track_simulation_stats", "Track Jolt's own per-body simulation stats (JPH_TRACK_SIMULATION_STATS)") orelse false,
+        .track_broadphase_stats = b.option(bool, "track_broadphase_stats", "Track Jolt's own broad-phase query stats (JPH_TRACK_BROADPHASE_STATS)") orelse false,
+        .external_profile = b.option(bool, "external_profile", "Bridge Jolt's profiling scopes to a host-supplied profiler (JPH_EXTERNAL_PROFILE)") orelse false,
+        .track_narrowphase_stats = b.option(bool, "track_narrowphase_stats", "Track Jolt's own per-shape-pair narrow-phase timing stats (JPH_TRACK_NARROWPHASE_STATS)") orelse false,
+    };
+    if (options.object_layer_bits != 16 and options.object_layer_bits != 32) {
+        std.debug.panic("-Dobject_layer_bits must be 16 or 32, got {d}", .{options.object_layer_bits});
+    }
+    return options;
+}
+
+/// How the C++ was built, plus the package version, as the `zjolt_options`
+/// module. The version's one home is build.zig.zon; ffi/zjolt_core.h restates
+/// it for C consumers, and a test compares the two.
+fn optionsModule(b: *std.Build, options: Options) *std.Build.Module {
+    const step = b.addOptions();
+    const info = @typeInfo(Options).@"struct";
+    inline for (info.field_names, info.field_types) |name, T| step.addOption(T, name, @field(options, name));
+    step.addOption([]const u8, "package_version", @import("build.zig.zon").version);
+    return step.createModule();
+}
+
+/// Jolt's and the boundary's translation units, for the module's own target.
+fn addSources(b: *std.Build, module: *std.Build.Module, options: Options) void {
+    const flags = cxxFlags(module.resolved_target.?);
+    // Upstream defect (docs/design.md): under JPH_TRACK_BROADPHASE_STATS,
+    // QuadTree.h names UnorderedMap<String, Stat> without including its
+    // definition. Forced in, Jolt.h first, since every Jolt header assumes it.
+    const jolt_flags: []const []const u8 = if (options.track_broadphase_stats)
+        std.mem.concat(b.allocator, []const u8, &.{ flags, &.{ "-include", "Jolt/Jolt.h", "-include", "Jolt/Core/UnorderedMap.h" } }) catch @panic("OOM")
+    else
+        flags;
+    module.addCSourceFiles(.{ .files = &jolt_sources, .flags = jolt_flags });
+    if (options.cpu_compute) module.addCSourceFiles(.{ .files = &cpu_compute_sources, .flags = flags });
+    if (options.object_stream) module.addCSourceFiles(.{ .files = &object_stream_sources, .flags = flags });
+    module.addCSourceFiles(.{ .files = &zjolt_ffi_sources, .flags = flags });
+}
+
+/// Jolt throws nothing and brings its own RTTI, so both are off where doing so
+/// is reliable. The MSVC standard library headers are written assuming
+/// exceptions, so that ABI keeps the defaults. No -fno-access-control (the
+/// boundary uses only Jolt's public API) and no blanket -fno-sanitize=undefined
+/// (the `sanitize_c` option decides).
+fn cxxFlags(target: std.Build.ResolvedTarget) []const []const u8 {
+    if (target.result.abi == .msvc) return &.{"-std=c++17"};
+    return &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" };
+}
+
+/// The one public header not in the tree: what a consumer's compiler has to
+/// agree about, written from the options this library was compiled with.
+/// `linkLibrary` propagates include paths and libraries, never -D flags, so a C
+/// host has no other way to learn them.
+fn configHeader(b: *std.Build, options: Options) std.Build.LazyPath {
+    return b.addWriteFiles().add("zjolt_config.h", b.fmt(
         \\/* Generated by zjolt's build.zig. Do not edit; edit the options.
         \\   Installed beside the public headers and included by zjolt_core.h,
         \\   so a consumer that has these headers needs no -D of its own. */
@@ -556,123 +429,6 @@ pub fn build(b: *std.Build) void {
         else
             "",
     }));
-    lib.installHeader(config_header, "zjolt_config.h");
-
-    // On the library's own include path too, so the in-repo build reads the
-    // same file a consumer does rather than a second description of it.
-    lib.root_module.addIncludePath(config_header.dirname());
-
-    //=====================================================================
-    // The Zig module.
-    //=====================================================================
-
-    const module = b.addModule("zjolt", .{
-        .root_source_file = b.path("src/zjolt.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zjolt_options", .module = options_module },
-        },
-    });
-    // No include path: the wrapper hand-writes its externs rather than
-    // @cImport-ing the header, so nothing Zig-side compiles C.
-    module.linkLibrary(lib);
-
-    // Registered unconditionally, including when zjolt is consumed as a
-    // dependency. `std.Build.Dependency.artifact` finds an artifact by
-    // scanning the dependency's install step, so anything NOT installed here
-    // is invisible to a consumer — `dep.artifact("zjolt")` panics rather than
-    // failing gracefully, and the installed headers go with it.
-    //
-    // This does not put zjolt's library in a consumer's prefix: a dependency's
-    // install step only runs when something the consumer builds actually
-    // depends on it. `tests/consumer` is what keeps this honest.
-    b.installArtifact(lib);
-
-    //=====================================================================
-    // Tests.
-    //=====================================================================
-
-    // A C-only smoke test proves the boundary stands on its own, independent
-    // of anything Zig-side — the header is a real C contract, not a private
-    // detail of the wrapper, and the allocator seam is genuinely in use (it
-    // asserts every allocation is released).
-    const c_smoke = b.addExecutable(.{
-        .name = "zjolt-c-smoke",
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    c_smoke.root_module.link_libc = true;
-    c_smoke.root_module.addIncludePath(b.path("ffi"));
-    c_smoke.root_module.addIncludePath(config_header.dirname());
-    applyBuildMacros(c_smoke.root_module, options);
-    c_smoke.root_module.addCSourceFile(.{
-        .file = b.path("tests/c_smoke.c"),
-        .flags = &.{"-std=c11"},
-    });
-    c_smoke.root_module.linkLibrary(lib);
-    c_smoke.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
-
-    const c_test_step = b.step("test-c", "Run the C-level smoke test");
-    c_test_step.dependOn(&b.addRunArtifact(c_smoke).step);
-
-    // Linking the smoke test is part of the default build, without installing
-    // or running it. That makes `zig build -Dtarget=...` a link check rather
-    // than only a compile check: a cross target where libc++ or the platform's
-    // threading primitives fail to resolve produces a static library
-    // regardless, and would otherwise pass.
-    b.getInstallStep().dependOn(&c_smoke.step);
-
-    const tests = b.addTest(.{
-        .name = "zjolt-tests",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/zjolt.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "zjolt_options", .module = options_module },
-            },
-        }),
-    });
-    tests.root_module.linkLibrary(lib);
-
-    // The ABI cross-check @cImport-s ffi/zjolt.h. It is wired here, on the test
-    // module, and deliberately not on the module above: the shipped module has
-    // no include path and never runs translate-c.
-    //
-    // The macros matter as much as the include path. ZJoltReal and
-    // ZJoltObjectLayer change width with the build, so a header preprocessed
-    // with different macros than the library describes different structs — and
-    // a guard that compared against that header would be checking something
-    // nobody ships. Same applyBuildMacros, same source of truth.
-    tests.root_module.addIncludePath(b.path("ffi"));
-    tests.root_module.addIncludePath(config_header.dirname());
-    applyBuildMacros(tests.root_module, options);
-
-    // The hook probe (tests/hook_probe.cpp) reads Jolt's own trace and
-    // assert-failure globals, which no entry point reports, so a test can
-    // check that a failed init left them alone. A C++ translation unit rather
-    // than a Zig `extern`, because only a C++ compiler knows how the name of
-    // a C++ global is spelled on the target.
-    //
-    // Static builds only: a shared library exports zjolt's own C ABI and
-    // nothing of Jolt's, so the probe would have no symbol to bind to. The
-    // test that uses it skips itself on `zjolt.options.shared` for the same
-    // reason.
-    if (!options.shared) {
-        tests.root_module.addIncludePath(b.path("libs/JoltPhysics"));
-        if (target.result.abi != .msvc) tests.root_module.link_libcpp = true;
-        tests.root_module.addCSourceFile(.{
-            .file = b.path("tests/hook_probe.cpp"),
-            .flags = cxx_flags,
-        });
-    }
-
-    const test_step = b.step("test", "Run zjolt tests");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
-    test_step.dependOn(c_test_step);
 }
 
 /// Applies every macro that changes what Jolt, or the zjolt header, compiles
@@ -688,7 +444,7 @@ pub fn build(b: *std.Build) void {
 /// either header, is what makes both mismatches unreachable rather than merely
 /// unlikely. The same struct is mirrored into the Zig `zjolt_options` module,
 /// which is how the Zig side stays in step without a second copy.
-fn applyBuildMacros(module: *std.Build.Module, options: anytype) void {
+fn applyBuildMacros(module: *std.Build.Module, options: Options) void {
     if (!options.enable_asserts) {
         module.addCMacro("NDEBUG", "");
     } else {
@@ -763,3 +519,174 @@ fn applyBuildMacros(module: *std.Build.Module, options: anytype) void {
         module.addCMacro("JPH_TRACK_NARROWPHASE_STATS", "");
     }
 }
+
+/// zjolt's development: its tests, examples and checks, under preflight's gate.
+/// Run through bay. The package is reached as a dependency here, the way a
+/// consumer reaches it, so the artifact, its installed headers and the module
+/// are the ones a consumer gets.
+pub fn dev(b: *std.Build, tools: type) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const preflight = tools.preflight;
+    const p = b.dependency("zjolt", .{ .target = target, .optimize = optimize }).builder;
+    const filters: []const []const u8 = if (b.option([]const u8, "test-filter", "Select tests by name")) |filter| b.allocator.dupe([]const u8, &.{filter}) catch @panic("OOM") else &.{};
+    const suite: Suite = .{ .b = b, .p = p, .target = target, .optimize = optimize, .filters = filters };
+
+    const test_step = b.step("test", "Run the zjolt tests");
+    const check_step = b.step("check", "Compile the zjolt tests and examples without running them");
+    const configurations_step = b.step("test-configurations", "Run the zjolt tests in each build configuration that changes the ABI or what is compiled in");
+
+    // The suite against the C++ under Zig's undefined-behaviour sanitizer, and
+    // as a consumer builds it by default.
+    const asserts = optimize == .debug;
+    for ([_]Arm{
+        .{ .name = "ubsan", .options = .{ .enable_asserts = asserts, .sanitize_c = true } },
+        .{ .name = "default", .options = .{ .enable_asserts = asserts } },
+    }) |arm| suite.add(arm, test_step, check_step);
+
+    // The options that change the width of a type in the ABI have to be run,
+    // not merely built: a compile proves the macros agree, only a run proves
+    // the layouts do. The rest compile in code the arms above leave out.
+    for ([_]Arm{
+        .{ .name = "double", .options = .{ .enable_asserts = asserts, .double_precision = true } },
+        .{ .name = "wide-layers", .options = .{ .enable_asserts = asserts, .object_layer_bits = 32 } },
+        .{ .name = "double-wide", .options = .{ .enable_asserts = asserts, .double_precision = true, .object_layer_bits = 32 } },
+        .{ .name = "deterministic", .options = .{ .enable_asserts = asserts, .cross_platform_deterministic = true } },
+        .{ .name = "asserts-flipped", .options = .{ .enable_asserts = !asserts } },
+        .{ .name = "instrumented", .options = .{ .enable_asserts = asserts, .debug_renderer = true, .profile = true, .track_simulation_stats = true, .track_broadphase_stats = true, .track_narrowphase_stats = true } },
+        .{ .name = "minimal", .options = .{ .enable_asserts = asserts, .cpu_compute = false, .object_stream = false, .external_profile = true } },
+    }) |arm| suite.add(arm, configurations_step, null);
+    configurations_step.dependOn(&suite.package(.{ .enable_asserts = asserts, .shared = true }).artifact("zjolt").step);
+
+    // The README's example, compiled and run.
+    const usage = b.addExecutable(.{
+        .name = "zjolt-usage",
+        .root_module = b.createModule(.{
+            .root_source_file = p.path("examples/usage.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "zjolt", .module = p.modules.get("zjolt").? }},
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(usage).step);
+    check_step.dependOn(&usage.step);
+
+    for (checks) |check| {
+        const program = preflight.addCheck(b, p, check.name, check.source);
+        program.root_module.addImport("aegis", p.dependency("aegis", .{ .target = b.graph.host, .optimize = .debug }).module("aegis"));
+    }
+    preflight.addCi(b, p, .{ .tests = test_step, .hardened = .{} });
+    preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
+}
+
+/// The repository checks: each is built, its tests run, then it runs over the
+/// tree from the repository root. ci/preflight.json runs each as an extra check.
+const checks = [_]struct { name: []const u8, source: []const u8 }{
+    .{ .name = "check-comments", .source = "ci/comments.zig" },
+    .{ .name = "check-ignored", .source = "ci/ignored.zig" },
+    .{ .name = "check-refcounts", .source = "ci/refcounts.zig" },
+};
+
+/// One build configuration the suite runs in.
+const Arm = struct { name: []const u8, options: Options };
+
+/// The suite, built against the package's library in one configuration at a time.
+const Suite = struct {
+    b: *std.Build,
+    p: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    filters: []const []const u8,
+
+    /// The package built with `options`, as a consumer that sets them gets it.
+    fn package(suite: Suite, options: Options) *std.Build.Dependency {
+        return suite.b.dependency("zjolt", .{
+            .target = suite.target,
+            .optimize = suite.optimize,
+            .shared = options.shared,
+            .enable_asserts = options.enable_asserts,
+            .sanitize_c = options.sanitize_c,
+            .double_precision = options.double_precision,
+            .object_layer_bits = options.object_layer_bits,
+            .cross_platform_deterministic = options.cross_platform_deterministic,
+            .debug_renderer = options.debug_renderer,
+            .profile = options.profile,
+            .cpu_compute = options.cpu_compute,
+            .object_stream = options.object_stream,
+            .track_simulation_stats = options.track_simulation_stats,
+            .track_broadphase_stats = options.track_broadphase_stats,
+            .external_profile = options.external_profile,
+            .track_narrowphase_stats = options.track_narrowphase_stats,
+        });
+    }
+
+    /// Runs the Zig suite and the C smoke test in `arm` under `step`.
+    fn add(suite: Suite, arm: Arm, step: *std.Build.Step, check: ?*std.Build.Step) void {
+        const b = suite.b;
+        const library = suite.package(arm.options).artifact("zjolt");
+        const tests = suite.zigTests(arm, library);
+        const smoke = suite.cSmoke(arm, library);
+        step.dependOn(&b.addRunArtifact(tests).step);
+        step.dependOn(&b.addRunArtifact(smoke).step);
+        if (check) |into| {
+            into.dependOn(&tests.step);
+            into.dependOn(&smoke.step);
+        }
+    }
+
+    fn zigTests(suite: Suite, arm: Arm, library: *std.Build.Step.Compile) *std.Build.Step.Compile {
+        const b = suite.b;
+        const p = suite.p;
+        const tests = b.addTest(.{
+            .name = b.fmt("zjolt-tests-{s}", .{arm.name}),
+            .filters = suite.filters,
+            .root_module = b.createModule(.{
+                .root_source_file = p.path("src/zjolt.zig"),
+                .target = suite.target,
+                .optimize = suite.optimize,
+                .imports = &.{
+                    .{ .name = "zjolt_options", .module = optionsModule(b, arm.options) },
+                    .{ .name = "aegis", .module = p.dependency("aegis", .{ .target = suite.target, .optimize = suite.optimize }).module("aegis") },
+                    .{ .name = "shakedown", .module = b.dependency("shakedown", .{ .target = suite.target, .optimize = suite.optimize }).module("shakedown") },
+                },
+            }),
+        });
+        tests.root_module.linkLibrary(library);
+        // The sanitized C++ calls into the sanitizer's runtime, which Zig
+        // bundles by itself only into a Debug compilation.
+        tests.bundle_ubsan_rt = arm.options.sanitize_c;
+        tests.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        // The ABI check reads the installed umbrella header translated as
+        // `zjolt_h`, on the test module alone, never on the shipped one.
+        // ZJoltReal and ZJoltObjectLayer change width with the build: the
+        // installed zjolt_config.h beside it carries both.
+        const header = b.addTranslateC(.{ .root_source_file = p.path("ffi/zjolt.h"), .target = suite.target, .optimize = suite.optimize, .link_libc = true });
+        header.addIncludePath(p.path("ffi"));
+        header.addIncludePath(configHeader(b, arm.options).dirname());
+        tests.root_module.addImport("zjolt_h", header.createModule());
+        // tests/hook_probe.cpp reads Jolt's own trace and assert-failure
+        // globals, which no entry point reports. C++, because only a C++
+        // compiler knows how a C++ global's name is spelled on the target.
+        tests.root_module.addIncludePath(p.path("libs/JoltPhysics"));
+        applyBuildMacros(tests.root_module, arm.options);
+        if (suite.target.result.abi != .msvc) tests.root_module.link_libcpp = true;
+        tests.root_module.addCSourceFile(.{ .file = p.path("tests/hook_probe.cpp"), .flags = cxxFlags(suite.target) });
+        return tests;
+    }
+
+    /// The C boundary on its own, with no Zig in the picture: plain C11 through
+    /// the installed <zjolt.h>, which is all a C host has, checking that every
+    /// allocation came back.
+    fn cSmoke(suite: Suite, arm: Arm, library: *std.Build.Step.Compile) *std.Build.Step.Compile {
+        const b = suite.b;
+        const smoke = b.addExecutable(.{
+            .name = b.fmt("zjolt-c-smoke-{s}", .{arm.name}),
+            .root_module = b.createModule(.{ .target = suite.target, .optimize = suite.optimize, .link_libc = true }),
+        });
+        smoke.root_module.addCSourceFile(.{ .file = suite.p.path("tests/c_smoke.c"), .flags = &.{"-std=c11"} });
+        smoke.root_module.linkLibrary(library);
+        smoke.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        smoke.bundle_ubsan_rt = arm.options.sanitize_c;
+        return smoke;
+    }
+};

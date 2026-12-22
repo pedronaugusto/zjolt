@@ -128,8 +128,8 @@ test "a settings object written through ObjectStream and read back compares equa
 
     // The point of the text form: every field is written by name, which is
     // what makes it something a person can open and diff.
-    try std.testing.expect(std.mem.indexOf(u8, text, "mUserData") != null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "mCenterOfMass") != null);
+    try std.testing.expect(std.mem.find(u8, text, "mUserData") != null);
+    try std.testing.expect(std.mem.find(u8, text, "mCenterOfMass") != null);
 
     var reader: stream_mod.BufferReader = .{ .buffer = text };
     const restored = try rtti.restoreObjectStream(stream_mod.hostStream(stream_mod.BufferReader, &reader));

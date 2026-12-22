@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const c = @import("c/character.zig");
+const foreign = @import("c/foreign.zig");
 const err = @import("error.zig");
 const math = @import("math.zig");
 const body_mod = @import("body.zig");
@@ -743,11 +744,10 @@ pub const Character = struct {
 //=============================================================================
 
 pub const CharacterId = c.CharacterId;
-pub const invalid_character_id = c.character_id_invalid;
 pub const CharacterContact = c.CharacterContact;
 pub const CharacterContactSettings = c.CharacterContactSettings;
 
-const ErrorInt = std.meta.Int(.unsigned, @bitSizeOf(anyerror));
+const ErrorInt = @Int(.unsigned, @bitSizeOf(anyerror));
 
 /// The first error a callback signalled. Mirrors `zjolt.StepListener`'s
 /// `Failure` — duplicated rather than shared, because each subsystem file in
@@ -777,7 +777,7 @@ fn returnsError(comptime Fn: type) bool {
 /// unwound, and surfaces from `check`. `context` must outlive the listener; the
 /// value must not move once `attach`ed.
 pub fn ContactListener(comptime T: type) type {
-    system_mod.requireAnyDecl(T, &.{
+    descriptor.requireAnyDecl(T, &.{
         "onAdjustBodyVelocity",
         "onContactValidate",
         "onContactAdded",
@@ -804,7 +804,7 @@ pub fn ContactListener(comptime T: type) type {
 
         const Thunks = struct {
             fn selfOf(user: ?*anyopaque) *Self {
-                return @ptrCast(@alignCast(user.?));
+                return foreign.context(Self, user);
             }
 
             fn adjustBodyVelocity(
@@ -1042,7 +1042,7 @@ pub fn ContactListener(comptime T: type) type {
                 .on_character_contact_removed = if (@hasDecl(T, "onCharacterContactRemoved")) Thunks.characterContactRemoved else null,
                 .on_contact_solve = if (@hasDecl(T, "onContactSolve")) Thunks.contactSolve else null,
                 .on_character_contact_solve = if (@hasDecl(T, "onCharacterContactSolve")) Thunks.characterContactSolve else null,
-                .user = @ptrCast(self),
+                .user = self,
             };
             var handle: *c.CharacterContactListener = undefined;
             try err.check(c.zjoltCharacterContactListenerCreate(&callbacks, &handle));
@@ -1122,7 +1122,7 @@ pub const CandidateVisitor = struct {
 /// and surfaces from `check`, stopping candidate visits there. `context` must
 /// outlive the collision object; the value must not move once `attach`ed.
 pub fn CharacterVsCharacterCollider(comptime T: type) type {
-    system_mod.requireAnyDecl(T, &.{ "onCollideCharacter", "onCastCharacter" });
+    descriptor.requireAnyDecl(T, &.{ "onCollideCharacter", "onCastCharacter" });
 
     return struct {
         const Self = @This();
@@ -1137,7 +1137,7 @@ pub fn CharacterVsCharacterCollider(comptime T: type) type {
 
         const Thunks = struct {
             fn selfOf(user: ?*anyopaque) *Self {
-                return @ptrCast(@alignCast(user.?));
+                return foreign.context(Self, user);
             }
 
             fn collideCharacter(
@@ -1183,7 +1183,7 @@ pub fn CharacterVsCharacterCollider(comptime T: type) type {
             const callbacks: c.CharacterVsCharacterCollisionCallbacks = .{
                 .collide_character = if (@hasDecl(T, "onCollideCharacter")) Thunks.collideCharacter else null,
                 .cast_character = if (@hasDecl(T, "onCastCharacter")) Thunks.castCharacter else null,
-                .user = @ptrCast(self),
+                .user = self,
             };
             var handle: *c.CharacterVsCharacterCollision = undefined;
             try err.check(c.zjoltCharacterVsCharacterCollisionCreateCustom(&callbacks, &handle));
@@ -1575,7 +1575,7 @@ pub const RigidCharacter = struct {
     /// `position`. @see `Character.checkCollision` for the protocol. No filters
     /// to pass: Jolt builds them from the character's own object layer, always
     /// skipping its own body and every sensor. `character_id` on every hit is
-    /// `invalid_character_id` — a rigid character collides through the broad
+    /// `CharacterId.invalid` — a rigid character collides through the broad
     /// phase, so no character-vs-character list is in play.
     pub fn checkCollision(
         self: RigidCharacter,

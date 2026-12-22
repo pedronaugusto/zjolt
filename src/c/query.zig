@@ -6,8 +6,8 @@
 //! nothing to drift. `src/c.zig` lists every one of these and is what the ABI
 //! cross-check and the misuse sweep walk.
 
-const std = @import("std");
 const core = @import("core.zig");
+const foreign = @import("foreign.zig");
 
 // Re-exported so a caller of this module sees one namespace rather than
 // having to know which header a shared primitive came from.
@@ -24,8 +24,6 @@ pub const Result = core.Result;
 pub const Shape = core.Shape;
 pub const SubShapeId = core.SubShapeId;
 pub const Vec3 = core.Vec3;
-pub const sub_shape_id_empty = core.sub_shape_id_empty;
-
 pub const BroadPhaseLayerFilter = extern struct {
     should_collide: ?*const fn (user: ?*anyopaque, layer: BroadPhaseLayer) callconv(.c) bool = null,
     user: ?*anyopaque = null,
@@ -147,12 +145,12 @@ pub const ShapeCastHit = extern struct {
     /// the callback that received this hit. Empty in every form but the
     /// streaming ones. @see zjolt_query.h.
     pub fn faceOn1(self: @This()) []const Vec3 {
-        return if (self.face_on_1) |p| p[0..self.face_on_1_count] else &.{};
+        return foreign.span(self.face_on_1, self.face_on_1_count);
     }
 
     /// The face on the shape that was already there. Same borrowing rule.
     pub fn faceOn2(self: @This()) []const Vec3 {
-        return if (self.face_on_2) |p| p[0..self.face_on_2_count] else &.{};
+        return foreign.span(self.face_on_2, self.face_on_2_count);
     }
 };
 
@@ -176,12 +174,12 @@ pub const CollideShapeHit = extern struct {
     /// the callback that received this hit. Empty in every form but the
     /// streaming ones. @see zjolt_query.h.
     pub fn faceOn1(self: @This()) []const Vec3 {
-        return if (self.face_on_1) |p| p[0..self.face_on_1_count] else &.{};
+        return foreign.span(self.face_on_1, self.face_on_1_count);
     }
 
     /// The face on the shape that was already there. Same borrowing rule.
     pub fn faceOn2(self: @This()) []const Vec3 {
-        return if (self.face_on_2) |p| p[0..self.face_on_2_count] else &.{};
+        return foreign.span(self.face_on_2, self.face_on_2_count);
     }
 };
 

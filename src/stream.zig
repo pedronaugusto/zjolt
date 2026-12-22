@@ -9,31 +9,15 @@
 //! that — all build one of these from whatever type implements the
 //! directions they need.
 
-const std = @import("std");
+const descriptor = @import("descriptor.zig");
 const c = @import("c/core.zig");
+const foreign = @import("c/foreign.zig");
 
 pub const Stream = c.Stream;
 
 /// Which of Jolt's own object-stream formats a save writes. @see
 /// `Scene.saveObjectStream` and `RagdollSettings.saveObjectStream`.
 pub const ObjectStreamFormat = c.ObjectStreamFormat;
-
-fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
-    comptime {
-        var found = false;
-        for (names) |name| {
-            if (@hasDecl(T, name)) found = true;
-        }
-        if (!found) {
-            var list: []const u8 = "";
-            for (names) |name| list = list ++ "\n  pub fn " ++ name;
-            @compileError(@typeName(T) ++ " declares none of the methods a host stream" ++
-                " looks for, so it would be installed and never usable. `@hasDecl` only" ++
-                " sees `pub` declarations across files — check that yours are `pub`, and" ++
-                " that they are spelled as one of:" ++ list);
-        }
-    }
-}
 
 /// Builds a `Stream` from `context` and whichever of `read`, `write`, `isEof`,
 /// `isFailed` `T` declares — any it omits is simply never called.
@@ -42,25 +26,19 @@ fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
 /// `try`, no `error.Foo` — the no-unwinding rule every callback here carries:
 /// stash a failure in `context`, read it back after the call returns.
 pub fn hostStream(comptime T: type, context: *T) Stream {
-    requireAnyDecl(T, &.{ "read", "write", "isEof", "isFailed" });
+    descriptor.requireAnyDecl(T, &.{ "read", "write", "isEof", "isFailed" });
 
     const Thunks = struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
-        // A zero-length read or write carries a NULL pointer, because that
-        // is what an empty `JPH::Array`'s `data()` is — and Jolt writes one
-        // per empty constraint list. Dereferencing it to form a slice is a
-        // panic in safe Zig, so the length is checked before the pointer.
+        // A zero-length read or write carries a null pointer, which is what an
+        // empty `JPH::Array` hands over: Jolt writes one per empty list.
         fn read(user: ?*anyopaque, data: ?*anyopaque, size: usize) callconv(.c) void {
-            if (size == 0) return;
-            const bytes: [*]u8 = @ptrCast(data.?);
-            T.read(selfOf(user), bytes[0..size]);
+            if (size != 0) T.read(selfOf(user), foreign.bytes(data, size));
         }
         fn write(user: ?*anyopaque, data: ?*const anyopaque, size: usize) callconv(.c) void {
-            if (size == 0) return;
-            const bytes: [*]const u8 = @ptrCast(data.?);
-            T.write(selfOf(user), bytes[0..size]);
+            if (size != 0) T.write(selfOf(user), foreign.constBytes(data, size));
         }
         fn isEof(user: ?*anyopaque) callconv(.c) bool {
             return T.isEof(selfOf(user));
@@ -75,7 +53,7 @@ pub fn hostStream(comptime T: type, context: *T) Stream {
         .write = if (@hasDecl(T, "write")) Thunks.write else null,
         .is_eof = if (@hasDecl(T, "isEof")) Thunks.isEof else null,
         .is_failed = if (@hasDecl(T, "isFailed")) Thunks.isFailed else null,
-        .user = @ptrCast(context),
+        .user = context,
     };
 }
 

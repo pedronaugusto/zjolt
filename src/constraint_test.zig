@@ -11,7 +11,7 @@ const std = @import("std");
 const zjolt = @import("zjolt.zig");
 const fixture = @import("integration_test.zig");
 const constraint_mod = @import("constraint.zig");
-const cp = @import("constraint_part.zig");
+const cp = @import("solver_part.zig");
 const tree = @import("tree.zig");
 const system_mod = @import("system.zig");
 
@@ -231,7 +231,7 @@ test "Constraint.buildIslands links the constraint to whichever body is dynamic"
     // active body, at index 0. Only the ball's index gets the constraint
     // link — linking two bodies together needs both to be dynamic, which
     // this pair never is.
-    try rod.buildIslands(0, builder, 0, false, 0, true);
+    try rod.buildIslands(0, builder, .{ .{ .index = 0, .dynamic = false }, .{ .index = 0, .dynamic = true } });
 
     const active_bodies = [_]tree.BodyId{100};
     try builder.finalize(&active_bodies, 0, &temp_allocator);
@@ -281,7 +281,7 @@ test "Constraint.buildIslands links both bodies when both are dynamic" {
     try builder.reserve(2);
     try builder.prepareNonContactConstraints(1, &temp_allocator);
 
-    try rod.buildIslands(0, builder, 0, true, 1, true);
+    try rod.buildIslands(0, builder, .{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = true } });
 
     const active_bodies = [_]tree.BodyId{ 100, 200 };
     try builder.finalize(&active_bodies, 0, &temp_allocator);
@@ -1059,7 +1059,7 @@ test "a body-space angular velocity target is converted, not stored as given" {
 //=============================================================================
 // Custom constraints
 //
-// A Zig host builds its own solver through `Constraint.initCustom` and `src/constraint_part.zig`'s ported `ConstraintPart`s. `PointJoint` below is a ball joint built entirely from `PointConstraintPart` — the same math `PointConstraint` itself runs, reached through the callback seam instead of compiled into this library.
+// A Zig host builds its own solver through `Constraint.initCustom` and `src/solver_part.zig`'s ported `ConstraintPart`s. `PointJoint` below is a ball joint built entirely from `PointConstraintPart` — the same math `PointConstraint` itself runs, reached through the callback seam instead of compiled into this library.
 //=============================================================================
 
 /// A ball joint, built from the ported `PointConstraintPart` rather than

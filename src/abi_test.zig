@@ -1,5 +1,5 @@
 //! Comptime cross-check: c.zig's hand-written externs against the C header,
-//! `@cImport`'d only in a test (the shipped module stays translate-c-free),
+//! translated only for a test (the shipped module stays translate-c-free),
 //! compared per-declaration via reflection. No checklist: an unclassified
 //! declaration errors at compile time, not silently.
 //!
@@ -16,9 +16,9 @@
 const std = @import("std");
 const c = @import("c.zig");
 
-const h = @cImport({
-    @cInclude("zjolt.h");
-});
+/// ffi/zjolt.h, translated by build.zig's step on the test module with the
+/// macros the library was compiled with.
+const h = @import("zjolt_h");
 
 /// Functions the header defines inline. An inline definition emits no symbol,
 /// so there is nothing for `c.zig` to declare and the reverse sweep must not
@@ -161,18 +161,18 @@ fn checkFnType(
     const ours = @typeInfo(Ours).@"fn";
     const theirs = @typeInfo(Theirs).@"fn";
 
-    if (ours.params.len != theirs.params.len) {
-        fail(what ++ " takes " ++ std.fmt.comptimePrint("{d}", .{ours.params.len}) ++
-            " parameters in src/c/ but " ++ std.fmt.comptimePrint("{d}", .{theirs.params.len}) ++
+    if (ours.param_types.len != theirs.param_types.len) {
+        fail(what ++ " takes " ++ std.fmt.comptimePrint("{d}", .{ours.param_types.len}) ++
+            " parameters in src/c/ but " ++ std.fmt.comptimePrint("{d}", .{theirs.param_types.len}) ++
             " in ffi/zjolt.h");
     }
-    if (ours.is_var_args != theirs.is_var_args) {
+    if (ours.attrs.varargs != theirs.attrs.varargs) {
         fail(what ++ " is variadic on one side of the boundary only");
     }
 
-    inline for (ours.params, theirs.params, 0..) |op, tp, i| {
-        const OP = op.type orelse fail(what ++ " has an untyped parameter in src/c/");
-        const TP = tp.type orelse fail(what ++ " has an untyped parameter in ffi/zjolt.h");
+    inline for (ours.param_types, theirs.param_types, 0..) |op, tp, i| {
+        const OP = op orelse fail(what ++ " has an untyped parameter in src/c/");
+        const TP = tp orelse fail(what ++ " has an untyped parameter in ffi/zjolt.h");
         sameScalar(
             what ++ " parameter " ++ std.fmt.comptimePrint("{d}", .{i}),
             OP,
@@ -206,8 +206,8 @@ const max_int_class_params_before_float = 6;
 fn checkParamClasses(comptime what: []const u8, comptime Fn: type) void {
     comptime {
         var int_class: usize = 0;
-        for (@typeInfo(Fn).@"fn".params, 0..) |p, i| {
-            const P = p.type orelse continue;
+        for (@typeInfo(Fn).@"fn".param_types, 0..) |p, i| {
+            const P = p orelse continue;
             switch (@typeInfo(scalarIdentity(P))) {
                 .float, .vector => {
                     if (int_class > max_int_class_params_before_float) {
@@ -234,16 +234,17 @@ fn checkParamClasses(comptime what: []const u8, comptime Fn: type) void {
 /// parameter-class bound as the externs.
 fn checkFieldCallbacks(comptime what: []const u8, comptime Ours: type) void {
     comptime {
-        for (@typeInfo(Ours).@"struct".fields) |f| {
-            const Base = switch (@typeInfo(f.type)) {
+        const info = @typeInfo(Ours).@"struct";
+        for (info.field_names, info.field_types) |name, T| {
+            const Base = switch (@typeInfo(T)) {
                 .optional => |o| o.child,
-                else => f.type,
+                else => T,
             };
             if (@typeInfo(Base) == .pointer and
                 @typeInfo(@typeInfo(Base).pointer.child) == .@"fn")
             {
                 checkParamClasses(
-                    what ++ "." ++ f.name,
+                    what ++ "." ++ name,
                     @typeInfo(Base).pointer.child,
                 );
             }
@@ -269,25 +270,25 @@ fn checkStructLayout(
         else => fail(what ++ " is a struct in src/c/ but not in ffi/zjolt.h"),
     };
 
-    if (ours.fields.len != theirs.fields.len) {
-        fail(what ++ " has " ++ std.fmt.comptimePrint("{d}", .{ours.fields.len}) ++
-            " fields in src/c/ but " ++ std.fmt.comptimePrint("{d}", .{theirs.fields.len}) ++
+    if (ours.field_names.len != theirs.field_names.len) {
+        fail(what ++ " has " ++ std.fmt.comptimePrint("{d}", .{ours.field_names.len}) ++
+            " fields in src/c/ but " ++ std.fmt.comptimePrint("{d}", .{theirs.field_names.len}) ++
             " in ffi/zjolt.h");
     }
 
-    inline for (ours.fields) |f| {
-        if (!@hasField(Theirs, f.name)) {
-            fail(what ++ " has field `" ++ f.name ++ "` in src/c/, which ffi/zjolt.h does not");
+    inline for (ours.field_names, ours.field_types) |name, T| {
+        if (!@hasField(Theirs, name)) {
+            fail(what ++ " has field `" ++ name ++ "` in src/c/, which ffi/zjolt.h does not");
         }
-        if (@offsetOf(Ours, f.name) != @offsetOf(Theirs, f.name)) {
-            fail(what ++ "." ++ f.name ++ " is at byte " ++
-                std.fmt.comptimePrint("{d}", .{@offsetOf(Ours, f.name)}) ++ " in src/c/ but " ++
-                std.fmt.comptimePrint("{d}", .{@offsetOf(Theirs, f.name)}) ++ " in ffi/zjolt.h");
+        if (@offsetOf(Ours, name) != @offsetOf(Theirs, name)) {
+            fail(what ++ "." ++ name ++ " is at byte " ++
+                std.fmt.comptimePrint("{d}", .{@offsetOf(Ours, name)}) ++ " in src/c/ but " ++
+                std.fmt.comptimePrint("{d}", .{@offsetOf(Theirs, name)}) ++ " in ffi/zjolt.h");
         }
         sameScalar(
-            what ++ "." ++ f.name,
-            f.type,
-            @FieldType(Theirs, f.name),
+            what ++ "." ++ name,
+            T,
+            @FieldType(Theirs, name),
         );
     }
 }
@@ -303,23 +304,24 @@ fn checkEnumValues(
     comptime Ours: type,
     comptime ours_name: []const u8,
 ) void {
-    inline for (@typeInfo(Ours).@"enum".fields) |f| {
-        const cname = fieldCName(ours_name, f.name);
-        _ = theirDecl(cname, what ++ "." ++ f.name);
+    const info = @typeInfo(Ours).@"enum";
+    inline for (info.field_names, info.field_values) |name, value| {
+        const cname = fieldCName(ours_name, name);
+        _ = theirDecl(cname, what ++ "." ++ name);
         // The precondition that lets sameScalar skip signedness across an
         // enum. C leaves the underlying type to the implementation, and the
         // implementations disagree; that is only unobservable while every
         // enumerator is non-negative. One negative value and the same
         // declaration means different things on MSVC and on clang.
-        if (f.value < 0) {
-            fail(what ++ "." ++ f.name ++ " is negative, which makes the enum's " ++
+        if (value < 0) {
+            fail(what ++ "." ++ name ++ " is negative, which makes the enum's " ++
                 "underlying type observable — C leaves that to the implementation " ++
                 "and MSVC and clang choose differently. Use an explicit " ++
                 "fixed-width field instead of an enum here.");
         }
-        if (@as(i128, @field(h, cname)) != @as(i128, f.value)) {
-            fail(what ++ "." ++ f.name ++ " is " ++
-                std.fmt.comptimePrint("{d}", .{f.value}) ++ " in src/c/ but " ++ cname ++
+        if (@as(i128, @field(h, cname)) != @as(i128, value)) {
+            fail(what ++ "." ++ name ++ " is " ++
+                std.fmt.comptimePrint("{d}", .{value}) ++ " in src/c/ but " ++ cname ++
                 " is " ++ std.fmt.comptimePrint("{d}", .{@field(h, cname)}) ++ " in ffi/zjolt.h");
         }
     }
@@ -335,22 +337,23 @@ fn checkMaskBits(
     comptime Ours: type,
     comptime ours_name: []const u8,
 ) void {
-    const Backing = @typeInfo(Ours).@"struct".backing_integer.?;
-    inline for (@typeInfo(Ours).@"struct".fields) |f| {
-        if (comptime std.mem.startsWith(u8, f.name, "_")) continue;
-        if (f.type != bool) {
-            fail(what ++ "." ++ f.name ++ " is not a bool, so its bit value cannot be " ++
+    const info = @typeInfo(Ours).@"struct";
+    const Backing = info.backing_integer.?;
+    inline for (info.field_names, info.field_types) |name, T| {
+        if (comptime std.mem.startsWith(u8, name, "_")) continue;
+        if (T != bool) {
+            fail(what ++ "." ++ name ++ " is not a bool, so its bit value cannot be " ++
                 "derived; give this mask an explicit check");
         }
-        const cname = fieldCName(ours_name, f.name);
-        _ = theirDecl(cname, what ++ "." ++ f.name);
+        const cname = fieldCName(ours_name, name);
+        _ = theirDecl(cname, what ++ "." ++ name);
 
         var one: Ours = std.mem.zeroes(Ours);
-        @field(one, f.name) = true;
+        @field(one, name) = true;
         const bit: Backing = @bitCast(one);
 
         if (@as(i128, @field(h, cname)) != @as(i128, bit)) {
-            fail(what ++ "." ++ f.name ++ " is bit " ++
+            fail(what ++ "." ++ name ++ " is bit " ++
                 std.fmt.comptimePrint("0x{x}", .{bit}) ++ " in src/c/ but " ++ cname ++
                 " is " ++ std.fmt.comptimePrint("0x{x}", .{@field(h, cname)}) ++ " in ffi/zjolt.h");
         }
@@ -383,7 +386,7 @@ fn sweepOurs() Counts {
         // declaring module. The identity assertion keeps that safe: a re-export
         // that stops being the same declaration refuses the build rather than
         // trusting the copy.
-        for (c.modules, 0..) |m, mi| for (@typeInfo(m).@"struct".decls) |d| {
+        for (c.modules, 0..) |m, mi| for (@typeInfo(m).@"struct".decl_names) |name| {
             // A name that an EARLIER module already declared is a re-export:
             // every module re-exports the shared primitives it takes so that
             // its own callers see one namespace. Check it once, where it is
@@ -392,15 +395,15 @@ fn sweepOurs() Counts {
             // module count instead of quadratic in the declaration count.
             var earlier = false;
             for (c.modules, 0..) |other, oi| {
-                if (oi < mi and @hasDecl(other, d.name)) {
+                if (oi < mi and @hasDecl(other, name)) {
                     // And if a re-export ever stops being the same
                     // declaration, refuse the build rather than checking one
                     // copy and trusting the other.
-                    if (@TypeOf(@field(other, d.name)) == type and
-                        @TypeOf(@field(m, d.name)) == type and
-                        @field(other, d.name) != @field(m, d.name))
+                    if (@TypeOf(@field(other, name)) == type and
+                        @TypeOf(@field(m, name)) == type and
+                        @field(other, name) != @field(m, name))
                     {
-                        fail("`" ++ d.name ++ "` is declared in two of src/c.zig's " ++
+                        fail("`" ++ name ++ "` is declared in two of src/c.zig's " ++
                             "modules and they are not the same declaration. A module " ++
                             "re-exports a shared name; it must not redeclare one.");
                     }
@@ -409,13 +412,13 @@ fn sweepOurs() Counts {
             }
             if (earlier) continue;
 
-            const Decl = @TypeOf(@field(m, d.name));
+            const Decl = @TypeOf(@field(m, name));
 
             // ---- types -----------------------------------------------------
             if (Decl == type) {
-                const Ours = @field(m, d.name);
-                const cname = typeCName(d.name);
-                const what = "type " ++ d.name;
+                const Ours = @field(m, name);
+                const cname = typeCName(name);
+                const what = "type " ++ name;
                 n.types += 1;
 
                 switch (@typeInfo(Ours)) {
@@ -435,15 +438,15 @@ fn sweepOurs() Counts {
                             .@"extern" => {
                                 checkStructLayout(what, Ours, Theirs);
                                 checkFieldCallbacks(what, Ours);
-                                n.fields += s.fields.len;
+                                n.fields += s.field_names.len;
                             },
                             .@"packed" => {
                                 // A bit mask. C spells it as an enum, so the
                                 // header side is an integer alias; compare the
                                 // backing width, then every bit by name.
                                 sameSizeAndAlign(what, Ours, Theirs);
-                                checkMaskBits(what, Ours, d.name);
-                                n.enumerators += s.fields.len - 1; // minus padding
+                                checkMaskBits(what, Ours, name);
+                                n.enumerators += s.field_names.len - 1; // minus padding
                             },
                             .auto => fail(what ++ " has automatic layout, so it has no defined " ++
                                 "ABI; declare it extern or packed"),
@@ -452,8 +455,8 @@ fn sweepOurs() Counts {
                     .@"enum" => |e| {
                         _ = theirDecl(cname, what);
                         sameSizeAndAlign(what, Ours, @field(h, cname));
-                        checkEnumValues(what, Ours, d.name);
-                        n.enumerators += e.fields.len;
+                        checkEnumValues(what, Ours, name);
+                        n.enumerators += e.field_names.len;
                     },
                     .int, .float, .bool => {
                         _ = theirDecl(cname, what);
@@ -478,7 +481,7 @@ fn sweepOurs() Counts {
                         checkFnType(what, OursFn, @typeInfo(TheirsPtr).pointer.child);
                         checkParamClasses(what, OursFn);
                     },
-                    else => fail("type " ++ d.name ++ " is a " ++
+                    else => fail("type " ++ name ++ " is a " ++
                         @tagName(@typeInfo(Ours)) ++ ", which this check does not know how to " ++
                         "compare against the header"),
                 }
@@ -487,25 +490,25 @@ fn sweepOurs() Counts {
 
             // ---- functions -------------------------------------------------
             if (@typeInfo(Decl) == .@"fn") {
-                if (@typeInfo(Decl).@"fn".calling_convention == .auto) {
+                if (@typeInfo(Decl).@"fn".attrs.@"callconv" == .auto) {
                     // A Zig helper, not an extern — right to skip (no
                     // header counterpart), but not SILENTLY: the reverse
                     // sweep only checks a name exists, so a helper on an
                     // exported symbol's name would satisfy it there while
                     // the extern it displaced vanishes unnoticed. A
                     // helper is allowed; one wearing a boundary name is not.
-                    if (std.mem.startsWith(u8, d.name, "zjolt")) {
-                        fail("src/c/ declares `" ++ d.name ++ "` as a Zig function, not an " ++
+                    if (std.mem.startsWith(u8, name, "zjolt")) {
+                        fail("src/c/ declares `" ++ name ++ "` as a Zig function, not an " ++
                             "extern. The `zjolt` prefix is reserved for the C boundary here: a " ++
                             "helper on that name hides the extern it replaced from both " ++
                             "directions of this check. Rename the helper.");
                     }
                     continue;
                 }
-                const what = "function " ++ d.name;
+                const what = "function " ++ name;
                 checkParamClasses(what, Decl);
-                _ = theirDecl(d.name, what);
-                checkFnType(what, Decl, @TypeOf(@field(h, d.name)));
+                _ = theirDecl(name, what);
+                checkFnType(what, Decl, @TypeOf(@field(h, name)));
                 n.functions += 1;
                 continue;
             }
@@ -514,13 +517,13 @@ fn sweepOurs() Counts {
             if (@typeInfo(Decl) == .int or @typeInfo(Decl) == .comptime_int or
                 @typeInfo(Decl) == .@"enum")
             {
-                const cname = constCName(d.name);
-                const what = "constant " ++ d.name;
+                const cname = constCName(name);
+                const what = "constant " ++ name;
                 _ = theirDecl(cname, what);
                 const ours_val: i128 = @intCast(if (@typeInfo(Decl) == .@"enum")
-                    @intFromEnum(@field(m, d.name))
+                    @backingInt(@field(m, name))
                 else
-                    @field(m, d.name));
+                    @field(m, name));
                 const theirs_val: i128 = @intCast(@field(h, cname));
                 if (ours_val != theirs_val) {
                     fail(what ++ " is " ++ std.fmt.comptimePrint("{d}", .{ours_val}) ++
@@ -531,7 +534,7 @@ fn sweepOurs() Counts {
                 continue;
             }
 
-            fail("src/c/ declares `" ++ d.name ++ "` as a " ++ @tagName(@typeInfo(Decl)) ++
+            fail("src/c/ declares `" ++ name ++ "` as a " ++ @tagName(@typeInfo(Decl)) ++
                 ", which this check does not know how to compare. Add a case rather than " ++
                 "leaving it unchecked.");
         };
@@ -548,28 +551,28 @@ fn sweepTheirs() usize {
         var missing: usize = 0;
         var found: usize = 0;
 
-        for (@typeInfo(h).@"struct".decls) |d| {
+        for (@typeInfo(h).@"struct".decl_names) |name| {
             // Filter by name BEFORE touching the value: translate-c emits
             // `@compileError` declarations for system macros it cannot render,
             // and evaluating one of those would fail the build for a reason
             // that has nothing to do with zjolt.
-            if (!std.mem.startsWith(u8, d.name, "zjolt")) continue;
-            if (@typeInfo(@TypeOf(@field(h, d.name))) != .@"fn") continue;
+            if (!std.mem.startsWith(u8, name, "zjolt")) continue;
+            if (@typeInfo(@TypeOf(@field(h, name))) != .@"fn") continue;
 
             var inline_in_header = false;
-            for (header_inline_fns) |name| {
-                if (std.mem.eql(u8, name, d.name)) inline_in_header = true;
+            for (header_inline_fns) |inlined| {
+                if (std.mem.eql(u8, inlined, name)) inline_in_header = true;
             }
             if (inline_in_header) continue;
 
             found += 1;
             var home: ?type = null;
             for (c.modules) |m| {
-                if (@hasDecl(m, d.name)) home = m;
+                if (@hasDecl(m, name)) home = m;
             }
             if (home == null) {
                 missing += 1;
-                fail("ffi/zjolt.h exports `" ++ d.name ++ "` but no module in src/c.zig " ++
+                fail("ffi/zjolt.h exports `" ++ name ++ "` but no module in src/c.zig " ++
                     "declares it. A module missing from that list is a module neither " ++
                     "this check nor the misuse sweep covers.");
             }
@@ -580,13 +583,13 @@ fn sweepTheirs() usize {
             // those first, so this is the backstop, on purpose: it depends only
             // on the header, so a future change to the forward sweep's name
             // filter cannot reopen the hole silently.
-            const Ours = @TypeOf(@field(Home, d.name));
+            const Ours = @TypeOf(@field(Home, name));
             if (@typeInfo(Ours) != .@"fn") {
-                fail("ffi/zjolt.h exports `" ++ d.name ++ "` but src/c/ declares that name " ++
+                fail("ffi/zjolt.h exports `" ++ name ++ "` but src/c/ declares that name " ++
                     "as a " ++ @tagName(@typeInfo(Ours)) ++ " rather than a function");
             }
-            if (@typeInfo(Ours).@"fn".calling_convention == .auto) {
-                fail("ffi/zjolt.h exports `" ++ d.name ++ "` but src/c/ declares that name " ++
+            if (@typeInfo(Ours).@"fn".attrs.@"callconv" == .auto) {
+                fail("ffi/zjolt.h exports `" ++ name ++ "` but src/c/ declares that name " ++
                     "as a Zig function rather than an extern, so nothing binds the symbol");
             }
         }

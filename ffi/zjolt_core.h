@@ -359,7 +359,7 @@ typedef struct ZJoltQuat {
 // non-MSVC targets, so under mingw a member declared `_Alignas(16)` reads back
 // as align 8 through `@cImport` while the compiled ABI is 16. Struct-level
 // alignment survives that on all four targets [measured 2026-08-30], and
-// `src/abi_check.zig` is the gate. C11's `_Alignas` cannot be attached to a
+// `src/abi_test.zig` is the gate. C11's `_Alignas` cannot be attached to a
 // struct definition at all, which is what put the member spelling here.
 //===----------------------------------------------------------------------===//
 #if defined(__cplusplus)

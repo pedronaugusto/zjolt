@@ -36,11 +36,11 @@ A subsystem is one concern — constraints, vehicles, ragdolls — and it gets:
 Plus four one-line registrations: the header in `public_headers` and the
 `.cpp` in the source list, both in `build.zig`; `#include "zjolt_<area>.h"` in
 the umbrella `ffi/zjolt.h`; and the module in `src/c.zig`, which is the list
-`src/abi_check.zig` and `src/misuse_sweep_test.zig` walk. A module missing
+`src/abi_test.zig` and `src/misuse_sweep_test.zig` walk. A module missing
 from that list is a module neither guard covers.
 
 Nothing in `src/` may `@cImport`. `src/c/` is hand-written on purpose, and
-`src/abi_check.zig` is what proves it did not drift.
+`src/abi_test.zig` is what proves it did not drift.
 
 ## One entry point, all the way through
 
@@ -113,7 +113,7 @@ header that recon already summarised unless recon pointed you at a line in it.
 
 ## Naming, which is load-bearing
 
-`src/abi_check.zig` pairs the two sides by name and has **no hand-written
+`src/abi_test.zig` pairs the two sides by name and has **no hand-written
 list**, so a name that breaks convention is a build failure, not a style nit:
 
 | Zig side | C side |
@@ -248,7 +248,7 @@ code, and each entry is the pointer to it.
 
 - **The C declarations are one module per public header.** `src/c.zig` was a
   single file every subsystem appended to. It is now the list of 25 modules
-  under `src/c/`, and that list is what `src/abi_check.zig` and
+  under `src/c/`, and that list is what `src/abi_test.zig` and
   `src/misuse_sweep_test.zig` walk — so a module missing from it is a module
   neither guard covers, which `ci/check-abi-drift.sh` mutates to prove.
 - **Coverage is computed, not judged.** `tools/coverage.sh`'s raw percentage

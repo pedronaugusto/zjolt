@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const c = @import("c/hair.zig");
+const foreign = @import("c/foreign.zig");
 const err = @import("error.zig");
 const math = @import("math.zig");
 const system_mod = @import("system.zig");
@@ -103,7 +104,7 @@ pub fn bendComplianceAt(material: Material, strand_fraction: f32) err.Error!f32 
 // The thunks below CATCH instead — stashed and re-raised by `check`; the callback reports failure to Jolt the only way it can: a non-OK result or a null handle.
 //=============================================================================
 
-const ErrorInt = std.meta.Int(.unsigned, @bitSizeOf(anyerror));
+const ErrorInt = @Int(.unsigned, @bitSizeOf(anyerror));
 
 /// The first error a callback signalled. First wins: the one that started the
 /// trouble says more than the one that noticed it.
@@ -161,7 +162,7 @@ pub fn ComputeBackend(comptime T: type) type {
                 .queue_execute = Thunks.queueExecute,
                 .queue_wait = Thunks.queueWait,
                 .destroy = if (@hasDecl(T, "destroy")) Thunks.destroy else null,
-                .user = @ptrCast(self),
+                .user = self,
             };
         }
 
@@ -176,7 +177,7 @@ pub fn ComputeBackend(comptime T: type) type {
 
         const Thunks = struct {
             fn selfOf(user: ?*anyopaque) *Self {
-                return @ptrCast(@alignCast(user.?));
+                return foreign.context(T, user);
             }
 
             fn createShader(
@@ -209,10 +210,7 @@ pub fn ComputeBackend(comptime T: type) type {
                 out: *?*anyopaque,
             ) callconv(.c) c.Result {
                 const self = selfOf(user);
-                const bytes: ?[]const u8 = if (data) |ptr|
-                    @as([*]const u8, @ptrCast(ptr))[0..@intCast(count * stride)]
-                else
-                    null;
+                const bytes: ?[]const u8 = if (data != null) foreign.constBytes(data, @intCast(count * stride)) else null;
                 const handle = T.createBuffer(self.context, kind, count, stride, bytes) catch |e| {
                     self.failure.record(e);
                     return .invalid_argument;
@@ -270,7 +268,7 @@ pub fn ComputeBackend(comptime T: type) type {
                     self.failure.record(e);
                     return null;
                 };
-                return @ptrCast(mapped);
+                return mapped;
             }
 
             fn unmapBuffer(user: ?*anyopaque, buffer: ?*anyopaque) callconv(.c) void {
@@ -480,9 +478,9 @@ pub const Groom = struct {
         };
         if (self.scalp) |scalp| {
             desc.scalp_vertices = scalp.vertices.ptr;
-            desc.scalp_triangles = @ptrCast(scalp.triangles.ptr);
+            desc.scalp_triangles = foreign.elements(u32, scalp.triangles).ptr;
             desc.scalp_skin_weights = scalp.skin_weights.ptr;
-            desc.scalp_inverse_bind_pose = @ptrCast(scalp.inverse_bind_pose.ptr);
+            desc.scalp_inverse_bind_pose = foreign.elements(f32, scalp.inverse_bind_pose).ptr;
             desc.scalp_vertex_count = @intCast(scalp.vertices.len);
             desc.scalp_triangle_count = @intCast(scalp.triangles.len);
             desc.skin_weights_per_vertex = scalp.weights_per_vertex;
@@ -582,7 +580,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairSetPose(
             self.handle,
             joint_to_hair,
-            @ptrCast(joints.ptr),
+            foreign.elements(f32, joints).ptr,
             @intCast(joints.len),
         ));
     }
@@ -821,9 +819,9 @@ pub const Hair = struct {
         const grid_count = groom_info.grid_size_x * groom_info.grid_size_y * groom_info.grid_size_z;
         return .{
             .hair = self.handle,
-            .scalp_vertices = if (view.scalp_vertices) |p| p[0..scalp_count] else &.{},
-            .grid_velocity_and_density = if (view.grid_velocity_and_density) |p| p[0..grid_count] else &.{},
-            .render_positions = if (view.render_positions) |p| p[0..groom_info.render_vertex_count] else &.{},
+            .scalp_vertices = foreign.span(view.scalp_vertices, scalp_count),
+            .grid_velocity_and_density = foreign.span(view.grid_velocity_and_density, grid_count),
+            .render_positions = foreign.span(view.render_positions, groom_info.render_vertex_count),
         };
     }
 
@@ -869,7 +867,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairSkinScalpVertices(
             self.handle,
             joint_to_hair,
-            @ptrCast(joints.ptr),
+            foreign.elements(f32, joints).ptr,
             @intCast(joints.len),
             out.ptr,
             @intCast(out.len),
@@ -972,10 +970,7 @@ const TestLayers = struct {
 test "hair stepped on the CPU compute backend moves" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1094,10 +1089,7 @@ fn testGroom() struct { vertices: [7]Vertex, strands: [2]Strand, material: Mater
 test "the simulated set describes itself: strand ranges, padding and per-vertex state" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1225,10 +1217,7 @@ test "the simulated set describes itself: strand ranges, padding and per-vertex 
 test "a baked groom rebuilds into the same hair without redoing the build" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1319,10 +1308,7 @@ test "a baked groom rebuilds into the same hair without redoing the build" {
 test "a scalp carries the roots, and the skinned scalp is what says so" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1444,10 +1430,7 @@ test "a scalp carries the roots, and the skinned scalp is what says so" {
 test "the derived groom crosses: rest lengths, strand fractions, frames and influences" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1575,10 +1558,7 @@ test "the derived groom crosses: rest lengths, strand fractions, frames and infl
 }
 
 test "the authored gradients and compliance curve evaluate the way the solver reads them" {
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1706,10 +1686,7 @@ test "Material.needsGrid follows the grid-affecting fields" {
 test "the grid locates a position, and locking exposes its cells zero-copy" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,
@@ -1807,10 +1784,7 @@ test "the grid locates a position, and locking exposes its cells zero-copy" {
 test "skinScalpVertices matches the solver's own skinning, off the device" {
     if (!isCpuSupported()) return error.SkipZigTest;
 
-    var gpa = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa.deinit() == .ok);
-
-    var bridged = @import("memory.zig").bridge(gpa.allocator());
+    var bridged = @import("memory.zig").bridge(std.testing.allocator);
     var init_desc: c.InitDesc = .{ .allocator = &bridged };
     try std.testing.expectEqual(
         c.Result.ok,

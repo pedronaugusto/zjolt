@@ -6,7 +6,6 @@
 //! nothing to drift. `src/c.zig` lists every one of these and is what the ABI
 //! cross-check and the misuse sweep walk.
 
-const std = @import("std");
 const core = @import("core.zig");
 const transformed = @import("transformed.zig");
 
@@ -22,7 +21,6 @@ pub const Shape = core.Shape;
 pub const ShapeSubType = core.ShapeSubType;
 pub const SubShapeId = core.SubShapeId;
 pub const Vec3 = core.Vec3;
-pub const sub_shape_id_empty = core.sub_shape_id_empty;
 pub const TransformedShape = transformed.TransformedShape;
 
 /// Bytes `zjoltShapeSave` prepends to Jolt's own payload.

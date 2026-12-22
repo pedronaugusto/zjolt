@@ -1,7 +1,7 @@
 .{
     .name = .zjolt,
     .version = "0.2.1",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .fingerprint = 0xfc700587694304e3,
     .paths = .{
         "build.zig",
@@ -9,20 +9,24 @@
         "ffi",
         "libs",
         "src",
-        "tests",
-        // Contributing tells people to run ci/run.sh before pushing, so a
-        // fetched copy has to actually contain it, and the workflow it mirrors.
-        "ci",
-        "tools",
-        ".github",
         "LICENSE",
-        // Every markdown file the package ships. README.md links all of
-        // them, so one left out of this list is a dead link in a fetched
-        // copy rather than a missing convenience.
-        "BINDING.md",
-        "CHANGELOG.md",
         "README.md",
-        "UPSTREAM.md",
-        "docs",
+        "CHANGELOG.md",
+    },
+    .dev_dependencies = .{
+        .preflight = .{
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.23.2#07dfcc51ee2379ba889c9ffd90486552b648ebcf",
+            .hash = "preflight-0.23.2-LX1ZwpvJOACIjUF5VkbHYCdvspzR8l52UEW-e8KvxMUb",
+        },
+        .shakedown = .{
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.8.1#cb845fd9aac60d062dda8678d95c7cb4a6992484",
+            .hash = "shakedown-0.8.1-BR8U41mwHQC6oV4qjnBXnYkB3JY0hXaB0hKNI6G2yL6C",
+        },
+    },
+    .dependencies = .{
+        .aegis = .{
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.1#1114a8af2ebaa48bee6aa21ba89f077ed6ea65a0",
+            .hash = "aegis-0.5.1-rsxourZqDgA5PtZgqxWGXDk3Pi5lhNR_x5RuATjKxETM",
+        },
     },
 }

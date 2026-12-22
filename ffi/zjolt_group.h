@@ -13,15 +13,20 @@
 extern "C" {
 #endif
 
-/// The group/sub-group ids meaning "no group": collides with everything.
-#define ZJOLT_COLLISION_GROUP_INVALID ((uint32_t)0xffffffffu)
+typedef uint32_t ZJoltGroupId;
+/// One part of a group.
+typedef uint32_t ZJoltSubGroupId;
+
+/// The ids meaning "no group": collides with everything.
+#define ZJOLT_GROUP_ID_INVALID ((ZJoltGroupId)0xffffffffu)
+#define ZJOLT_SUB_GROUP_ID_INVALID ((ZJoltSubGroupId)0xffffffffu)
 
 /// What a body carries. `filter` NULL (default) means no exceptions of its
 /// own; not owned here — the body takes its own ref once the group is set.
 typedef struct ZJoltCollisionGroup {
   const ZJoltGroupFilter *filter;
-  uint32_t group_id;
-  uint32_t sub_group_id;
+  ZJoltGroupId group_id;
+  ZJoltSubGroupId sub_group_id;
 } ZJoltCollisionGroup;
 
 //===----------------------------------------------------------------------===//
@@ -55,16 +60,19 @@ ZJOLT_API uint32_t zjoltGroupFilterGetNumSubGroups(
 /// Stops two sub-groups colliding (below the filter's count, differing),
 /// else ZJOLT_RESULT_INVALID_ARGUMENT; symmetric — order doesn't matter.
 ZJOLT_API ZJoltResult zjoltGroupFilterTableDisableCollision(
-    ZJoltGroupFilter *filter, uint32_t sub_group1, uint32_t sub_group2);
+    ZJoltGroupFilter *filter, ZJoltSubGroupId sub_group1,
+    ZJoltSubGroupId sub_group2);
 
 /// Puts a pair back. Same argument rules as the disable above.
 ZJOLT_API ZJoltResult zjoltGroupFilterTableEnableCollision(
-    ZJoltGroupFilter *filter, uint32_t sub_group1, uint32_t sub_group2);
+    ZJoltGroupFilter *filter, ZJoltSubGroupId sub_group1,
+    ZJoltSubGroupId sub_group2);
 
 /// `*out_enabled` receives whether the pair collides. Same argument rules
 /// again; on a refusal `*out_enabled` is false rather than left alone.
 ZJOLT_API ZJoltResult zjoltGroupFilterTableIsCollisionEnabled(
-    const ZJoltGroupFilter *filter, uint32_t sub_group1, uint32_t sub_group2,
+    const ZJoltGroupFilter *filter, ZJoltSubGroupId sub_group1,
+    ZJoltSubGroupId sub_group2,
     bool *out_enabled);
 
 //===----------------------------------------------------------------------===//
@@ -89,8 +97,9 @@ ZJOLT_API ZJoltResult zjoltGroupFilterTableIsCollisionEnabled(
 /// the same pair within one step. `group_id1`/`sub_group_id1` are the group
 /// this filter came from — @see the ordering above.
 typedef struct ZJoltCustomGroupFilter {
-  bool (*can_collide)(void *user, uint32_t group_id1, uint32_t sub_group_id1,
-                      uint32_t group_id2, uint32_t sub_group_id2);
+  bool (*can_collide)(void *user, ZJoltGroupId group_id1,
+                      ZJoltSubGroupId sub_group_id1, ZJoltGroupId group_id2,
+                      ZJoltSubGroupId sub_group_id2);
   void *user;
 } ZJoltCustomGroupFilter;
 

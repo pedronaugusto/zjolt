@@ -13,8 +13,6 @@
 //! public declaration by reflection — no hand-kept list, a wrapper added
 //! tomorrow is covered automatically. Proves only that wrappers compile.
 
-const std = @import("std");
-
 /// Recursion depth. Types nest — `Shape.ConvexOptions`, `Character.Settings` —
 /// and a bound is what keeps a self-referential type from looping forever.
 const max_depth = 6;
@@ -23,15 +21,15 @@ fn forceAnalysis(comptime T: type, comptime depth: u8) void {
     if (depth == 0) return;
 
     const decls = switch (@typeInfo(T)) {
-        .@"struct" => |s| s.decls,
-        .@"union" => |u| u.decls,
-        .@"enum" => |e| e.decls,
-        .@"opaque" => |o| o.decls,
+        .@"struct" => |s| s.decl_names,
+        .@"union" => |u| u.decl_names,
+        .@"enum" => |e| e.decl_names,
+        .@"opaque" => |o| o.decl_names,
         else => return,
     };
 
-    inline for (decls) |d| {
-        const field = @field(T, d.name);
+    inline for (decls) |name| {
+        const field = @field(T, name);
         const FieldType = @TypeOf(field);
 
         if (FieldType == type) {

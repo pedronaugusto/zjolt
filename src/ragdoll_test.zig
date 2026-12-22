@@ -409,19 +409,19 @@ test "setGroupId moves every part into a new collision group" {
     // per-joint sub-group `disableParentChildCollisions` gave it.
     for (parts, 0..) |id, joint| {
         const group = bodies.getCollisionGroup(id);
-        try std.testing.expectEqual(@as(u32, 1), group.group_id);
-        try std.testing.expectEqual(@as(u32, @intCast(joint)), group.sub_group_id);
+        try std.testing.expectEqual(zjolt.GroupId.init(1), group.group_id);
+        try std.testing.expectEqual(zjolt.SubGroupId.init(@intCast(joint)), group.sub_group_id);
         try std.testing.expect(group.filter != null);
     }
 
-    ragdoll.setGroupId(7, true);
+    ragdoll.setGroupId(.init(7), true);
 
     // The group id moved; the sub-group ids and the shared filter did not,
     // which is what keeps parent-child collisions disabled in the new group.
     for (parts, 0..) |id, joint| {
         const group = bodies.getCollisionGroup(id);
-        try std.testing.expectEqual(@as(u32, 7), group.group_id);
-        try std.testing.expectEqual(@as(u32, @intCast(joint)), group.sub_group_id);
+        try std.testing.expectEqual(zjolt.GroupId.init(7), group.group_id);
+        try std.testing.expectEqual(zjolt.SubGroupId.init(@intCast(joint)), group.sub_group_id);
         try std.testing.expect(group.filter != null);
     }
 }
@@ -947,16 +947,16 @@ test "sampling an animation interpolates between keyframes the way SLERP and ler
     try std.testing.expectEqual(@as(u32, 0), anim.animatedJointCount());
 
     const joint = try anim.addAnimatedJoint("j0");
-    try std.testing.expectEqual(@as(u32, 0), joint);
+    try std.testing.expectEqual(zjolt.AnimatedJointIndex.init(0), joint);
     try std.testing.expectEqual(@as(u32, 1), anim.animatedJointCount());
     try std.testing.expectEqualStrings("j0", anim.animatedJointName(joint));
-    try std.testing.expectEqualStrings("", anim.animatedJointName(1));
+    try std.testing.expectEqualStrings("", anim.animatedJointName(.init(1)));
 
     const end_rotation = try zjolt.Quat.fromAxisAngle(zjolt.vec3(0, 0, 1), std.math.pi / 2.0);
     try anim.addKeyframe(joint, 0.0, zjolt.quat_identity, zjolt.vec3_zero);
     try anim.addKeyframe(joint, 1.0, end_rotation, zjolt.vec3(0, 2, 0));
     try std.testing.expectEqual(@as(u32, 2), anim.keyframeCount(joint));
-    try std.testing.expectEqual(@as(u32, 0), anim.keyframeCount(1));
+    try std.testing.expectEqual(@as(u32, 0), anim.keyframeCount(.init(1)));
 
     const first = try anim.keyframe(joint, 0);
     try std.testing.expectEqual(@as(f32, 0.0), first.time);
@@ -1011,13 +1011,14 @@ test "invalid indices, times and poses into an animation return an error" {
     var anim = try ragdoll_mod.SkeletalAnimation.init();
     defer anim.release();
     const joint = try anim.addAnimatedJoint("only");
+    const unknown: zjolt.AnimatedJointIndex = .init(1);
     try anim.addKeyframe(joint, 0.0, zjolt.quat_identity, zjolt.vec3_zero);
 
     try std.testing.expectError(
         error.InvalidArgument,
-        anim.addKeyframe(joint + 1, 0.0, zjolt.quat_identity, zjolt.vec3_zero),
+        anim.addKeyframe(unknown, 0.0, zjolt.quat_identity, zjolt.vec3_zero),
     );
-    try std.testing.expectError(error.InvalidArgument, anim.keyframe(joint + 1, 0));
+    try std.testing.expectError(error.InvalidArgument, anim.keyframe(unknown, 0));
     try std.testing.expectError(error.InvalidArgument, anim.keyframe(joint, 1));
 
     // Keyframes must be added in non-decreasing time order — Sample's binary
@@ -1090,13 +1091,13 @@ test "SaveBinaryState / sRestoreFromBinaryState round-trips an animation" {
 
     var i: u32 = 0;
     while (i < restored.animatedJointCount()) : (i += 1) {
-        try std.testing.expectEqualStrings(anim.animatedJointName(i), restored.animatedJointName(i));
-        try std.testing.expectEqual(anim.keyframeCount(i), restored.keyframeCount(i));
+        try std.testing.expectEqualStrings(anim.animatedJointName(.init(i)), restored.animatedJointName(.init(i)));
+        try std.testing.expectEqual(anim.keyframeCount(.init(i)), restored.keyframeCount(.init(i)));
 
         var k: u32 = 0;
-        while (k < anim.keyframeCount(i)) : (k += 1) {
-            const original = try anim.keyframe(i, k);
-            const copy = try restored.keyframe(i, k);
+        while (k < anim.keyframeCount(.init(i))) : (k += 1) {
+            const original = try anim.keyframe(.init(i), k);
+            const copy = try restored.keyframe(.init(i), k);
             try std.testing.expectEqual(original.time, copy.time);
             try expectVec3Near(original.translation, copy.translation);
             try std.testing.expectApproxEqAbs(@as(f32, 0), quatAngle(original.rotation, copy.rotation), 1e-6);
@@ -1364,25 +1365,25 @@ test "GetChains reports the joints of skeleton 2 between two mapped joints" {
     try std.testing.expectEqual(@as(u32, 0), mapper.unmappedCount());
     try std.testing.expectEqual(@as(u32, 1), mapper.chainCount());
 
-    const counts = mapper.chainJointCounts(0);
+    const counts = mapper.chainJointCounts(.init(0));
     try std.testing.expectEqual(@as(u32, 2), counts.count1);
     try std.testing.expectEqual(@as(u32, 3), counts.count2);
 
     // Skeleton 1's run is just the two mapped ends, root then hand.
-    try std.testing.expectEqual(@as(?u32, 0), mapper.chainJointIndex1(0, 0));
-    try std.testing.expectEqual(@as(?u32, 1), mapper.chainJointIndex1(0, 1));
-    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex1(0, 2));
+    try std.testing.expectEqual(@as(?u32, 0), mapper.chainJointIndex1(.init(0), 0));
+    try std.testing.expectEqual(@as(?u32, 1), mapper.chainJointIndex1(.init(0), 1));
+    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex1(.init(0), 2));
 
     // Skeleton 2's run is the same two ends with elbow in between.
-    try std.testing.expectEqual(@as(?u32, 0), mapper.chainJointIndex2(0, 0));
-    try std.testing.expectEqual(@as(?u32, high_elbow), mapper.chainJointIndex2(0, 1));
-    try std.testing.expectEqual(@as(?u32, 2), mapper.chainJointIndex2(0, 2));
-    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex2(0, 3));
+    try std.testing.expectEqual(@as(?u32, 0), mapper.chainJointIndex2(.init(0), 0));
+    try std.testing.expectEqual(@as(?u32, high_elbow), mapper.chainJointIndex2(.init(0), 1));
+    try std.testing.expectEqual(@as(?u32, 2), mapper.chainJointIndex2(.init(0), 2));
+    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex2(.init(0), 3));
 
     // Past the chain count, both axes report the same as an empty chain.
-    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex1(1, 0));
-    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex2(1, 0));
-    const empty_counts = mapper.chainJointCounts(1);
+    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex1(.init(1), 0));
+    try std.testing.expectEqual(@as(?u32, null), mapper.chainJointIndex2(.init(1), 0));
+    const empty_counts = mapper.chainJointCounts(.init(1));
     try std.testing.expectEqual(@as(u32, 0), empty_counts.count1);
     try std.testing.expectEqual(@as(u32, 0), empty_counts.count2);
 }
@@ -1404,8 +1405,8 @@ test "GetUnmapped reports a joint of skeleton 2 that has no counterpart at all" 
     try std.testing.expectEqual(@as(u32, 1), mapper.unmappedCount());
 
     const finger = try mapper.unmapped(0);
-    try std.testing.expectEqual(@as(u32, 2), finger.joint_index);
-    try std.testing.expectEqual(@as(?u32, 1), finger.parent_joint_index);
+    try std.testing.expectEqual(@as(u32, 2), finger.joint);
+    try std.testing.expectEqual(@as(?u32, 1), finger.parent);
 
     try std.testing.expectError(error.InvalidArgument, mapper.unmapped(1));
 }

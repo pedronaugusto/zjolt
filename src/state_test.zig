@@ -11,7 +11,6 @@
 
 const std = @import("std");
 const zjolt = @import("zjolt.zig");
-const character_mod = @import("character.zig");
 const state_mod = @import("state.zig");
 const stream_mod = @import("stream.zig");
 const fixture = @import("integration_test.zig");
@@ -510,7 +509,7 @@ test "a save that omits a live character is refused, not written" {
 
     // And the message says which mistake it is, rather than leaving the
     // caller to guess at a bare error code.
-    try std.testing.expect(std.mem.indexOf(
+    try std.testing.expect(std.mem.find(
         u8,
         zjolt.lastError(),
         "character controllers that the save was not given",
@@ -519,7 +518,7 @@ test "a save that omits a live character is refused, not written" {
     // Handing it in is what makes the same save legal.
     const saved = try state.saveAlloc(
         std.testing.allocator,
-        .{ .characters = .{ .characters = &.{character} } },
+        .{ .characters = .{ .characters = &.{character.handle} } },
     );
     std.testing.allocator.free(saved);
 }
@@ -542,7 +541,7 @@ test "a character handed to the save has its position and ground state restored"
     try walkCharacter(character, 0.5);
 
     const state = world.system.state();
-    const characters: state_mod.Characters = .{ .characters = &.{character} };
+    const characters: state_mod.Characters = .{ .characters = &.{character.handle} };
     const saved = try state.saveAlloc(std.testing.allocator, .{ .characters = characters });
     defer std.testing.allocator.free(saved);
 
@@ -591,7 +590,7 @@ test "a rigid character counts toward the same completeness check" {
     const state = world.system.state();
     try std.testing.expectError(error.StateIncomplete, state.size(.{}));
 
-    const characters: state_mod.Characters = .{ .rigid = &.{rigid} };
+    const characters: state_mod.Characters = .{ .rigid = &.{rigid.handle} };
     const saved = try state.saveAlloc(std.testing.allocator, .{ .characters = characters });
     defer std.testing.allocator.free(saved);
     try state.restore(saved, .{ .characters = characters });
@@ -621,20 +620,20 @@ test "a restore given a different character set than the save is refused" {
     const state = world.system.state();
     const saved = try state.saveAlloc(
         std.testing.allocator,
-        .{ .characters = .{ .characters = &.{ a, b } } },
+        .{ .characters = .{ .characters = &.{ a.handle, b.handle } } },
     );
     defer std.testing.allocator.free(saved);
 
     // Same characters, opposite order: the payload is a flat concatenation,
     // so this would read a's bytes into b.
     try std.testing.expectError(error.BadFormat, state.restore(saved, .{
-        .characters = .{ .characters = &.{ b, a } },
+        .characters = .{ .characters = &.{ b.handle, a.handle } },
     }));
     // And none at all.
     try std.testing.expectError(error.BadFormat, state.restore(saved, .{}));
 
     // The right set in the right order still works.
-    try state.restore(saved, .{ .characters = .{ .characters = &.{ a, b } } });
+    try state.restore(saved, .{ .characters = .{ .characters = &.{ a.handle, b.handle } } });
 }
 
 test "the same character twice is refused rather than counted as two" {
@@ -659,13 +658,13 @@ test "the same character twice is refused rather than counted as two" {
 
     const state = world.system.state();
     try std.testing.expectError(error.InvalidArgument, state.size(.{
-        .characters = .{ .characters = &.{ a, a } },
+        .characters = .{ .characters = &.{ a.handle, a.handle } },
     }));
 
     // Both, once each, is the set the system actually holds.
     const saved = try state.saveAlloc(
         std.testing.allocator,
-        .{ .characters = .{ .characters = &.{ a, b } } },
+        .{ .characters = .{ .characters = &.{ a.handle, b.handle } } },
     );
     std.testing.allocator.free(saved);
 }
@@ -702,7 +701,7 @@ test "one character saves and restores on its own, without the world" {
     // container tag rather than parsed as a character.
     const world_state = try world.system.state().saveAlloc(
         std.testing.allocator,
-        .{ .characters = .{ .characters = &.{character} } },
+        .{ .characters = .{ .characters = &.{character.handle} } },
     );
     defer std.testing.allocator.free(world_state);
     try std.testing.expectError(error.BadFormat, character.restoreState(world_state));

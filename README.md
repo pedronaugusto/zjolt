@@ -14,56 +14,45 @@ everything.
 
 ## Usage
 
-Every line below is quoted from `tests/consumer/src/main.zig`, which
-`ci/run.sh` builds through `b.dependency` and runs. `ci/check-examples.sh`
-fails if this block and that file stop matching character for character.
+The block below is a region of [`examples/usage.zig`](examples/usage.zig), which
+the tests build and run; the gate fails if this copy has drifted from it.
 
-`tests/consumer/src/main.zig`
+<!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
-pub fn main() !void {
-    var gpa_state = std.heap.DebugAllocator(.{}){};
-    defer std.debug.assert(gpa_state.deinit() == .ok);
-    const gpa = gpa_state.allocator();
+const zjolt = @import("zjolt");
 
-    try zjolt.init(.{ .allocator = gpa });
-    defer zjolt.deinit();
+try zjolt.init(.{ .allocator = gpa });
+defer zjolt.deinit();
 
-    const jobs = try zjolt.JobSystem.initThreadPool(.{});
-    defer jobs.deinit();
+const jobs = try zjolt.JobSystem.initThreadPool(.{});
+defer jobs.deinit();
 
-    const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(Layers) });
-    defer system.deinit();
+const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(Layers) });
+defer system.deinit();
 
-    const shape = try zjolt.Shape.initSphere(0.5, .{});
-    defer shape.release();
+const shape = try zjolt.Shape.initSphere(0.5, .{});
+defer shape.release();
 
-    const ball = try system.bodies().createAndAdd(.{
-        .shape = shape,
-        .object_layer = Layers.moving,
-        .position = zjolt.rvec3(0, 10, 0),
-    }, .activate);
+const ball = try system.bodies().createAndAdd(.{
+    .shape = shape,
+    .object_layer = Layers.moving,
+    .position = zjolt.rvec3(0, 10, 0),
+}, .activate);
 
-    // Per frame:
-    var frame: usize = 0;
-    while (frame < 60) : (frame += 1) {
-        const update_error = try system.step(1.0 / 60.0, 1, jobs);
-        if (update_error.contact_constraints_full) return error.ContactConstraintsFull;
-    }
-
-    // The ball began at y = 10 and gravity is the whole point, so this is
-    // what says the library linked here really stepped.
-    const transform = system.bodies().getTransform(ball);
-    if (!(transform.position.y < 10)) return error.BallDidNotFall;
-
-    try reportBuild();
+// Per frame:
+var frame: usize = 0;
+while (frame < 60) : (frame += 1) {
+    const update_error = try system.step(1.0 / 60.0, 1, jobs);
+    if (update_error.contact_constraints_full) return error.ContactConstraintsFull;
 }
+
+const transform = system.bodies().getTransform(ball);
 ```
+<!-- END GENERATED -->
 
 `Layers` is a plain Zig struct in the same file: two object layers, two
 broad-phase layers, and the four functions that map and filter them, which
 `zjolt.layersFromType` turns into Jolt's three interfaces at comptime.
-`reportBuild` is that file's last line and not part of the recipe: it checks
-that the build options crossed the module boundary.
 
 ## Install
 
@@ -84,7 +73,7 @@ Or link the C library, from Zig or from a C or C++ host:
 exe.root_module.linkLibrary(zjolt_dep.artifact("zjolt"));
 ```
 
-Both are exercised by `tests/consumer`. Jolt is vendored in
+Jolt is vendored in
 `libs/JoltPhysics` and compiled from source: nothing else to fetch, no system
 package to find. [UPSTREAM.md](UPSTREAM.md) has the pinned commit.
 
@@ -97,7 +86,7 @@ Every entry point is named after the Jolt method it calls:
     JPH::HingeConstraint::SetTargetAngle    ->  zjoltHingeConstraintSetTargetAngle
     JPH::CharacterVirtual::ExtendedUpdate   ->  zjoltCharacterUpdate
 
-The rule is `zjolt` + the type + the method, and `src/abi_check.zig` pairs the
+The rule is `zjolt` + the type + the method, and `src/abi_test.zig` pairs the
 two sides of the ABI by name with no hand-written list, so a name that breaks
 it fails the build. Two departures: the interface is dropped where Jolt has
 only one, so `BodyInterface`'s methods are `zjoltBody*`; and overloads become
@@ -271,62 +260,30 @@ native build takes the host CPU, and `-Dcpu=x86_64_v3` raises either.
 
 ## Platforms
 
-| | Suite executed by CI | Also compiled by CI |
-|---|---|---|
-| Linux | x86_64, glibc | aarch64 glibc; x86_64 and aarch64 musl |
-| macOS | aarch64 | x86_64 |
-| Windows | x86_64, both the gnu and the MSVC ABI | aarch64, gnu ABI |
+CI runs the suite on x86_64 Linux, aarch64 macOS and x86_64 Windows, and
+compiles aarch64 and musl Linux, x86_64 macOS and aarch64 Windows besides
+(`ci/workflow.json`).
 
-Every job in that matrix passed on run
-[`34779640943`](https://github.com/pedronaugusto/zjolt/actions/runs/34779640943).
-The runners are `ubuntu-24.04`, `macos-26-arm64` and `windows-2025`.
+## Development
 
-`-Dtarget=x86_64-windows-msvc` needs the Microsoft C++ standard library, so it
-is built on a Windows host and skipped elsewhere. Every other target above is
-a plain `zig build -Dtarget=...` from any host. Nothing here has been
-benchmarked.
+zjolt is developed with [bay](https://github.com/pedronaugusto/bay). `bay dev
+test` runs the Zig suite and the C smoke test, against the C++ as a consumer
+builds it and under Zig's undefined-behaviour sanitizer; `bay dev
+test-configurations` runs both in every build configuration that changes the
+ABI or what is compiled in; `bay ci` is the gate.
 
-## Testing
-
-```sh
-zig build test                       # the Zig suite, and the C smoke test with it
-zig build test-c                     # the C smoke test alone
-zig build --build-file tests/consumer/build.zig run   # as a downstream dependency
-
-ci/run.sh            # the inner loop: hygiene, native Debug, the C test
-ci/run.sh --full     # everything CI runs, minus the jobs that need network
-ci/install-hooks.sh  # run the inner loop automatically before every push
-```
-
-Every Zig test runs the library through `std.testing.allocator`, which fails
-on a leak; `zig build test-c` drives the exposed surface through the header
-alone with a counting `malloc`/`free`. Every fixture is built in code, so the
-suite ships no third-party assets. The bar is one characteristic test per
-subsystem, never one per entry point, and
-[docs/testing.md](docs/testing.md) lists what they assert.
-
-3 reflective sweeps run alongside them, each finding its list by reflection:
-one calls every entry point with nulls, one calls every entry point before
-`init`, and one hands every enum parameter a value no enumerator names.
-
-CI runs that suite in four optimize modes with the sanitizer on and off, plus
-the standalone C test, on each of the three hosts above; separately it
-executes five build configurations and builds a sixth, runs the ABI-drift
-mutations, and re-fetches the pinned upstream commit to prove `libs/` is
-unmodified. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-
-`ci/run.sh` is that matrix locally, and `ci/check-mirror.sh` fails when the
-two rosters differ. The default is trimmed, because Jolt is
-179 translation units per configuration; `ci/run.sh --full` is 38 checks —
-30 of them run on this host, 8 cross-compiling. `ci/measurements.sh` recomputes
-every number this README states, and `ci/check-numbers.sh` fails the build
-when one disagrees with the tree.
+Every Zig test runs the library through `std.testing.allocator`, which fails on
+a leak, and `tests/c_smoke.c` drives the surface through the installed header
+alone with a counting `malloc`/`free`. Three reflective sweeps run alongside
+them, each finding its list by reflection: one calls every entry point with
+nulls, one calls every entry point before `init`, and one hands every enum
+parameter a value no enumerator names.
 
 ## Requirements
 
-Zig 0.16.0, which is what `build.zig.zon` asks for and what CI pins. Jolt is
-compiled by Zig's own clang, so there is no separate C++ toolchain, SDK or
-system library to install.
+Zig 0.17.1. Jolt is compiled by Zig's own clang, so there is no separate C++
+toolchain, SDK or system library to install; `x86_64-windows-msvc` alone needs
+the Microsoft C++ standard library, on a Windows host.
 
 ## Contributing
 
@@ -336,10 +293,9 @@ Issues and pull requests are welcome. Four things to know first:
   there are lost at the next re-vendor. If upstream needs fixing, fix it
   upstream; if zjolt needs to work around upstream, do it in `ffi/` and record
   it in [UPSTREAM.md](UPSTREAM.md).
-- **Run `ci/run.sh` before pushing** — or `ci/install-hooks.sh` once, and it
-  runs itself. Run `ci/run.sh --full` for anything structural.
-- **Comments state a contract, not a narrative**, and `ci/check-comments.sh`
-  fails a pull request over either half of that. A block above one declaration
+- **Run `bay ci` before pushing.**
+- **Comments state a contract, not a narrative**, and `bay dev
+  check-comments` fails a pull request over either half of that. A block above one declaration
   is at most six lines, a file header or a block under a `//===---===//` banner
   at most fourteen, and the register is documentation rather than
   conversation. The cap never justifies dropping a fact: units, ownership,

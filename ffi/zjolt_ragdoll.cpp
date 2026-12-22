@@ -1083,8 +1083,8 @@ ZJoltResult zjoltSkeletonMapperGetUnmapped(const ZJoltSkeletonMapper *mapper,
   if (index >= unmapped.size()) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, "index is out of range");
   }
-  out->joint_index = unmapped[index].mJointIdx;
-  out->parent_joint_index = unmapped[index].mParentJointIdx;
+  out->joint = unmapped[index].mJointIdx;
+  out->parent = unmapped[index].mParentJointIdx;
   return ZJOLT_RESULT_OK;
 }
 

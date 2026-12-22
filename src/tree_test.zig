@@ -184,7 +184,7 @@ test "an island builder over three bodies linked 1-2 and 2-3 reports one island;
     const count = try islands.bodiesInIsland(0, &members);
     try std.testing.expectEqual(@as(u32, 3), count);
     for (bodies) |id| {
-        try std.testing.expect(std.mem.indexOfScalar(tree.BodyId, &members, id) != null);
+        try std.testing.expect(std.mem.findScalar(tree.BodyId, &members, id) != null);
     }
 
     // A capacity one short of the true count: BufferTooSmall, not a
@@ -238,7 +238,7 @@ test "assignSplit gives two never-before-linked bodies split 0" {
     var masks = [_]u32{ 0, 0 };
     const splitter = tree.SplitMasks.init(&masks);
 
-    const split = splitter.assignSplit(0, true, 1, true);
+    const split = splitter.assignSplit(.{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = true } });
     try std.testing.expectEqual(@as(u32, 0), split);
     try std.testing.expectEqual(@as(u32, 1), masks[0]);
     try std.testing.expectEqual(@as(u32, 1), masks[1]);
@@ -250,7 +250,7 @@ test "assignSplit picks the lowest split neither body already occupies" {
 
     // Body 0 is in splits 0 and 1; body 1 is only in split 0. The first
     // split free for both is 2.
-    const split = splitter.assignSplit(0, true, 1, true);
+    const split = splitter.assignSplit(.{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = true } });
     try std.testing.expectEqual(@as(u32, 2), split);
 }
 
@@ -258,7 +258,7 @@ test "assignSplit only touches the dynamic body when the other is not" {
     var masks = [_]u32{ 0, 0 };
     const splitter = tree.SplitMasks.init(&masks);
 
-    const split = splitter.assignSplit(0, true, 1, false);
+    const split = splitter.assignSplit(.{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = false } });
     try std.testing.expectEqual(@as(u32, 0), split);
     try std.testing.expectEqual(@as(u32, 1), masks[0]);
     try std.testing.expectEqual(@as(u32, 0), masks[1]);
@@ -271,7 +271,7 @@ test "assignSplit treats an out-of-range index as not present" {
     // Body 1 is past the end of this splitter's array (a static/kinematic
     // body a caller never gave an active-body-list slot) — only body 0 is
     // touched.
-    const split = splitter.assignSplit(0, true, 1, true);
+    const split = splitter.assignSplit(.{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = true } });
     try std.testing.expectEqual(@as(u32, 0), split);
     try std.testing.expectEqual(@as(u32, 1), masks[0]);
 }
@@ -280,7 +280,7 @@ test "assignSplit saturates at the non-parallel split once all 31 are taken" {
     var masks = [_]u32{ 0x7fffffff, 0 }; // body 0 already in every split but the last
     const splitter = tree.SplitMasks.init(&masks);
 
-    const split = splitter.assignSplit(0, true, 1, true);
+    const split = splitter.assignSplit(.{ .{ .index = 0, .dynamic = true }, .{ .index = 1, .dynamic = true } });
     try std.testing.expectEqual(tree.non_parallel_split_index, split);
 }
 
@@ -288,7 +288,7 @@ test "assignToNonParallelSplit pins a dynamic body to the reserved split" {
     var masks = [_]u32{0};
     const splitter = tree.SplitMasks.init(&masks);
 
-    const split = splitter.assignToNonParallelSplit(0, true);
+    const split = splitter.assignToNonParallelSplit(.{ .index = 0, .dynamic = true });
     try std.testing.expectEqual(tree.non_parallel_split_index, split);
     try std.testing.expectEqual(@as(u32, 1) << 31, masks[0]);
 }
@@ -297,7 +297,7 @@ test "assignToNonParallelSplit leaves a non-dynamic body's mask untouched" {
     var masks = [_]u32{0};
     const splitter = tree.SplitMasks.init(&masks);
 
-    _ = splitter.assignToNonParallelSplit(0, false);
+    _ = splitter.assignToNonParallelSplit(.{ .index = 0, .dynamic = false });
     try std.testing.expectEqual(@as(u32, 0), masks[0]);
 }
 

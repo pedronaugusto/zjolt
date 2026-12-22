@@ -2,11 +2,11 @@
 #
 # zjolt — mutation test for the guards.
 #
-# `src/abi_check.zig` compares every extern declaration in `src/c/` against
+# `src/abi_test.zig` compares every extern declaration in `src/c/` against
 # the real `ffi/zjolt.h` by reflection. It is the one test in this repo that
 # cannot test itself: a refactor that quietly makes it vacuous — a name filter
 # that matches nothing, a sweep that silently skips a category — looks exactly
-# like a passing build. The coverage floors in `abi_check.zig` catch the crude
+# like a passing build. The coverage floors in `abi_test.zig` catch the crude
 # version of that. Only mutation catches the subtle one.
 #
 # So this applies one deliberate drift at a time, asserts the build is REFUSED

@@ -17,9 +17,9 @@ const std = @import("std");
 /// and only the names are the contract.
 pub fn crossByName(out: anytype, from: anytype, comptime skip: []const []const u8) void {
     const From = @TypeOf(from);
-    inline for (@typeInfo(From).@"struct".fields) |field| {
-        if (comptime contains(skip, field.name)) continue;
-        @field(out, field.name) = @field(from, field.name);
+    inline for (@typeInfo(From).@"struct".field_names) |name| {
+        if (comptime contains(skip, name)) continue;
+        @field(out, name) = @field(from, name);
     }
 }
 
@@ -29,10 +29,10 @@ pub fn crossByName(out: anytype, from: anytype, comptime skip: []const []const u
 /// would notice it.
 pub fn requireModelled(comptime Zig: type, comptime C: type) void {
     comptime {
-        for (@typeInfo(C).@"struct".fields) |field| {
-            if (!@hasField(Zig, field.name)) {
+        for (@typeInfo(C).@"struct".field_names) |name| {
+            if (!@hasField(Zig, name)) {
                 @compileError(@typeName(Zig) ++ " does not model " ++
-                    @typeName(C) ++ "." ++ field.name);
+                    @typeName(C) ++ "." ++ name);
             }
         }
     }
@@ -43,4 +43,25 @@ fn contains(comptime haystack: []const []const u8, comptime needle: []const u8) 
         if (std.mem.eql(u8, entry, needle)) return true;
     }
     return false;
+}
+
+/// Compile error unless `T` declares at least one of `names` — every
+/// optional listener callback is found by `@hasDecl`, which only sees
+/// `pub` declarations, so a misspelled or non-`pub` method would
+/// otherwise install an all-null vtable and silently never fire.
+pub fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
+    comptime {
+        var found = false;
+        for (names) |name| {
+            if (@hasDecl(T, name)) found = true;
+        }
+        if (!found) {
+            var list: []const u8 = "";
+            for (names) |name| list = list ++ "\n  pub fn " ++ name;
+            @compileError(@typeName(T) ++ " declares none of the callbacks this listener" ++
+                " looks for, so it would be installed and never called. `@hasDecl` only" ++
+                " sees `pub` declarations across files — check that yours are `pub`, and" ++
+                " that they are spelled as one of:" ++ list);
+        }
+    }
 }

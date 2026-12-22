@@ -256,7 +256,7 @@ test "deinit refuses while a handle is still alive, and says so" {
     // either reaches this callback or aborts the process.
     try std.testing.expect(TraceSink.lines > 0);
     try std.testing.expect(
-        std.mem.indexOf(u8, TraceSink.lastMessage(), "still alive") != null,
+        std.mem.find(u8, TraceSink.lastMessage(), "still alive") != null,
     );
 
     system.deinit();
@@ -554,7 +554,8 @@ test "a shape survives a save and restore, and refuses damaged input" {
     @memset(padded[saved.len..], 0);
     try std.testing.expectError(zjolt.Error.BadFormat, zjolt.Shape.restore(padded));
 
-    const garbage = "this is definitely not a jolt shape" ** 4;
+    const garbage = "this is definitely not a jolt shape, and it is long enough to hold a " ++
+        "container header and still have something left over for a payload";
     try std.testing.expectError(zjolt.Error.BadFormat, zjolt.Shape.restore(garbage));
     try std.testing.expectError(zjolt.Error.BadFormat, zjolt.Shape.restore("short"));
 }
@@ -1935,8 +1936,8 @@ const RejectShapesOf = struct {
     ) callconv(.c) bool {
         const self: *RejectShapesOf = @ptrCast(@alignCast(user.?));
         self.calls += 1;
-        if (sub_shape_id != zjolt.empty_sub_shape_id) self.all_sub_shapes_empty = false;
-        if (query_sub_shape_id != zjolt.empty_sub_shape_id) self.all_sub_shapes_empty = false;
+        if (sub_shape_id != zjolt.SubShapeId.empty) self.all_sub_shapes_empty = false;
+        if (query_sub_shape_id != zjolt.SubShapeId.empty) self.all_sub_shapes_empty = false;
         if (shape == null) self.every_shape_arrived = false;
         if (query_shape != null) self.every_query_shape_was_null = false;
         return body != self.body;
@@ -2442,7 +2443,7 @@ test "the remaining shape kinds build and report themselves" {
     try std.testing.expectEqual(@as(f32, 0), empty.volume());
     try std.testing.expectApproxEqAbs(@as(f32, 1), empty.centerOfMass().y, 1e-5);
 
-    var samples = [_]f32{0} ** 16;
+    var samples = @as([16]f32, @splat(0));
     const field = try zjolt.Shape.initHeightField(&samples, 4, .{});
     defer field.release();
     try std.testing.expectEqual(zjolt.ShapeSubType.height_field, field.subType());
@@ -2564,7 +2565,7 @@ test "a height field's surface is where its samples say, and a hole is a hole" {
 
     // 4x4 samples is the smallest field the default block size allows: Jolt
     // wants at least two blocks along each axis.
-    var samples = [_]f32{0} ** 16;
+    var samples = @as([16]f32, @splat(0));
     // One sample of the sentinel removes the one quad it is a corner of.
     samples[0] = zjolt.height_field_no_collision;
 
@@ -2769,7 +2770,7 @@ test "a convex shape reports the material it was built with, at the empty sub-sh
     // material, build the shapes, release" correct.
     try std.testing.expectEqual(@as(u32, 2), gravel.refCount());
 
-    const found = sphere.material(zjolt.sub_shape_id_empty) orelse
+    const found = sphere.material(zjolt.SubShapeId.empty) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(found.eql(gravel));
 
@@ -2782,7 +2783,7 @@ test "a convex shape reports the material it was built with, at the empty sub-sh
     // hook installed above this line would take the process down rather than
     // return.
     if (zjolt.options.enable_asserts) {
-        _ = sphere.material(0);
+        _ = sphere.material(.init(0));
         try std.testing.expect(AssertSink.count > 0);
         AssertSink.reset();
     }
@@ -2793,7 +2794,7 @@ test "a convex shape reports the material it was built with, at the empty sub-sh
     defer bare.release();
     const default = zjolt.PhysicsMaterial.default() orelse
         return error.TestUnexpectedResult;
-    const bare_material = bare.material(zjolt.sub_shape_id_empty) orelse
+    const bare_material = bare.material(zjolt.SubShapeId.empty) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(bare_material.eql(default));
     try std.testing.expect(!bare_material.eql(gravel));
@@ -2886,7 +2887,7 @@ test "a mesh reports the material of the triangle that was hit" {
     // of its own.
     const default = zjolt.PhysicsMaterial.default() orelse
         return error.TestUnexpectedResult;
-    const stale = bodies.getMaterial(zjolt.invalid_body_id, zjolt.sub_shape_id_empty) orelse
+    const stale = bodies.getMaterial(zjolt.invalid_body_id, zjolt.SubShapeId.empty) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(stale.eql(default));
 
@@ -2910,14 +2911,14 @@ test "a height field's quad materials are indexed x-major, so an asymmetric quad
     const rock = try zjolt.PhysicsMaterial.init(.{ .debug_name = "rock" });
     defer rock.release();
 
-    const samples = [_]f32{0} ** 16;
+    const samples = @as([16]f32, @splat(0));
     // One index per quad — (4 - 1)^2 of them, not one per sample.
     // HeightFieldShape.h:104 gives the encoding as
     // mMaterials[mMaterialIndices[x + y * (mSampleCount - 1)]], so this is
     // quad (2, 0) and NOT quad (0, 2). Picking an asymmetric quad is the
     // point: a corner or a diagonal quad has the same index either way round
     // and would pass under a y-major encoding too.
-    var quad_materials = [_]u8{0} ** 9;
+    var quad_materials = @as([9]u8, @splat(0));
     quad_materials[2 + 0 * 3] = 1;
 
     const field = try zjolt.Shape.initHeightField(&samples, 4, .{
@@ -3062,7 +3063,7 @@ test "a compound reports which child was hit" {
     // Both rays hit the same body, and the sub-shape id is what tells them
     // apart. If either were empty, the child would be unidentifiable.
     try std.testing.expectEqual(hit_left.body, hit_right.body);
-    try std.testing.expect(hit_left.sub_shape_id != zjolt.c.core.sub_shape_id_empty);
+    try std.testing.expect(hit_left.sub_shape_id != zjolt.SubShapeId.empty);
     try std.testing.expect(hit_left.sub_shape_id != hit_right.sub_shape_id);
 }
 
@@ -3080,8 +3081,8 @@ test "a height field's quad materials are readable and repaintable in place, wit
     const scorched = try zjolt.PhysicsMaterial.init(.{ .debug_name = "scorched" });
     defer scorched.release();
 
-    const samples = [_]f32{0} ** 16;
-    var quad_materials = [_]u8{0} ** 9;
+    const samples = @as([16]f32, @splat(0));
+    var quad_materials = @as([9]u8, @splat(0));
     quad_materials[2 + 0 * 3] = 1;
 
     // Room for the third material the repaint below merges in: growing the
@@ -3095,7 +3096,7 @@ test "a height field's quad materials are readable and repaintable in place, wit
 
     // The quad grid is one smaller than the sample grid in each direction, so
     // the whole of it is 3 by 3 out of 4 samples, and it reads back x-major.
-    var read = [_]u8{0xFF} ** 9;
+    var read = @as([9]u8, @splat(0xFF));
     try field.heightFieldMaterials(0, 0, 3, 3, &read);
     try std.testing.expectEqualSlices(u8, &quad_materials, &read);
 
@@ -3105,7 +3106,7 @@ test "a height field's quad materials are readable and repaintable in place, wit
     const paint = [_]u8{0};
     try field.heightFieldSetMaterials(0, 1, 1, 1, &paint, &.{scorched});
 
-    var after = [_]u8{0xFF} ** 9;
+    var after = @as([9]u8, @splat(0xFF));
     try field.heightFieldMaterials(0, 0, 3, 3, &after);
     try std.testing.expectEqual(@as(u8, 2), after[0 + 1 * 3]);
     try std.testing.expectEqual(@as(u8, 1), after[2 + 0 * 3]);

@@ -15,10 +15,12 @@
 
 const std = @import("std");
 const c = @import("c/ragdoll.zig");
+const foreign = @import("c/foreign.zig");
 const err = @import("error.zig");
 const math = @import("math.zig");
 const body_mod = @import("body.zig");
 const constraint_mod = @import("constraint.zig");
+const group_mod = @import("group.zig");
 const system_mod = @import("system.zig");
 const stream_mod = @import("stream.zig");
 
@@ -145,7 +147,7 @@ pub const SkeletonPose = struct {
     /// joint list. `null` if none is assigned.
     pub fn skeleton(self: SkeletonPose) ?Skeleton {
         const handle = c.zjoltSkeletonPoseGetSkeleton(self.handle) orelse return null;
-        return .{ .handle = @constCast(handle) };
+        return .{ .handle = foreign.mutable(handle) };
     }
 
     pub fn jointCount(self: SkeletonPose) u32 {
@@ -249,6 +251,9 @@ pub const SkeletonPose = struct {
 
 /// A skinned animation: keyframed local-space rotation/translation per
 /// animated joint, sampled onto a `SkeletonPose`. Reference counted.
+pub const AnimatedJointIndex = c.AnimatedJointIndex;
+pub const SkeletonMapperChainIndex = c.SkeletonMapperChainIndex;
+
 pub const SkeletalAnimation = struct {
     handle: *c.SkeletalAnimation,
 
@@ -274,8 +279,8 @@ pub const SkeletalAnimation = struct {
     /// Appends an animated joint, initially with no keyframes, and returns
     /// its index. `name` is what `sample` looks up in the pose's skeleton —
     /// it need not match one yet.
-    pub fn addAnimatedJoint(self: SkeletalAnimation, name: ?[:0]const u8) err.Error!u32 {
-        var index: u32 = undefined;
+    pub fn addAnimatedJoint(self: SkeletalAnimation, name: ?[:0]const u8) err.Error!AnimatedJointIndex {
+        var index: AnimatedJointIndex = undefined;
         try err.check(c.zjoltSkeletalAnimationAddAnimatedJoint(
             self.handle,
             if (name) |n| n.ptr else null,
@@ -290,7 +295,7 @@ pub const SkeletalAnimation = struct {
 
     /// Borrowed; valid until the animation is destroyed. Empty if
     /// `joint_index` is out of range.
-    pub fn animatedJointName(self: SkeletalAnimation, joint_index: u32) [:0]const u8 {
+    pub fn animatedJointName(self: SkeletalAnimation, joint_index: AnimatedJointIndex) [:0]const u8 {
         return std.mem.span(c.zjoltSkeletalAnimationGetAnimatedJointName(self.handle, joint_index));
     }
 
@@ -299,7 +304,7 @@ pub const SkeletalAnimation = struct {
     /// them assumes it, and Jolt does not check.
     pub fn addKeyframe(
         self: SkeletalAnimation,
-        joint_index: u32,
+        joint_index: AnimatedJointIndex,
         time: f32,
         rotation: math.Quat,
         translation: math.Vec3,
@@ -313,7 +318,7 @@ pub const SkeletalAnimation = struct {
         ));
     }
 
-    pub fn keyframeCount(self: SkeletalAnimation, joint_index: u32) u32 {
+    pub fn keyframeCount(self: SkeletalAnimation, joint_index: AnimatedJointIndex) u32 {
         return c.zjoltSkeletalAnimationGetKeyframeCount(self.handle, joint_index);
     }
 
@@ -324,7 +329,7 @@ pub const SkeletalAnimation = struct {
     };
 
     /// Fails if `joint_index` or `keyframe_index` is out of range.
-    pub fn keyframe(self: SkeletalAnimation, joint_index: u32, keyframe_index: u32) err.Error!Keyframe {
+    pub fn keyframe(self: SkeletalAnimation, joint_index: AnimatedJointIndex, keyframe_index: u32) err.Error!Keyframe {
         var out: Keyframe = undefined;
         try err.check(c.zjoltSkeletalAnimationGetKeyframe(
             self.handle,
@@ -483,7 +488,7 @@ pub const SkeletonMapper = struct {
 
     /// The length of chain `chain_index`'s two joint-index runs: skeleton
     /// 1's and skeleton 2's. Both 0 if `chain_index` is past the end.
-    pub fn chainJointCounts(self: SkeletonMapper, chain_index: u32) struct { count1: u32, count2: u32 } {
+    pub fn chainJointCounts(self: SkeletonMapper, chain_index: SkeletonMapperChainIndex) struct { count1: u32, count2: u32 } {
         var count1: u32 = undefined;
         var count2: u32 = undefined;
         c.zjoltSkeletonMapperGetChainJointCounts(self.handle, chain_index, &count1, &count2);
@@ -492,14 +497,14 @@ pub const SkeletonMapper = struct {
 
     /// One joint index of chain `chain_index`'s skeleton-1 run. `null` if
     /// `chain_index` or `index` is out of range.
-    pub fn chainJointIndex1(self: SkeletonMapper, chain_index: u32, index: u32) ?u32 {
+    pub fn chainJointIndex1(self: SkeletonMapper, chain_index: SkeletonMapperChainIndex, index: u32) ?u32 {
         const i = c.zjoltSkeletonMapperGetChainJointIndex1(self.handle, chain_index, index);
         return if (i < 0) null else @intCast(i);
     }
 
     /// One joint index of chain `chain_index`'s skeleton-2 run. `null` if
     /// `chain_index` or `index` is out of range.
-    pub fn chainJointIndex2(self: SkeletonMapper, chain_index: u32, index: u32) ?u32 {
+    pub fn chainJointIndex2(self: SkeletonMapper, chain_index: SkeletonMapperChainIndex, index: u32) ?u32 {
         const i = c.zjoltSkeletonMapperGetChainJointIndex2(self.handle, chain_index, index);
         return if (i < 0) null else @intCast(i);
     }
@@ -512,9 +517,9 @@ pub const SkeletonMapper = struct {
 
     pub const Unmapped = struct {
         /// Its own index, in skeleton 2.
-        joint_index: u32,
+        joint: u32,
         /// Its parent's index, in skeleton 2. `null` if it has none.
-        parent_joint_index: ?u32,
+        parent: ?u32,
     };
 
     /// One unmapped joint of skeleton 2. Fails if `index` is out of range.
@@ -522,8 +527,8 @@ pub const SkeletonMapper = struct {
         var raw: c.SkeletonMapperUnmapped = undefined;
         try err.check(c.zjoltSkeletonMapperGetUnmapped(self.handle, index, &raw));
         return .{
-            .joint_index = @intCast(raw.joint_index),
-            .parent_joint_index = if (raw.parent_joint_index < 0) null else @intCast(raw.parent_joint_index),
+            .joint = @intCast(raw.joint),
+            .parent = if (raw.parent < 0) null else @intCast(raw.parent),
         };
     }
 
@@ -848,10 +853,7 @@ pub const RagdollSettings = struct {
     /// names behind the ids `Ragdoll.getBodyIds` hands back.
     pub fn skeleton(self: RagdollSettings) ?Skeleton {
         const handle = c.zjoltRagdollSettingsGetSkeleton(self.handle) orelse return null;
-        // The same `@constCast` as `SkeletonPose.skeleton`, for the same
-        // reason: Jolt hands back a const pointer to an object a caller is
-        // entitled to mutate.
-        return .{ .handle = @constCast(handle) };
+        return .{ .handle = foreign.mutable(handle) };
     }
 
     /// Gives each part's constraint a solver priority counting UP toward
@@ -1022,9 +1024,9 @@ pub const Ragdoll = struct {
 
     /// How many bodies the ragdoll owns — one per skeleton joint.
     pub fn bodyCount(self: Ragdoll) u32 {
-        var count: u32 = undefined;
-        // Cannot fail: a size query on a non-null ragdoll.
-        err.check(c.zjoltRagdollGetBodyIds(self.handle, null, 0, &count)) catch unreachable;
+        var count: u32 = 0;
+        const result = c.zjoltRagdollGetBodyIds(self.handle, null, 0, &count);
+        std.debug.assert(result == .ok); // A size query on a live ragdoll.
         return count;
     }
 
@@ -1053,7 +1055,7 @@ pub const Ragdoll = struct {
         // `RagdollSettings.createRagdoll`, which sets the settings before it
         // hands one back.
         const handle = c.zjoltRagdollGetRagdollSettings(self.handle).?;
-        return .{ .handle = @constCast(handle) };
+        return .{ .handle = foreign.mutable(handle) };
     }
 
     /// How many constraints the ragdoll owns: one per part with a parent, so
@@ -1099,7 +1101,7 @@ pub const Ragdoll = struct {
     /// Ragdolls sharing a `disableParentChildCollisions` filter must not
     /// hold the same id: a filter is consulted only within one group id,
     /// so sharing lets every part of one ragdoll pass through the other's.
-    pub fn setGroupId(self: Ragdoll, group_id: u32, lock_bodies: bool) void {
+    pub fn setGroupId(self: Ragdoll, group_id: group_mod.GroupId, lock_bodies: bool) void {
         c.zjoltRagdollSetGroupId(self.handle, group_id, lock_bodies);
     }
 

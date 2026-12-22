@@ -13,13 +13,12 @@
 //! `GroupFilter` is an abstract base and `GroupFilterTable` is only the one
 //! implementation it ships.
 
-const std = @import("std");
 const c = @import("c/group.zig");
+const foreign = @import("c/foreign.zig");
 const err = @import("error.zig");
 
-/// The group and sub-group id that mean "no group": a body carrying it
-/// collides with everything.
-pub const invalid: u32 = c.collision_group_invalid;
+pub const GroupId = c.GroupId;
+pub const SubGroupId = c.SubGroupId;
 
 /// Largest sub-group count a filter can be created with. Not a policy: past
 /// it, Jolt's `(n * (n - 1)) / 2` table sizing overflows 32 bits.
@@ -29,8 +28,8 @@ pub const max_sub_groups: u32 = c.group_filter_max_sub_groups;
 pub const CollisionGroup = struct {
     /// Null means this body imposes no exceptions of its own.
     filter: ?GroupFilter = null,
-    group_id: u32 = invalid,
-    sub_group_id: u32 = invalid,
+    group_id: GroupId = .invalid,
+    sub_group_id: SubGroupId = .invalid,
 
     fn toC(self: CollisionGroup) c.CollisionGroup {
         return .{
@@ -40,8 +39,6 @@ pub const CollisionGroup = struct {
         };
     }
 
-    /// The one `@constCast` in this module, and it is here on purpose.
-    ///
     /// Jolt stores a body's filter as a `RefConst`, so the C getter hands
     /// back a `const` pointer. `GroupFilter` is a mutable handle since two
     /// of its methods mutate the table; mutating a filter you got out of a
@@ -49,7 +46,7 @@ pub const CollisionGroup = struct {
     fn fromC(raw: c.CollisionGroup) CollisionGroup {
         return .{
             .filter = if (raw.filter) |handle|
-                GroupFilter{ .handle = @constCast(handle) }
+                GroupFilter{ .handle = foreign.mutable(handle) }
             else
                 null,
             .group_id = raw.group_id,
@@ -121,7 +118,7 @@ pub const GroupFilter = struct {
     /// `error.InvalidArgument`, not an assertion. Equal ids are a mistake,
     /// not a no-op: a sub-group never collides with itself regardless of
     /// the table. Symmetric, so id order does not matter.
-    pub fn disableCollision(self: GroupFilter, sub_group1: u32, sub_group2: u32) err.Error!void {
+    pub fn disableCollision(self: GroupFilter, sub_group1: SubGroupId, sub_group2: SubGroupId) err.Error!void {
         try err.check(c.zjoltGroupFilterTableDisableCollision(
             self.handle,
             sub_group1,
@@ -130,7 +127,7 @@ pub const GroupFilter = struct {
     }
 
     /// Puts a pair back. Same argument rules as `disableCollision`.
-    pub fn enableCollision(self: GroupFilter, sub_group1: u32, sub_group2: u32) err.Error!void {
+    pub fn enableCollision(self: GroupFilter, sub_group1: SubGroupId, sub_group2: SubGroupId) err.Error!void {
         try err.check(c.zjoltGroupFilterTableEnableCollision(
             self.handle,
             sub_group1,
@@ -140,8 +137,8 @@ pub const GroupFilter = struct {
 
     pub fn isCollisionEnabled(
         self: GroupFilter,
-        sub_group1: u32,
-        sub_group2: u32,
+        sub_group1: SubGroupId,
+        sub_group2: SubGroupId,
     ) err.Error!bool {
         var enabled: bool = false;
         try err.check(c.zjoltGroupFilterTableIsCollisionEnabled(

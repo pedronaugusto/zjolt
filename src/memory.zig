@@ -36,10 +36,10 @@ fn prefixSize(alignment: std.mem.Alignment) usize {
 /// The alignment the backing allocation must use: at least the caller's, and
 /// at least what the header itself needs.
 fn backingAlignment(alignment: std.mem.Alignment) std.mem.Alignment {
-    return @enumFromInt(@max(
-        @intFromEnum(alignment),
-        @intFromEnum(std.mem.Alignment.of(Header)),
-    ));
+    return @fromBackingInt(@intCast(@max(
+        @backingInt(alignment),
+        @backingInt(std.mem.Alignment.of(Header)),
+    )));
 }
 
 fn headerOf(payload: [*]u8) *Header {

@@ -3,6 +3,8 @@
 
 const std = @import("std");
 const c = @import("c/system.zig");
+const foreign = @import("c/foreign.zig");
+const descriptor = @import("descriptor.zig");
 const err = @import("error.zig");
 const math = @import("math.zig");
 const body_mod = @import("body.zig");
@@ -116,7 +118,7 @@ pub const JobSystem = struct {
     pub fn initHost(comptime T: type, context: *T, max_barriers: u32) err.Error!JobSystem {
         const Thunks = struct {
             fn selfOf(user: ?*anyopaque) *T {
-                return @ptrCast(@alignCast(user.?));
+                return foreign.context(T, user);
             }
             fn maxConcurrency(user: ?*anyopaque) callconv(.c) u32 {
                 return T.getMaxConcurrency(selfOf(user));
@@ -125,8 +127,7 @@ pub const JobSystem = struct {
                 T.queueJob(selfOf(user), .{ .handle = job });
             }
             fn queueJobs(user: ?*anyopaque, jobs: [*]const *c.Job, count: u32) callconv(.c) void {
-                const handles: [*]const Job = @ptrCast(jobs);
-                T.queueJobs(selfOf(user), handles[0..count]);
+                T.queueJobs(selfOf(user), foreign.elements(Job, foreign.span(jobs, count)));
             }
         };
 
@@ -134,7 +135,7 @@ pub const JobSystem = struct {
             .get_max_concurrency = Thunks.maxConcurrency,
             .queue_job = Thunks.queueJob,
             .queue_jobs = Thunks.queueJobs,
-            .user = @ptrCast(context),
+            .user = context,
         };
         var handle: *c.JobSystem = undefined;
         try err.check(c.zjoltJobSystemCreateHost(&host, max_barriers, &handle));
@@ -164,27 +165,6 @@ pub const Layers = struct {
     object_layer_pair: c.ObjectLayerPairFilter,
 };
 
-/// Compile error unless `T` declares at least one of `names` — every
-/// optional listener callback is found by `@hasDecl`, which only sees
-/// `pub` declarations, so a misspelled or non-`pub` method would
-/// otherwise install an all-null vtable and silently never fire.
-pub fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
-    comptime {
-        var found = false;
-        for (names) |name| {
-            if (@hasDecl(T, name)) found = true;
-        }
-        if (!found) {
-            var list: []const u8 = "";
-            for (names) |name| list = list ++ "\n  pub fn " ++ name;
-            @compileError(@typeName(T) ++ " declares none of the callbacks this listener" ++
-                " looks for, so it would be installed and never called. `@hasDecl` only" ++
-                " sees `pub` declarations across files — check that yours are `pub`, and" ++
-                " that they are spelled as one of:" ++ list);
-        }
-    }
-}
-
 /// The four questions Jolt asks about layers, checked once for both
 /// constructors below: a misspelled or non-`pub` method would otherwise
 /// install a table that answers nothing.
@@ -211,7 +191,7 @@ fn requireLayerDecls(comptime T: type) void {
 fn LayerThunks(comptime T: type, comptime with_context: bool) type {
     return struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
 
         fn count(user: ?*anyopaque) callconv(.c) u32 {
@@ -310,13 +290,11 @@ pub const ValidateResult = c.ValidateResult;
 /// The contact points of a manifold, as a slice. Valid only for the duration
 /// of the callback that was handed the manifold.
 pub fn contactPointsOn1(manifold: *const ContactManifold) []const math.Vec3 {
-    const ptr = manifold.points_on_1 orelse return &.{};
-    return ptr[0..manifold.num_points];
+    return foreign.span(manifold.points_on_1, manifold.num_points);
 }
 
 pub fn contactPointsOn2(manifold: *const ContactManifold) []const math.Vec3 {
-    const ptr = manifold.points_on_2 orelse return &.{};
-    return ptr[0..manifold.num_points];
+    return foreign.span(manifold.points_on_2, manifold.num_points);
 }
 
 /// The colliding face `onContactValidate` was shown for shape 1, as a slice —
@@ -324,13 +302,11 @@ pub fn contactPointsOn2(manifold: *const ContactManifold) []const math.Vec3 {
 /// shape (a sphere, for instance). Relative to `info.base_offset`, like the
 /// contact points next to it, and valid only for the duration of the call.
 pub fn contactValidateFace1(info: *const ContactValidateInfo) []const math.Vec3 {
-    const ptr = info.shape1_face orelse return &.{};
-    return ptr[0..info.num_shape1_face_vertices];
+    return foreign.span(info.shape1_face, info.num_shape1_face_vertices);
 }
 
 pub fn contactValidateFace2(info: *const ContactValidateInfo) []const math.Vec3 {
-    const ptr = info.shape2_face orelse return &.{};
-    return ptr[0..info.num_shape2_face_vertices];
+    return foreign.span(info.shape2_face, info.num_shape2_face_vertices);
 }
 
 /// The live body Jolt handed this callback in place of `body1`. Read real state
@@ -340,11 +316,11 @@ pub fn contactValidateFace2(info: *const ContactValidateInfo) []const math.Vec3 
 /// it from that concern. Valid only for the callback's duration; takes `*const
 /// ContactValidateInfo` or `*const ContactInfo`.
 pub fn contactBody1(info: anytype) body_mod.Body {
-    return .{ .handle = @constCast(info.live_body1.?) };
+    return .{ .handle = foreign.mutable(info.live_body1.?) };
 }
 
 pub fn contactBody2(info: anytype) body_mod.Body {
-    return .{ .handle = @constCast(info.live_body2.?) };
+    return .{ .handle = foreign.mutable(info.live_body2.?) };
 }
 
 /// Builds a contact listener from `context` and whichever of
@@ -352,13 +328,13 @@ pub fn contactBody2(info: anytype) body_mod.Body {
 /// `onContactRemoved` `T` declares — any it omits simply does not fire.
 /// `context` must outlive the system it is installed on.
 pub fn contactListener(comptime T: type, context: *T) c.ContactListener {
-    requireAnyDecl(T, &.{
+    descriptor.requireAnyDecl(T, &.{
         "onContactValidate", "onContactAdded", "onContactPersisted", "onContactRemoved",
     });
 
     const Thunks = struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
         fn validate(user: ?*anyopaque, info: *const ContactValidateInfo) callconv(.c) ValidateResult {
             return T.onContactValidate(selfOf(user), info);
@@ -379,7 +355,7 @@ pub fn contactListener(comptime T: type, context: *T) c.ContactListener {
         .on_contact_added = if (@hasDecl(T, "onContactAdded")) Thunks.added else null,
         .on_contact_persisted = if (@hasDecl(T, "onContactPersisted")) Thunks.persisted else null,
         .on_contact_removed = if (@hasDecl(T, "onContactRemoved")) Thunks.removed else null,
-        .user = @ptrCast(context),
+        .user = context,
     };
 }
 
@@ -387,11 +363,11 @@ pub fn contactListener(comptime T: type, context: *T) c.ContactListener {
 /// `onBodyActivated(self, BodyId, u64)` / `onBodyDeactivated(self, BodyId,
 /// u64)` `T` declares.
 pub fn bodyActivationListener(comptime T: type, context: *T) c.BodyActivationListener {
-    requireAnyDecl(T, &.{ "onBodyActivated", "onBodyDeactivated" });
+    descriptor.requireAnyDecl(T, &.{ "onBodyActivated", "onBodyDeactivated" });
 
     const Thunks = struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
         fn activated(user: ?*anyopaque, body: c.BodyId, user_data: u64) callconv(.c) void {
             T.onBodyActivated(selfOf(user), body, user_data);
@@ -404,7 +380,7 @@ pub fn bodyActivationListener(comptime T: type, context: *T) c.BodyActivationLis
     return .{
         .on_body_activated = if (@hasDecl(T, "onBodyActivated")) Thunks.activated else null,
         .on_body_deactivated = if (@hasDecl(T, "onBodyDeactivated")) Thunks.deactivated else null,
-        .user = @ptrCast(context),
+        .user = context,
     };
 }
 
@@ -415,7 +391,7 @@ pub fn bodyActivationListener(comptime T: type, context: *T) c.BodyActivationLis
 // and a Zig panic out of a step listener or combine callback PERMANENTLY DEADLOCKS the next `step`. The shims below catch instead, re-raised by `check` after the step.
 //=============================================================================
 
-const ErrorInt = std.meta.Int(.unsigned, @bitSizeOf(anyerror));
+const ErrorInt = @Int(.unsigned, @bitSizeOf(anyerror));
 
 /// The first error a callback signalled, whichever job thread it ran on.
 ///
@@ -463,7 +439,7 @@ pub fn StepListener(comptime T: type) type {
         }
 
         fn thunk(user: ?*anyopaque, ctx: *const StepListenerContext) callconv(.c) void {
-            const self: *Self = @ptrCast(@alignCast(user.?));
+            const self = foreign.context(Self, user);
             if (comptime returnsError(@TypeOf(T.onStep))) {
                 T.onStep(self.context, ctx) catch |e| self.failure.record(e);
             } else {
@@ -476,7 +452,7 @@ pub fn StepListener(comptime T: type) type {
             try err.check(c.zjoltPhysicsSystemAddStepListener(
                 system.handle,
                 thunk,
-                @ptrCast(self),
+                self,
                 &handle,
             ));
             self.handle = handle;
@@ -519,7 +495,7 @@ pub fn CombineCallback(comptime T: type) type {
         }
 
         fn thunk(user: ?*anyopaque, info: *const CombineInfo) callconv(.c) f32 {
-            const self: *Self = @ptrCast(@alignCast(user.?));
+            const self = foreign.context(Self, user);
             if (comptime returnsError(@TypeOf(T.combine))) {
                 return T.combine(self.context, info) catch |e| {
                     self.failure.record(e);
@@ -533,7 +509,7 @@ pub fn CombineCallback(comptime T: type) type {
             try err.check(c.zjoltPhysicsSystemSetCombineFriction(
                 system.handle,
                 thunk,
-                @ptrCast(self),
+                self,
             ));
         }
 
@@ -541,7 +517,7 @@ pub fn CombineCallback(comptime T: type) type {
             try err.check(c.zjoltPhysicsSystemSetCombineRestitution(
                 system.handle,
                 thunk,
-                @ptrCast(self),
+                self,
             ));
         }
 
@@ -568,7 +544,7 @@ pub const TempAllocatorStats = c.TempAllocatorStats;
 pub fn hostTempAllocator(comptime T: type, context: *T) TempAllocator {
     const Thunks = struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
         fn allocate(user: ?*anyopaque, size: u32) callconv(.c) ?*anyopaque {
             return T.allocate(selfOf(user), size);
@@ -593,7 +569,7 @@ pub fn hostTempAllocator(comptime T: type, context: *T) TempAllocator {
         .can_allocate = if (@hasDecl(T, "canAllocate")) Thunks.canAllocate else null,
         .get_size = if (@hasDecl(T, "getSize")) Thunks.getSize else null,
         .get_usage = if (@hasDecl(T, "getUsage")) Thunks.getUsage else null,
-        .user = @ptrCast(context),
+        .user = context,
     };
 }
 
@@ -610,7 +586,7 @@ pub const SimShapeFilter = c.SimShapeFilter;
 /// shouldCollide(self: *T, body1: BodyId, shape1: ?*const c.Shape, sub1:
 /// SubShapeId, body2: BodyId, shape2: ?*const c.Shape, sub2: SubShapeId) bool`.
 /// `sub1`/`sub2` lead from the whole body's shape to `shape1`/`shape2`; each is
-/// `zjolt.sub_shape_id_empty` when that shape isn't compound. Must not call
+/// `SubShapeId.empty` when that shape isn't compound. Must not call
 /// back into the system; nothing may propagate out.
 pub fn simShapeFilter(comptime T: type, context: *T) SimShapeFilter {
     const Thunks = struct {
@@ -623,7 +599,7 @@ pub fn simShapeFilter(comptime T: type, context: *T) SimShapeFilter {
             shape2: ?*const c.Shape,
             sub_shape_id2: c.SubShapeId,
         ) callconv(.c) bool {
-            const self: *T = @ptrCast(@alignCast(user.?));
+            const self = foreign.context(T, user);
             return T.shouldCollide(
                 self,
                 body1,
@@ -635,7 +611,7 @@ pub fn simShapeFilter(comptime T: type, context: *T) SimShapeFilter {
             );
         }
     };
-    return .{ .should_collide = Thunks.shouldCollide, .user = @ptrCast(context) };
+    return .{ .should_collide = Thunks.shouldCollide, .user = context };
 }
 
 //=============================================================================
@@ -746,11 +722,11 @@ pub fn simCollideBodyVsBody(comptime T: type, context: *T) SimCollideBodyVsBody 
             shape_filter: *const c.SimCollideShapeFilter,
             collector: *c.SimCollideCollector,
         ) callconv(.c) void {
-            const self: *T = @ptrCast(@alignCast(user.?));
+            const self = foreign.context(T, user);
             T.collide(
                 self,
-                .{ .handle = @constCast(live_body1) },
-                .{ .handle = @constCast(live_body2) },
+                .{ .handle = foreign.mutable(live_body1) },
+                .{ .handle = foreign.mutable(live_body2) },
                 transform1.*,
                 transform2.*,
                 settings,
@@ -759,7 +735,7 @@ pub fn simCollideBodyVsBody(comptime T: type, context: *T) SimCollideBodyVsBody 
             );
         }
     };
-    return .{ .collide = Thunks.collide, .user = @ptrCast(context) };
+    return .{ .collide = Thunks.collide, .user = context };
 }
 
 //=============================================================================
@@ -1116,7 +1092,7 @@ pub const PhysicsSystem = struct {
     pub fn tryGetBodyNoLock(self: PhysicsSystem, id: body_mod.BodyId) ?body_mod.Body {
         const handle = c.zjoltPhysicsSystemTryGetBodyNoLock(self.handle, id) orelse
             return null;
-        return .{ .handle = @constCast(handle) };
+        return .{ .handle = foreign.mutable(handle) };
     }
 
     /// A live, zero-copy view of the same set `getActiveBodies` copies —
@@ -1131,8 +1107,7 @@ pub const PhysicsSystem = struct {
         var ids: ?[*]const body_mod.BodyId = null;
         var count: u32 = 0;
         c.zjoltPhysicsSystemGetActiveBodiesUnsafe(self.handle, body_type, &ids, &count);
-        const ptr = ids orelse return &.{};
-        return ptr[0..count];
+        return foreign.span(ids, count);
     }
 
     //-------------------------------------------------------------------------

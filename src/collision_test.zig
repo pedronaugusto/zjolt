@@ -165,10 +165,10 @@ test "CollideConvexVsTriangles reports the expected penetration axis for an over
         .shape1 = box,
         .position1 = zjolt.rvec3(0, -0.9, 0),
         .position2 = zjolt.rvec3(0, 0, 0),
-    }, collision.empty_sub_shape_id, settings, Recorder.onHit, &hit);
+    }, zjolt.SubShapeId.empty, settings, Recorder.onHit, &hit);
     defer collider.deinit();
 
-    const stopped = try collider.collide(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    const stopped = try collider.collide(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expect(!stopped);
     try std.testing.expectEqual(@as(u32, 1), hit.count);
     try std.testing.expectApproxEqAbs(@as(f32, 0.1), hit.depth, 5.0e-3);
@@ -184,10 +184,10 @@ test "CollideConvexVsTriangles reports the expected penetration axis for an over
         .shape1 = box,
         .position1 = zjolt.rvec3(0, 10, 0),
         .position2 = zjolt.rvec3(0, 0, 0),
-    }, collision.empty_sub_shape_id, settings, Recorder.onHit, &miss);
+    }, zjolt.SubShapeId.empty, settings, Recorder.onHit, &miss);
     defer far_collider.deinit();
 
-    const far_stopped = try far_collider.collide(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    const far_stopped = try far_collider.collide(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expect(!far_stopped);
     try std.testing.expectEqual(@as(u32, 0), miss.count);
 }
@@ -229,10 +229,10 @@ test "CollideConvexVsTriangles hands its callback the two faces it was asked for
         .shape1 = box,
         .position1 = zjolt.rvec3(0, -0.9, 0),
         .position2 = zjolt.rvec3(0, 0, 0),
-    }, collision.empty_sub_shape_id, settings, Recorder.onHit, &hit);
+    }, zjolt.SubShapeId.empty, settings, Recorder.onHit, &hit);
     defer collider.deinit();
 
-    _ = try collider.collide(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    _ = try collider.collide(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expectEqual(@as(u32, 1), hit.count);
 
     // A box face is a quad and a triangle is a triangle. Both are borrowed
@@ -291,7 +291,7 @@ test "CastConvexVsTriangles hands its callback two faces, and none when it did n
     var caster = try collision.CastConvexVsTriangles.init(params, with_faces, Recorder.onHit, &asked);
     defer caster.deinit();
 
-    _ = try caster.cast(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    _ = try caster.cast(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expectEqual(@as(u32, 1), asked.count);
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), asked.fraction, 1.0e-4);
     try std.testing.expectEqual(@as(usize, 4), asked.on_1);
@@ -302,7 +302,7 @@ test "CastConvexVsTriangles hands its callback two faces, and none when it did n
     var plain = try collision.CastConvexVsTriangles.init(params, base, Recorder.onHit, &unasked);
     defer plain.deinit();
 
-    _ = try plain.cast(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    _ = try plain.cast(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expectEqual(@as(u32, 1), unasked.count);
     try std.testing.expectEqual(@as(usize, 0), unasked.on_1);
     try std.testing.expectEqual(@as(usize, 0), unasked.on_2);
@@ -352,7 +352,7 @@ test "CastSphereVsTriangles grazing a triangle edge reports the fraction compute
     }, settings, Recorder.onHit, &rec);
     defer caster.deinit();
 
-    const stopped = try caster.cast(v0, v1, v2, 0b111, collision.empty_sub_shape_id);
+    const stopped = try caster.cast(v0, v1, v2, 0b111, zjolt.SubShapeId.empty);
     try std.testing.expect(!stopped);
     try std.testing.expectEqual(@as(u32, 1), rec.count);
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), rec.fraction, 1.0e-4);
@@ -498,7 +498,7 @@ test "a NULL hit callback is refused at zjoltCollideConvexVsTrianglesCreate" {
         &position,
         &rotation,
         null,
-        collision.empty_sub_shape_id,
+        zjolt.SubShapeId.empty,
         null,
         null_callback,
         null,

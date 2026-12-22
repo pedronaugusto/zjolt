@@ -1123,8 +1123,7 @@ test "every field of a body descriptor crosses into Jolt and back" {
     try std.testing.expectEqual(@as(u32, 0), try scene.addBody(planted));
 
     const read = try scene.body(0);
-    inline for (@typeInfo(body_mod.BodyDesc).@"struct".fields) |field| {
-        const name = field.name;
+    inline for (@typeInfo(body_mod.BodyDesc).@"struct".field_names) |name| {
         if (comptime std.mem.eql(u8, name, "shape")) continue;
         if (comptime std.mem.eql(u8, name, "collision_group")) continue;
         if (comptime std.mem.eql(u8, name, "rotation")) continue;

@@ -1,14 +1,34 @@
 # Changelog
 
-Every entry names what changed at the C ABI, at the Zig API, or in what the
-build guarantees. A change with no visible effect on any of the three is not
-listed; the git history has it.
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before
+1.0 the minor is the breaking one. An entry names what changed at the C ABI, at
+the Zig API or in what the build guarantees.
 
-The version lives in `ffi/zjolt_core.h` and nowhere else: `build.zig.zon` is
-held against it by a Zig test, `ZJOLT_CONFIG_ID` folds it, and
-`ci/check-numbers.sh` fails the build if the README's status line disagrees.
+## [Unreleased]
 
-## 0.2.1
+### Breaking
+
+- Zig 0.17.1 is required.
+- Ids are distinct types, so one kind cannot be passed for another:
+  `SubShapeId`, `CharacterId`, `GroupId`, `SubGroupId`, `AnimatedJointIndex`
+  and `SkeletonMapperChainIndex` are enums over `u32`. `GroupId.init` and its
+  like make one from a number. The "none" values are members:
+  `SubShapeId.empty` for `sub_shape_id_empty`, `CharacterId.invalid` for
+  `invalid_character_id`, and `GroupId.invalid` and `SubGroupId.invalid` for
+  `collision_group_invalid`. In C these are typedefs, and
+  `ZJOLT_GROUP_ID_INVALID` and `ZJOLT_SUB_GROUP_ID_INVALID` replace
+  `ZJOLT_COLLISION_GROUP_INVALID`.
+- `State.Characters.characters` and `.rigid` are slices of pointers to const.
+- `Shape.subShapeTransformedShape` is `TransformedShape.initSubShape`.
+- Two integers side by side that could be swapped are named or typed:
+  `Constraint.buildIslands`, `SplitMasks.assignSplit` and
+  `assignToNonParallelSplit` take `ActiveBody`; `SkeletonMapper.Unmapped` has
+  `joint` and `parent`; `ConvexHullBuilder.determineMaxError` returns `face`
+  and `point` as optionals.
+
+## [0.2.1] - 2026-09-04
 
 ### Fixed
 
@@ -26,7 +46,7 @@ held against it by a Zig test, `ZJOLT_CONFIG_ID` folds it, and
   `zjoltDeinit` now share one rollback and so cannot drift apart. Held by a
   test that reaches the path with an allocator that refuses everything.
 
-## 0.2.0
+## [0.2.0] - 2026-09-02
 
 ### C ABI — added
 
@@ -396,7 +416,7 @@ held against it by a Zig test, `ZJOLT_CONFIG_ID` folds it, and
 
 ### Build
 
-- `src/abi_check.zig` refuses any extern fn, callback typedef or callback
+- `src/abi_test.zig` refuses any extern fn, callback typedef or callback
   field whose f32/f64 parameter follows more than 6 integer-class
   parameters (pointers, ints, enums, bools). Zig 0.16.0's self-hosted
   x86-64 backend — the default for a consumer's Debug build targeting

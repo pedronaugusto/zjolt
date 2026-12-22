@@ -6,7 +6,6 @@
 //! nothing to drift. `src/c.zig` lists every one of these and is what the ABI
 //! cross-check and the misuse sweep walk.
 
-const std = @import("std");
 const body = @import("body.zig");
 const core = @import("core.zig");
 const query = @import("query.zig");

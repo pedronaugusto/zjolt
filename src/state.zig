@@ -15,9 +15,10 @@
 
 const std = @import("std");
 const c = @import("c/state.zig");
+const foreign = @import("c/foreign.zig");
+const descriptor = @import("descriptor.zig");
 const err = @import("error.zig");
 const body_mod = @import("body.zig");
-const character_mod = @import("character.zig");
 const stream_mod = @import("stream.zig");
 
 /// Which parts to write. `all` is what rollback wants; anything less leaves
@@ -32,23 +33,6 @@ pub const RecorderState = c.StateRecorderState;
 /// is PARTIAL, carrying no body-set safety check on restore — @see `restore`.
 pub const StateFilter = c.StateFilter;
 
-fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
-    comptime {
-        var found = false;
-        for (names) |name| {
-            if (@hasDecl(T, name)) found = true;
-        }
-        if (!found) {
-            var list: []const u8 = "";
-            for (names) |name| list = list ++ "\n  pub fn " ++ name;
-            @compileError(@typeName(T) ++ " declares none of the callbacks this state filter" ++
-                " looks for, so it would be installed and never called. `@hasDecl` only" ++
-                " sees `pub` declarations across files — check that yours are `pub`, and" ++
-                " that they are spelled as one of:" ++ list);
-        }
-    }
-}
-
 /// Builds a `StateFilter` from `context` and whichever of `shouldSaveBody`,
 /// `shouldSaveConstraint`, `shouldSaveContact`, `shouldRestoreContact` `T`
 /// declares — an omitted one simply accepts everything for that question.
@@ -56,13 +40,13 @@ fn requireAnyDecl(comptime T: type, comptime names: []const []const u8) void {
 /// `context` must outlive the save/restore call; must not call back into the
 /// physics system, and nothing may propagate out.
 pub fn stateFilter(comptime T: type, context: *T) StateFilter {
-    requireAnyDecl(T, &.{
+    descriptor.requireAnyDecl(T, &.{
         "shouldSaveBody", "shouldSaveConstraint", "shouldSaveContact", "shouldRestoreContact",
     });
 
     const Thunks = struct {
         fn selfOf(user: ?*anyopaque) *T {
-            return @ptrCast(@alignCast(user.?));
+            return foreign.context(T, user);
         }
         fn saveBody(user: ?*anyopaque, body: c.BodyId) callconv(.c) bool {
             return T.shouldSaveBody(selfOf(user), body);
@@ -83,7 +67,7 @@ pub fn stateFilter(comptime T: type, context: *T) StateFilter {
         .should_save_constraint = if (@hasDecl(T, "shouldSaveConstraint")) Thunks.saveConstraint else null,
         .should_save_contact = if (@hasDecl(T, "shouldSaveContact")) Thunks.saveContact else null,
         .should_restore_contact = if (@hasDecl(T, "shouldRestoreContact")) Thunks.restoreContact else null,
-        .user = @ptrCast(context),
+        .user = context,
     };
 }
 
@@ -94,29 +78,16 @@ pub fn stateFilter(comptime T: type, context: *T) StateFilter {
 /// Order is part of the payload: a restore passes the same characters in the
 /// same order, or is `error.BadFormat`.
 pub const Characters = struct {
-    characters: []const character_mod.Character = &.{},
-    rigid: []const character_mod.RigidCharacter = &.{},
-
-    /// A `Character` is one handle and nothing else, so a slice of them
-    /// already IS the array of handles the C ABI takes. Asserted rather than
-    /// assumed: a second field, or a reordered one, would silently reinterpret
-    /// the array as pointers.
-    fn assertHandleShaped(comptime T: type, comptime Handle: type) void {
-        comptime {
-            std.debug.assert(@sizeOf(T) == @sizeOf(Handle));
-            std.debug.assert(@alignOf(T) == @alignOf(Handle));
-            std.debug.assert(std.meta.fields(T).len == 1);
-            std.debug.assert(@offsetOf(T, "handle") == 0);
-        }
-    }
+    /// The `handle` of each `Character`.
+    characters: []const *c.Character = &.{},
+    /// The `handle` of each `RigidCharacter`.
+    rigid: []const *c.RigidCharacter = &.{},
 
     fn toC(self: Characters) c.StateCharacters {
-        assertHandleShaped(character_mod.Character, *c.Character);
-        assertHandleShaped(character_mod.RigidCharacter, *c.RigidCharacter);
         return .{
-            .characters = @ptrCast(self.characters.ptr),
+            .characters = self.characters.ptr,
             .count = @intCast(self.characters.len),
-            .rigid_characters = @ptrCast(self.rigid.ptr),
+            .rigid_characters = self.rigid.ptr,
             .rigid_count = @intCast(self.rigid.len),
         };
     }

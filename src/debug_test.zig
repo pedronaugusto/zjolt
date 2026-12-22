@@ -622,7 +622,7 @@ test "a soft body's vertices, edges and predicted bounds draw, and a rigid body 
 
     // A colour value the host made up falls back to TYPE rather than reading
     // an out-of-range enum.
-    try target.drawSoftBodyEdgeConstraints(system, soft, null, @enumFromInt(99));
+    try target.drawSoftBodyEdgeConstraints(system, soft, null, @fromBackingInt(@intCast(99)));
 
     // A rigid body has no soft-body state to draw, and says so.
     try std.testing.expectError(

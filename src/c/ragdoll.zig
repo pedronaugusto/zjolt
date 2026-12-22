@@ -5,10 +5,10 @@
 //! and nothing to drift. `src/c.zig` lists every one of these and is what
 //! the ABI cross-check and the misuse sweep walk.
 
-const std = @import("std");
 const body = @import("body.zig");
 const constraint = @import("constraint.zig");
 const core = @import("core.zig");
+const group = @import("group.zig");
 
 // Re-exported so a caller of this module sees one namespace rather than
 // having to know which header a shared primitive came from.
@@ -30,6 +30,15 @@ pub const Skeleton = opaque {};
 pub const SkeletonPose = opaque {};
 
 pub const SkeletalAnimation = opaque {};
+
+/// A joint of an animation, which is not the index of a skeleton\'s joint.
+pub const AnimatedJointIndex = enum(u32) {
+    _,
+
+    pub fn init(index: u32) AnimatedJointIndex {
+        return @fromBackingInt(index);
+    }
+};
 
 pub const RagdollSettings = opaque {};
 
@@ -113,17 +122,17 @@ pub extern fn zjoltSkeletalAnimationRelease(animation: *const SkeletalAnimation)
 
 pub extern fn zjoltSkeletalAnimationGetRefCount(animation: *const SkeletalAnimation) u32;
 
-pub extern fn zjoltSkeletalAnimationAddAnimatedJoint(animation: *SkeletalAnimation, name: ?[*:0]const u8, out_index: *u32) Result;
+pub extern fn zjoltSkeletalAnimationAddAnimatedJoint(animation: *SkeletalAnimation, name: ?[*:0]const u8, out_index: *AnimatedJointIndex) Result;
 
 pub extern fn zjoltSkeletalAnimationGetAnimatedJointCount(animation: *const SkeletalAnimation) u32;
 
-pub extern fn zjoltSkeletalAnimationGetAnimatedJointName(animation: *const SkeletalAnimation, joint_index: u32) [*:0]const u8;
+pub extern fn zjoltSkeletalAnimationGetAnimatedJointName(animation: *const SkeletalAnimation, joint_index: AnimatedJointIndex) [*:0]const u8;
 
-pub extern fn zjoltSkeletalAnimationAddKeyframe(animation: *SkeletalAnimation, joint_index: u32, time: f32, rotation: *const Quat, translation: *const Vec3) Result;
+pub extern fn zjoltSkeletalAnimationAddKeyframe(animation: *SkeletalAnimation, joint_index: AnimatedJointIndex, time: f32, rotation: *const Quat, translation: *const Vec3) Result;
 
-pub extern fn zjoltSkeletalAnimationGetKeyframeCount(animation: *const SkeletalAnimation, joint_index: u32) u32;
+pub extern fn zjoltSkeletalAnimationGetKeyframeCount(animation: *const SkeletalAnimation, joint_index: AnimatedJointIndex) u32;
 
-pub extern fn zjoltSkeletalAnimationGetKeyframe(animation: *const SkeletalAnimation, joint_index: u32, keyframe_index: u32, out_time: *f32, out_rotation: *Quat, out_translation: *Vec3) Result;
+pub extern fn zjoltSkeletalAnimationGetKeyframe(animation: *const SkeletalAnimation, joint_index: AnimatedJointIndex, keyframe_index: u32, out_time: *f32, out_rotation: *Quat, out_translation: *Vec3) Result;
 
 pub extern fn zjoltSkeletalAnimationGetDuration(animation: *const SkeletalAnimation) f32;
 
@@ -145,6 +154,15 @@ pub extern fn zjoltSkeletalAnimationJointStateToMatrix(rotation: *const Quat, tr
 
 pub const SkeletonMapper = opaque {};
 
+/// A run of joints the mapper maps as one, from 0 up to its chain count.
+pub const SkeletonMapperChainIndex = enum(u32) {
+    _,
+
+    pub fn init(index: u32) SkeletonMapperChainIndex {
+        return @fromBackingInt(index);
+    }
+};
+
 pub const SkeletonMapperCanMapJointFn = *const fn (user: ?*anyopaque, skeleton1: *const Skeleton, index1: u32, skeleton2: *const Skeleton, index2: u32) callconv(.c) bool;
 
 pub extern fn zjoltSkeletonMapperCreate(out: **SkeletonMapper) Result;
@@ -163,17 +181,17 @@ pub extern fn zjoltSkeletonMapperGetMappedJointIndex(mapper: *const SkeletonMapp
 
 pub extern fn zjoltSkeletonMapperGetChainCount(mapper: *const SkeletonMapper) u32;
 
-pub extern fn zjoltSkeletonMapperGetChainJointCounts(mapper: *const SkeletonMapper, chain_index: u32, out_count1: *u32, out_count2: *u32) void;
+pub extern fn zjoltSkeletonMapperGetChainJointCounts(mapper: *const SkeletonMapper, chain_index: SkeletonMapperChainIndex, out_count1: *u32, out_count2: *u32) void;
 
-pub extern fn zjoltSkeletonMapperGetChainJointIndex1(mapper: *const SkeletonMapper, chain_index: u32, index: u32) i32;
+pub extern fn zjoltSkeletonMapperGetChainJointIndex1(mapper: *const SkeletonMapper, chain_index: SkeletonMapperChainIndex, index: u32) i32;
 
-pub extern fn zjoltSkeletonMapperGetChainJointIndex2(mapper: *const SkeletonMapper, chain_index: u32, index: u32) i32;
+pub extern fn zjoltSkeletonMapperGetChainJointIndex2(mapper: *const SkeletonMapper, chain_index: SkeletonMapperChainIndex, index: u32) i32;
 
 pub extern fn zjoltSkeletonMapperGetUnmappedCount(mapper: *const SkeletonMapper) u32;
 
 pub const SkeletonMapperUnmapped = extern struct {
-    joint_index: i32,
-    parent_joint_index: i32,
+    joint: i32,
+    parent: i32,
 };
 
 pub extern fn zjoltSkeletonMapperGetUnmapped(mapper: *const SkeletonMapper, index: u32, out: *SkeletonMapperUnmapped) Result;
@@ -259,7 +277,7 @@ pub extern fn zjoltRagdollGetConstraint(ragdoll: *Ragdoll, index: u32) ?*Constra
 
 pub extern fn zjoltRagdollGetRootTransform(ragdoll: *const Ragdoll, out_position: *RVec3, out_rotation: *Quat, lock_bodies: bool) Result;
 
-pub extern fn zjoltRagdollSetGroupId(ragdoll: *Ragdoll, group_id: u32, lock_bodies: bool) void;
+pub extern fn zjoltRagdollSetGroupId(ragdoll: *Ragdoll, group_id: group.GroupId, lock_bodies: bool) void;
 
 pub extern fn zjoltRagdollActivate(ragdoll: *Ragdoll, lock_bodies: bool) void;
 

@@ -315,16 +315,16 @@ const TwoTriangles = struct {
         const f1 = zjolt.ray.triangle(origin, direction, v0, v2, v3);
         var best = max_fraction;
         var found = false;
-        var which: zjolt.SubShapeId = 0;
+        var which: zjolt.SubShapeId = .empty;
         if (f0 <= 1.0 and f0 < best) {
             best = f0;
             found = true;
-            which = 0;
+            which = .init(0);
         }
         if (f1 <= 1.0 and f1 < best) {
             best = f1;
             found = true;
-            which = 1;
+            which = .init(1);
         }
         if (!found) return false;
         out_fraction.* = best;
@@ -345,12 +345,12 @@ const TwoTriangles = struct {
         var count: u32 = 0;
         const f0 = zjolt.ray.triangle(origin, direction, v0, v1, v2);
         if (f0 <= 1.0 and count < max_hits) {
-            out_hits[count] = .{ .fraction = f0, .sub_shape_id = 0 };
+            out_hits[count] = .{ .fraction = f0, .sub_shape_id = .init(0) };
             count += 1;
         }
         const f1 = zjolt.ray.triangle(origin, direction, v0, v2, v3);
         if (f1 <= 1.0 and count < max_hits) {
-            out_hits[count] = .{ .fraction = f1, .sub_shape_id = 1 };
+            out_hits[count] = .{ .fraction = f1, .sub_shape_id = .init(1) };
             count += 1;
         }
         return count;

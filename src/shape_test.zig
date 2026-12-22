@@ -412,19 +412,19 @@ test "sub-shape index and id convert into each other, and drill down to the same
     const sphere_id = try compound.subShapeIDFromIndex(1);
     const back = try compound.subShapeIndexFromID(sphere_id);
     try std.testing.expectEqual(@as(u32, 1), back.index);
-    try std.testing.expectEqual(zjolt.sub_shape_id_empty, back.remainder);
+    try std.testing.expectEqual(zjolt.SubShapeId.empty, back.remainder);
 
     // The id drills down to the actual sphere, not the box or the compound
     // itself — a wrong index-to-id mapping would land on the wrong child.
     const leaf = compound.leafShape(sphere_id) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(zjolt.ShapeSubType.sphere, leaf.shape.subType());
-    try std.testing.expectEqual(zjolt.sub_shape_id_empty, leaf.remainder);
+    try std.testing.expectEqual(zjolt.SubShapeId.empty, leaf.remainder);
 
     // A box's own empty id is valid for the box in isolation, but is not a
     // valid id for the compound that wraps it — the compound has leaves, so
     // an id addressing it has to name one of them.
-    try std.testing.expect(box.isSubShapeIDValid(zjolt.sub_shape_id_empty));
-    try std.testing.expect(!compound.isSubShapeIDValid(zjolt.sub_shape_id_empty));
+    try std.testing.expect(box.isSubShapeIDValid(zjolt.SubShapeId.empty));
+    try std.testing.expect(!compound.isSubShapeIDValid(zjolt.SubShapeId.empty));
     try std.testing.expect(compound.isSubShapeIDValid(sphere_id));
 
     // A box around only the sphere's position intersects exactly child 1.
@@ -474,7 +474,7 @@ test "SubShapeIdCreator addresses a grandchild in a nested compound, one level a
     try std.testing.expectEqual(@as(u32, 0), level1.index);
     const level2 = try inner.subShapeIndexFromID(level1.remainder);
     try std.testing.expectEqual(@as(u32, 1), level2.index);
-    try std.testing.expectEqual(zjolt.sub_shape_id_empty, level2.remainder);
+    try std.testing.expectEqual(zjolt.SubShapeId.empty, level2.remainder);
 
     // Drills to the actual box, not the sphere or either compound.
     const leaf = outer.leafShape(composed) orelse return error.TestUnexpectedResult;
@@ -752,8 +752,8 @@ test "a height field reports the material of the quad that was hit" {
     // corners either way — so this test does not depend on which one Jolt
     // uses.
     const sample_count = 4;
-    const samples = [_]f32{0} ** (sample_count * sample_count);
-    var quad_materials = [_]u8{1} ** ((sample_count - 1) * (sample_count - 1));
+    const samples = @as([(sample_count * sample_count)]f32, @splat(0));
+    var quad_materials = @as([((sample_count - 1) * (sample_count - 1))]u8, @splat(1));
     quad_materials[0] = 0; // the (0,0) corner quad gets `special`.
 
     const field = try zjolt.Shape.initHeightField(&samples, sample_count, .{
@@ -810,7 +810,7 @@ test "a shape built without a material reports the shared default, not null" {
         return error.TestUnexpectedResult;
     // A sphere has no leaves, so its own material is addressed with the
     // empty sub-shape id — Jolt asserts on any other value here.
-    const reported = plain.material(zjolt.sub_shape_id_empty) orelse
+    const reported = plain.material(zjolt.SubShapeId.empty) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(reported.eql(default_material));
 
@@ -823,7 +823,7 @@ test "a shape built without a material reports the shared default, not null" {
     const branded = try zjolt.Shape.initSphere(0.5, .{ .material = custom });
     defer branded.release();
 
-    const branded_material = branded.material(zjolt.sub_shape_id_empty) orelse
+    const branded_material = branded.material(zjolt.SubShapeId.empty) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(branded_material.eql(custom));
     try std.testing.expect(!branded_material.eql(default_material));
@@ -969,11 +969,11 @@ test "a group filter's disabled sub-group pair blocks collision, but a different
     {
         const filter = try zjolt.GroupFilter.initTable(2);
         defer filter.release();
-        try filter.disableCollision(0, 1);
+        try filter.disableCollision(.init(0), .init(1));
 
         const separation = try finalXSeparation(
-            .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
-            .{ .filter = filter, .group_id = 1, .sub_group_id = 1 },
+            .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
+            .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(1) },
         );
         try std.testing.expect(separation > 1.0);
     }
@@ -984,11 +984,11 @@ test "a group filter's disabled sub-group pair blocks collision, but a different
     {
         const filter = try zjolt.GroupFilter.initTable(2);
         defer filter.release();
-        try filter.disableCollision(0, 1);
+        try filter.disableCollision(.init(0), .init(1));
 
         const separation = try finalXSeparation(
-            .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
-            .{ .filter = filter, .group_id = 2, .sub_group_id = 1 },
+            .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
+            .{ .filter = filter, .group_id = .init(2), .sub_group_id = .init(1) },
         );
         try std.testing.expectApproxEqAbs(@as(f64, -0.8), separation, 0.2);
     }
@@ -1005,8 +1005,8 @@ test "bodies in the same sub-group never collide, even though the filter table a
     defer filter.release();
 
     const separation = try finalXSeparation(
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
     );
     try std.testing.expect(separation > 1.0);
 }
@@ -1024,8 +1024,8 @@ test "bodies in the same group with different filter objects never collide" {
     defer filter_b.release();
 
     const separation = try finalXSeparation(
-        .{ .filter = filter_a, .group_id = 1, .sub_group_id = 0 },
-        .{ .filter = filter_b, .group_id = 1, .sub_group_id = 1 },
+        .{ .filter = filter_a, .group_id = .init(1), .sub_group_id = .init(0) },
+        .{ .filter = filter_b, .group_id = .init(1), .sub_group_id = .init(1) },
     );
     try std.testing.expect(separation > 1.0);
 }
@@ -1041,14 +1041,14 @@ const SameParityOnly = struct {
 
     fn canCollide(
         user: ?*anyopaque,
-        _: u32,
-        sub_group_id1: u32,
-        _: u32,
-        sub_group_id2: u32,
+        _: zjolt.GroupId,
+        sub_group_id1: zjolt.SubGroupId,
+        _: zjolt.GroupId,
+        sub_group_id2: zjolt.SubGroupId,
     ) callconv(.c) bool {
         const self: *SameParityOnly = @ptrCast(@alignCast(user.?));
         self.calls += 1;
-        return sub_group_id1 % 2 == sub_group_id2 % 2;
+        return @backingInt(sub_group_id1) % 2 == @backingInt(sub_group_id2) % 2;
     }
 };
 
@@ -1069,21 +1069,21 @@ test "a callback group filter decides pairs no bit table could hold" {
     // Sub-groups 0 and 2 share a parity, so they collide and rest at contact.
     // Both are past what a two-sub-group table could even index.
     const collided = try finalXSeparation(
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 2 },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(2) },
     );
     try std.testing.expectApproxEqAbs(@as(f64, -0.8), collided, 0.2);
     try std.testing.expect(counter.calls > 0);
 
     // 0 and 1 do not, so they pass through each other.
     const passed = try finalXSeparation(
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 0 },
-        .{ .filter = filter, .group_id = 1, .sub_group_id = 1 },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(0) },
+        .{ .filter = filter, .group_id = .init(1), .sub_group_id = .init(1) },
     );
     try std.testing.expect(passed > 1.0);
 }
 
-fn alwaysCollide(_: ?*anyopaque, _: u32, _: u32, _: u32, _: u32) callconv(.c) bool {
+fn alwaysCollide(_: ?*anyopaque, _: zjolt.GroupId, _: zjolt.SubGroupId, _: zjolt.GroupId, _: zjolt.SubGroupId) callconv(.c) bool {
     return true;
 }
 
@@ -1097,20 +1097,20 @@ test "the table methods refuse a callback filter rather than casting it" {
     // A callback filter has no bit table, so there is nothing for these
     // three to read or write. The refusal names the entry point that made
     // it, rather than a downcast reading another object's memory.
-    try std.testing.expectError(error.InvalidArgument, custom.disableCollision(0, 1));
+    try std.testing.expectError(error.InvalidArgument, custom.disableCollision(.init(0), .init(1)));
     try std.testing.expect(
-        std.mem.indexOf(u8, zjolt.lastError(), "zjoltGroupFilterCustomCreate") != null,
+        std.mem.find(u8, zjolt.lastError(), "zjoltGroupFilterCustomCreate") != null,
     );
-    try std.testing.expectError(error.InvalidArgument, custom.enableCollision(0, 1));
-    try std.testing.expectError(error.InvalidArgument, custom.isCollisionEnabled(0, 1));
+    try std.testing.expectError(error.InvalidArgument, custom.enableCollision(.init(0), .init(1)));
+    try std.testing.expectError(error.InvalidArgument, custom.isCollisionEnabled(.init(0), .init(1)));
 
     // A table filter answers all three, and says which kind it is.
     const table = try zjolt.GroupFilter.initTable(2);
     defer table.release();
     try std.testing.expect(table.isTable());
     try std.testing.expectEqual(@as(u32, 2), table.numSubGroups());
-    try table.disableCollision(0, 1);
-    try std.testing.expect(!try table.isCollisionEnabled(0, 1));
+    try table.disableCollision(.init(0), .init(1));
+    try std.testing.expect(!try table.isCollisionEnabled(.init(0), .init(1)));
 }
 
 test "a callback filter without its callback is refused at creation" {

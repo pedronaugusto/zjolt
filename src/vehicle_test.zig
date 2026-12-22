@@ -1617,7 +1617,7 @@ const GroundPlane = struct {
         const length = lengthToPlane(input.origin.y, input.direction.y) orelse return false;
 
         out_contact.body = self.floor;
-        out_contact.sub_shape_id = 0;
+        out_contact.sub_shape_id = .empty;
         out_contact.position = .{ .x = input.origin.x, .y = 0, .z = input.origin.z };
         out_contact.normal = .{ .x = 0, .y = 1, .z = 0 };
         out_contact.suspension_length = length;

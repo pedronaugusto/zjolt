@@ -742,7 +742,7 @@ const Row = struct {
 };
 
 fn holds(ids: []const zjolt.BodyId, id: zjolt.BodyId) bool {
-    return std.mem.indexOfScalar(zjolt.BodyId, ids, id) != null;
+    return std.mem.findScalar(zjolt.BodyId, ids, id) != null;
 }
 
 test "the broad phase's bounds cover every body added" {

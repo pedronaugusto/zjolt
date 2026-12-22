@@ -728,12 +728,13 @@ pub const ConvexHullBuilder = struct {
     }
 
     /// The point furthest outside the hull and how far, 0 for a perfectly
-    /// built hull. `face_index`/`max_error_position_index` are -1 when there
-    /// is no such face/point.
+    /// built hull. `face` and `point` are null when there is no such one.
     pub fn determineMaxError(self: ConvexHullBuilder) err.Error!struct {
-        face_index: i32,
+        /// The face it is furthest from.
+        face: ?u32,
         max_error: f32,
-        max_error_position_index: i32,
+        /// Its index in the positions the hull was built from.
+        point: ?u32,
         coplanar_distance: f32,
     } {
         var face_index: i32 = undefined;
@@ -748,9 +749,9 @@ pub const ConvexHullBuilder = struct {
             &coplanar_distance,
         ));
         return .{
-            .face_index = face_index,
+            .face = if (face_index < 0) null else @intCast(face_index),
             .max_error = max_error,
-            .max_error_position_index = max_error_position_index,
+            .point = if (max_error_position_index < 0) null else @intCast(max_error_position_index),
             .coplanar_distance = coplanar_distance,
         };
     }

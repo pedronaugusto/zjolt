@@ -4,7 +4,7 @@
 //! That rule is mechanical, so a new declaration has exactly one home and
 //! nobody has to argue about it.
 //!
-//! `modules` is the point of keeping this file at all: `abi_check.zig` and
+//! `modules` is the point of keeping this file at all: `abi_test.zig` and
 //! `misuse_sweep_test.zig` discover what to check by walking it, so a module
 //! added here is swept automatically, and a module not added here is a
 //! module neither guard covers.
@@ -35,7 +35,7 @@ pub const transformed = @import("c/transformed.zig");
 pub const tree = @import("c/tree.zig");
 pub const vehicle = @import("c/vehicle.zig");
 
-/// Every module above. Walked by `abi_check.zig` and `misuse_sweep_test.zig`.
+/// Every module above. Walked by `abi_test.zig` and `misuse_sweep_test.zig`.
 pub const modules = .{
     batch,
     body,

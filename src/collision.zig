@@ -20,7 +20,6 @@ const query_mod = @import("query.zig");
 const c = @import("c/collision.zig");
 
 pub const SubShapeId = query_mod.SubShapeId;
-pub const empty_sub_shape_id = query_mod.empty_sub_shape_id;
 pub const CollideShapeHitFn = c.CollideShapeHitFn;
 pub const ShapeCastHitFn = c.ShapeCastHitFn;
 pub const CollideShapeSettings = query_mod.CollideShapeSettings;

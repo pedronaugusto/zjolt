@@ -188,8 +188,8 @@ void zjoltBodySetCollisionGroup(ZJoltPhysicsSystem *system, ZJoltBodyId body,
 void zjoltBodyGetCollisionGroup(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body, ZJoltCollisionGroup *out) {
   if (out == nullptr) return;
-  *out = ZJoltCollisionGroup{nullptr, ZJOLT_COLLISION_GROUP_INVALID,
-                             ZJOLT_COLLISION_GROUP_INVALID};
+  *out = ZJoltCollisionGroup{nullptr, ZJOLT_GROUP_ID_INVALID,
+                             ZJOLT_SUB_GROUP_ID_INVALID};
   if (system == nullptr) return;
 
   // Jolt returns CollisionGroup::sInvalid when the body lock fails, and
