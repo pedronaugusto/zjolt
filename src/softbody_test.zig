@@ -15,7 +15,7 @@ const zjolt = @import("zjolt.zig");
 /// trap here — a handful of edges can come out of `optimize` in the order
 /// they went in, and a remap that happened to be the identity would prove
 /// nothing.
-fn buildGrid(size: u32) !zjolt.SoftBodySharedSettings {
+pub fn buildGrid(size: u32) !zjolt.SoftBodySharedSettings {
     const settings = try zjolt.SoftBodySharedSettings.create();
     errdefer settings.release();
 

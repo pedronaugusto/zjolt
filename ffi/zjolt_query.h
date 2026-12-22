@@ -774,8 +774,7 @@ ZJOLT_API ZJoltResult zjoltCastShapeVsShapeAll(
 // no-lock body interface — safe only where they are already guaranteed
 // readable without a lock of this call's own, as inside ZJoltContactListener
 // (zjolt_system.h), which this exists for. Elsewhere, without that
-// guarantee, it is a data race. `combined_friction`/`combined_restitution`
-// are the values ZJoltContactSettings carries from OnContactAdded;
+// guarantee, it is a data race. `settings` is what the listener was handed;
 // `num_iterations` of 1 computes no friction at all.
 //===----------------------------------------------------------------------===//
 
@@ -784,6 +783,22 @@ ZJOLT_API ZJoltResult zjoltCastShapeVsShapeAll(
 /// JPH::ContactPoints::Capacity, the width every one of Jolt's own contact
 /// manifolds is built around.
 #define ZJOLT_CONTACT_POINTS_CAPACITY 64
+
+/// Response properties a listener may adjust for one contact.
+typedef struct ZJoltContactSettings {
+  float combined_friction;
+  float combined_restitution;
+  /// 0 = infinite mass, 1 = as-is, 2 = half mass.
+  float inv_mass_scale1;
+  float inv_inertia_scale1;
+  float inv_mass_scale2;
+  float inv_inertia_scale2;
+  /// Treat as a sensor contact: reported, but with no collision response.
+  bool is_sensor;
+  /// Surface velocity of body 2 relative to body 1 — a conveyor belt.
+  ZJoltVec3 relative_linear_surface_velocity;
+  ZJoltVec3 relative_angular_surface_velocity;
+} ZJoltContactSettings;
 
 /// Input for zjoltEstimateCollisionResponse: a contact manifold reduced to
 /// what its algorithm reads. `points_on_1`/`points_on_2` each hold
@@ -811,13 +826,9 @@ typedef struct ZJoltCollisionEstimationResult {
   /// Point at which friction was applied, relative to the manifold's
   /// base_offset -- the average of its contact points.
   ZJoltVec3 friction_point;
-  /// Normalized tangent of the contact normal.
-  ZJoltVec3 tangent1;
-  /// Second normalized tangent; forms a basis with tangent1 and the
-  /// manifold's world_space_normal.
-  ZJoltVec3 tangent2;
-  float friction_impulse1;
-  float friction_impulse2;
+  /// Along the contact plane (kg m / s).
+  ZJoltVec3 friction_impulse;
+  /// Around the manifold's world_space_normal (kg m^2 / s).
   float angular_friction_impulse;
   /// Entries [0, num_contact_impulses) are valid, one per point in the
   /// manifold passed in, same order. Always equal to that manifold's
@@ -834,8 +845,8 @@ typedef struct ZJoltCollisionEstimationResult {
 /// ZJOLT_CONTACT_POINTS_CAPACITY.
 ZJOLT_API ZJoltResult zjoltEstimateCollisionResponse(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body1, ZJoltBodyId body2,
-    const ZJoltCollisionEstimationManifold *manifold, float combined_friction,
-    float combined_restitution, float min_velocity_for_restitution,
+    const ZJoltCollisionEstimationManifold *manifold,
+    const ZJoltContactSettings *settings, float min_velocity_for_restitution,
     uint32_t num_iterations, ZJoltCollisionEstimationResult *out_result);
 
 //===----------------------------------------------------------------------===//

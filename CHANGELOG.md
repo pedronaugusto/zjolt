@@ -11,22 +11,218 @@ the Zig API or in what the build guarantees.
 ### Breaking
 
 - Zig 0.17.1 is required.
-- Ids are distinct types, so one kind cannot be passed for another:
-  `SubShapeId`, `CharacterId`, `GroupId`, `SubGroupId`, `AnimatedJointIndex`
-  and `SkeletonMapperChainIndex` are enums over `u32`. `GroupId.init` and its
-  like make one from a number. The "none" values are members:
-  `SubShapeId.empty` for `sub_shape_id_empty`, `CharacterId.invalid` for
-  `invalid_character_id`, and `GroupId.invalid` and `SubGroupId.invalid` for
-  `collision_group_invalid`. In C these are typedefs, and
-  `ZJOLT_GROUP_ID_INVALID` and `ZJOLT_SUB_GROUP_ID_INVALID` replace
-  `ZJOLT_COLLISION_GROUP_INVALID`.
-- `State.Characters.characters` and `.rigid` are slices of pointers to const.
-- `Shape.subShapeTransformedShape` is `TransformedShape.initSubShape`.
+- Jolt is 5.7.0, from 5.6.0. Saved shapes, scenes, states and grooms of an
+  earlier build are refused, as with every change of Jolt.
+  `PhysicsSettings.deterministic_simulation` is gone.
+  `Queries.estimateCollisionResponse` takes a `ContactSettings` where it took a
+  friction and a restitution, and `CollisionEstimationResult` has one
+  `friction_impulse` vector where it had `CollisionEstimationResult.tangent1`,
+  `CollisionEstimationResult.tangent2`,
+  `CollisionEstimationResult.friction_impulse1` and
+  `CollisionEstimationResult.friction_impulse2`.
+- Ids are distinct types, enums over `u32`, so one kind cannot be passed for
+  another; `GroupId.init(7)` and its like make one from a number. The "none"
+  values are members: `SubShapeId.empty` for `sub_shape_id_empty` and
+  `empty_sub_shape_id`, `CharacterId.invalid` for `invalid_character_id`,
+  `GroupId.invalid` and `SubGroupId.invalid` for `collision_group_invalid`. In
+  C they are typedefs, and `ZJOLT_GROUP_ID_INVALID` and
+  `ZJOLT_SUB_GROUP_ID_INVALID` replace `ZJOLT_COLLISION_GROUP_INVALID`.
+- `SubShapeId` is in `BodyInterface.getMaterial`, `CastConvexVsTriangles.cast`,
+  `CastSphereVsTriangles.cast`, `Character.groundSubShapeId`,
+  `CharacterBase.groundSubShapeId`, `CharacterCollisionHit.sub_shape_id`,
+  `CharacterContact.sub_shape_id_b`, `CollideConvexVsTriangles.collide`,
+  `CollideConvexVsTriangles.init`, `CollidePointHit.sub_shape_id`,
+  `CollideShapeHit.sub_shape_id`, `CollideSphereVsTriangles.collide`,
+  `CollideSphereVsTriangles.init`, `CombineInfo.sub_shape_id1`,
+  `CombineInfo.sub_shape_id2`, `ContactManifold.sub_shape_id1`,
+  `ContactManifold.sub_shape_id2`, `ContactValidateInfo.sub_shape_id1`,
+  `ContactValidateInfo.sub_shape_id2`, `CustomShapeCallbacks.cast_ray_closest`,
+  `CustomShapeCallbacks.collide_point`, `CustomShapeCallbacks.get_material`,
+  `CustomShapeCallbacks.sub_shape_user_data`,
+  `CustomShapeCallbacks.supporting_face`,
+  `CustomShapeCallbacks.surface_normal`, `CustomShapeChild.sub_shape_id`,
+  `CustomShapeRayHit.sub_shape_id`, `QueryShapeFilter.should_collide`,
+  `RayCastHit.sub_shape_id`, `RigidCharacter.groundSubShapeId`,
+  `Shape.heightFieldProjectOntoSurface`,
+  `Shape.heightFieldSubShapeCoordinates`, `Shape.isSubShapeIDValid`,
+  `Shape.leafShape`, `Shape.material`, `Shape.meshMaterialIndex`,
+  `Shape.meshTriangleUserData`, `Shape.subShapeIDFromIndex`,
+  `Shape.subShapeIndexFromID`, `Shape.supportingFace`, `Shape.surfaceNormal`,
+  `ShapeCastHit.sub_shape_id`, `SimCollideHit.sub_shape_id1`,
+  `SimCollideHit.sub_shape_id2`, `SimShapeFilter.should_collide`,
+  `SubShapeIdPair.sub_shape_id1`, `SubShapeIdPair.sub_shape_id2`,
+  `TransformedShape.material`, `TransformedShape.subShapeUserData`,
+  `TransformedShape.supportingFace`,
+  `TransformedShape.worldSpaceSurfaceNormal`,
+  `VehicleCombineFrictionCallback.combine`,
+  `VehicleConstraint.wheelContactSubShapeId`,
+  `VehicleGroundContact.sub_shape_id`, `SubShapeIdCreator.id`.
+- `CharacterId` is in `Character.hasCollidedWithCharacter`, `Character.id`,
+  `CharacterCollisionHit.character_id`, `CharacterContact.character_id_b`,
+  `RigidCharacter.id`.
+- `GroupId` and `SubGroupId` are in `CollisionGroup.group_id`,
+  `Ragdoll.setGroupId`, `CollisionGroup.sub_group_id`,
+  `GroupFilter.disableCollision`, `GroupFilter.enableCollision`,
+  `GroupFilter.isCollisionEnabled`, `GroupFilter.CustomCallbacks.can_collide`.
+- `AnimatedJointIndex` is in `SkeletalAnimation.addAnimatedJoint`,
+  `SkeletalAnimation.addKeyframe`, `SkeletalAnimation.animatedJointName`,
+  `SkeletalAnimation.keyframe`, `SkeletalAnimation.keyframeCount`, and
+  `SkeletonMapperChainIndex` in `SkeletonMapper.chainJointCounts`,
+  `SkeletonMapper.chainJointIndex1`, `SkeletonMapper.chainJointIndex2`.
+- `State.Characters.characters` and `State.Characters.rigid` are slices of
+  pointers to const.
+- `Shape.subShapeTransformedShape` is `TransformedShape.initSubShape`, and its
+  options, `Shape.SubShapeTransformedShapeOptions`,
+  `Shape.SubShapeTransformedShapeOptions.position`,
+  `Shape.SubShapeTransformedShapeOptions.rotation`,
+  `Shape.SubShapeTransformedShapeOptions.scale`, are that function's.
 - Two integers side by side that could be swapped are named or typed:
   `Constraint.buildIslands`, `SplitMasks.assignSplit` and
-  `assignToNonParallelSplit` take `ActiveBody`; `SkeletonMapper.Unmapped` has
-  `joint` and `parent`; `ConvexHullBuilder.determineMaxError` returns `face`
-  and `point` as optionals.
+  `SplitMasks.assignToNonParallelSplit` take `ActiveBody`;
+  `SkeletonMapper.Unmapped` has `joint` and `parent` for
+  `SkeletonMapper.Unmapped.joint_index` and
+  `SkeletonMapper.Unmapped.parent_joint_index`;
+  `ConvexHullBuilder.determineMaxError` returns `face` and `point` as
+  optionals.
+- `reflect.profiler_enabled` no longer follows `-Dtrack_broadphase_stats`.
+- The same changes in the raw bindings under `c`:
+  `c.body.CollisionGroup.group_id`, `c.body.CollisionGroup.sub_group_id`,
+  `c.body.SubShapeId`, `c.body.zjoltBodyGetMaterial`,
+  `c.character.CastCharacterFn`,
+  `c.character.CharacterCollisionHit.character_id`,
+  `c.character.CharacterCollisionHit.sub_shape_id`,
+  `c.character.CharacterContact.character_id_b`,
+  `c.character.CharacterContact.sub_shape_id_b`,
+  `c.character.CharacterContactListenerCallbacks.on_adjust_body_velocity`,
+  `c.character.CharacterContactListenerCallbacks.on_character_contact_added`,
+  `c.character.CharacterContactListenerCallbacks.on_character_contact_persisted`,
+  `c.character.CharacterContactListenerCallbacks.on_character_contact_removed`,
+  `c.character.CharacterContactListenerCallbacks.on_character_contact_solve`,
+  `c.character.CharacterContactListenerCallbacks.on_character_contact_validate`,
+  `c.character.CharacterContactListenerCallbacks.on_contact_added`,
+  `c.character.CharacterContactListenerCallbacks.on_contact_persisted`,
+  `c.character.CharacterContactListenerCallbacks.on_contact_removed`,
+  `c.character.CharacterContactListenerCallbacks.on_contact_solve`,
+  `c.character.CharacterContactListenerCallbacks.on_contact_validate`,
+  `c.character.CharacterId`,
+  `c.character.CharacterVsCharacterCollisionCallbacks.cast_character`,
+  `c.character.CharacterVsCharacterCollisionCallbacks.collide_character`,
+  `c.character.CollideCharacterFn`, `c.character.SubShapeId`,
+  `c.character.character_id_invalid`,
+  `c.character.zjoltCharacterGetGroundSubShapeId`,
+  `c.character.zjoltCharacterGetId`,
+  `c.character.zjoltCharacterHasCollidedWithCharacter`,
+  `c.character.zjoltRigidCharacterGetGroundSubShapeId`,
+  `c.character.zjoltRigidCharacterGetId`,
+  `c.collision.ShapeFilter.should_collide`, `c.collision.SubShapeId`,
+  `c.collision.zjoltCastConvexVsTrianglesCast`,
+  `c.collision.zjoltCastSphereVsTrianglesCast`,
+  `c.collision.zjoltCollideConvexVsTrianglesCollide`,
+  `c.collision.zjoltCollideConvexVsTrianglesCreate`,
+  `c.collision.zjoltCollideSphereVsTrianglesCollide`,
+  `c.collision.zjoltCollideSphereVsTrianglesCreate`, `c.core.ShapeStats`,
+  `c.core.ShapeStats.num_triangles`, `c.core.ShapeStats.size_bytes`,
+  `c.core.SubShapeId`, `c.core.sub_shape_id_empty`, `c.core.zjoltLastError`,
+  `c.core.zjoltResultName`, `c.customshape.CustomShapeChild.sub_shape_id`,
+  `c.customshape.CustomShapeRayHit.sub_shape_id`,
+  `c.customshape.ShapeCallbacks.cast_ray_closest`,
+  `c.customshape.ShapeCallbacks.collide_point`,
+  `c.customshape.ShapeCallbacks.get_material`,
+  `c.customshape.ShapeCallbacks.sub_shape_user_data`,
+  `c.customshape.ShapeCallbacks.supporting_face`,
+  `c.customshape.ShapeCallbacks.surface_normal`, `c.customshape.SubShapeId`,
+  `c.group.CollisionGroup.group_id`, `c.group.CollisionGroup.sub_group_id`,
+  `c.group.CustomGroupFilter.can_collide`, `c.group.collision_group_invalid`,
+  `c.group.zjoltGroupFilterTableDisableCollision`,
+  `c.group.zjoltGroupFilterTableEnableCollision`,
+  `c.group.zjoltGroupFilterTableIsCollisionEnabled`,
+  `c.query.CollidePointHit.sub_shape_id`,
+  `c.query.CollideShapeHit.sub_shape_id`, `c.query.CollisionEstimationResult`,
+  `c.query.CollisionEstimationResult.friction_impulse1`,
+  `c.query.CollisionEstimationResult.friction_impulse2`,
+  `c.query.CollisionEstimationResult.tangent1`,
+  `c.query.CollisionEstimationResult.tangent2`,
+  `c.query.RayCastHit.sub_shape_id`, `c.query.ShapeCastHit.sub_shape_id`,
+  `c.query.ShapeFilter.should_collide`, `c.query.SubShapeId`,
+  `c.query.sub_shape_id_empty`, `c.query.zjoltEstimateCollisionResponse`,
+  `c.ragdoll.SkeletonMapperUnmapped`,
+  `c.ragdoll.SkeletonMapperUnmapped.joint_index`,
+  `c.ragdoll.SkeletonMapperUnmapped.parent_joint_index`,
+  `c.ragdoll.zjoltRagdollSetGroupId`,
+  `c.ragdoll.zjoltSkeletalAnimationAddAnimatedJoint`,
+  `c.ragdoll.zjoltSkeletalAnimationAddKeyframe`,
+  `c.ragdoll.zjoltSkeletalAnimationGetAnimatedJointName`,
+  `c.ragdoll.zjoltSkeletalAnimationGetKeyframe`,
+  `c.ragdoll.zjoltSkeletalAnimationGetKeyframeCount`,
+  `c.ragdoll.zjoltSkeletonMapperGetChainJointCounts`,
+  `c.ragdoll.zjoltSkeletonMapperGetChainJointIndex1`,
+  `c.ragdoll.zjoltSkeletonMapperGetChainJointIndex2`, `c.shape.SubShapeId`,
+  `c.shape.sub_shape_id_empty`, `c.shape.zjoltShapeGetLeafShape`,
+  `c.shape.zjoltShapeGetMaterial`, `c.shape.zjoltShapeGetSubShapeIDFromIndex`,
+  `c.shape.zjoltShapeGetSubShapeIndexFromID`,
+  `c.shape.zjoltShapeGetSubShapeTransformedShape`,
+  `c.shape.zjoltShapeGetSupportingFace`, `c.shape.zjoltShapeGetSurfaceNormal`,
+  `c.shape.zjoltShapeHeightFieldGetSubShapeCoordinates`,
+  `c.shape.zjoltShapeHeightFieldProjectOntoSurface`,
+  `c.shape.zjoltShapeIsSubShapeIDValid`,
+  `c.shape.zjoltShapeMeshGetMaterialIndex`,
+  `c.shape.zjoltShapeMeshGetTriangleUserData`,
+  `c.shape.zjoltSubShapeIdCreatorGetID`, `c.shape.zjoltSubShapeIdPopID`,
+  `c.softbody.CollisionGroup.group_id`,
+  `c.softbody.CollisionGroup.sub_group_id`, `c.softbody.SubShapeId`,
+  `c.softbody.zjoltSoftBodyGetFaceIndex`, `c.system.CombineInfo.sub_shape_id1`,
+  `c.system.CombineInfo.sub_shape_id2`,
+  `c.system.ContactManifold.sub_shape_id1`,
+  `c.system.ContactManifold.sub_shape_id2`,
+  `c.system.ContactValidateInfo.sub_shape_id1`,
+  `c.system.ContactValidateInfo.sub_shape_id2`,
+  `c.system.PhysicsSettings.deterministic_simulation`,
+  `c.system.SimCollideHit.sub_shape_id1`,
+  `c.system.SimCollideHit.sub_shape_id2`,
+  `c.system.SimShapeFilter.should_collide`, `c.system.SubShapeId`,
+  `c.system.SubShapeIdPair.sub_shape_id1`,
+  `c.system.SubShapeIdPair.sub_shape_id2`,
+  `c.transformed.CollidePointHit.sub_shape_id`,
+  `c.transformed.CollideShapeHit.sub_shape_id`,
+  `c.transformed.RayCastHit.sub_shape_id`,
+  `c.transformed.ShapeCastHit.sub_shape_id`,
+  `c.transformed.ShapeFilter.should_collide`, `c.transformed.SubShapeId`,
+  `c.transformed.zjoltTransformedShapeGetMaterial`,
+  `c.transformed.zjoltTransformedShapeGetSubShapeUserData`,
+  `c.transformed.zjoltTransformedShapeGetSupportingFace`,
+  `c.transformed.zjoltTransformedShapeGetWorldSpaceSurfaceNormal`,
+  `c.vehicle.SubShapeId`, `c.vehicle.VehicleCombineFrictionCallback.combine`,
+  `c.vehicle.VehicleGroundContact.sub_shape_id`,
+  `c.vehicle.zjoltVehicleConstraintGetWheelContactSubShapeId`.
+
+### Added
+
+- `getSkinnedSoftBodyVertices` (`zjoltSoftBodyGetSkinnedVertices`): where a
+  soft body's skinned vertices were put, with their normals.
+- A mutable compound can have one child. Jolt 5.7 sizes its sub-shape id
+  correctly on ARM, which 5.6 did not.
+
+### Fixed
+
+- Bytes that restore are checked. A crafted or damaged shape, scene, world or
+  character state, constraint, soft body, animation or groom whose checksum
+  matched could index past the end of an array, loop without end, allocate
+  what a corrupt length asked for, or start the simulation from a NaN. Each is
+  `error.BadFormat` now, by patches to Jolt that its own readers run.
+- `SoftBodySharedSettings.restoreBinaryState` gave a body one material however
+  many its faces named, an out-of-bounds read at the first contact. The list
+  is as long as the faces need, each the default material.
+- `StreamBufferReader` and `StreamRewindableBuffer` stay at the end of
+  their bytes when read past it. A second such read indexed out of bounds.
+- `-Dtrack_broadphase_stats` compiles without Jolt's profiler, and no longer
+  turns it on.
+
+### Changed
+
+- The checksum of a saved buffer is computed eight bytes at a time, not one bit
+  at a time. It was most of the time a rollback took.
+- Jolt is a dependency pinned by hash, with the patches in `patches/jolt`
+  applied by the build, where it was a copy in the package.
 
 ## [0.2.1] - 2026-09-04
 

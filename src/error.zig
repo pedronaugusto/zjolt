@@ -61,6 +61,18 @@ pub fn check(result: c.Result) Error!void {
     };
 }
 
+/// A slice's length as the ABI's 32-bit count. One that does not fit is
+/// `error.InvalidArgument`, never a shorter list than the caller gave.
+pub fn length(len: usize) Error!u32 {
+    return std.math.cast(u32, len) orelse Error.InvalidArgument;
+}
+
+/// The room in a caller's buffer as the ABI's 32-bit capacity. Room past what
+/// it can say is not offered, which costs the caller nothing.
+pub fn capacity(len: usize) u32 {
+    return std.math.lossyCast(u32, len);
+}
+
 /// The tail of a two-call query: the prefix of `buffer` the count names.
 ///
 /// The count crosses the ABI, so it is checked rather than trusted. The C
@@ -143,4 +155,13 @@ test "check turns ok into success and every other result into an error of its ow
     // what makes an error nothing can raise a failure rather than dead code.
     try std.testing.expectEqual(result_info.field_names.len - 1, count);
     try std.testing.expectEqual(@typeInfo(Error).error_set.error_names.?.len, count);
+}
+
+test "a length the ABI cannot count is refused, and a capacity is capped" {
+    if (@bitSizeOf(usize) <= 32) return error.SkipZigTest;
+    const most = std.math.maxInt(u32);
+    try std.testing.expectEqual(@as(u32, most), try length(most));
+    try std.testing.expectError(Error.InvalidArgument, length(most + 1));
+    try std.testing.expectEqual(@as(u32, 7), capacity(7));
+    try std.testing.expectEqual(@as(u32, most), capacity(most + 1));
 }

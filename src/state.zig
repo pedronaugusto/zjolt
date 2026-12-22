@@ -83,12 +83,12 @@ pub const Characters = struct {
     /// The `handle` of each `RigidCharacter`.
     rigid: []const *c.RigidCharacter = &.{},
 
-    fn toC(self: Characters) c.StateCharacters {
+    fn toC(self: Characters) err.Error!c.StateCharacters {
         return .{
             .characters = self.characters.ptr,
-            .count = @intCast(self.characters.len),
+            .count = try err.length(self.characters.len),
             .rigid_characters = self.rigid.ptr,
-            .rigid_count = @intCast(self.rigid.len),
+            .rigid_count = try err.length(self.rigid.len),
         };
     }
 };
@@ -164,7 +164,7 @@ pub const State = struct {
     /// gained contacts needs more — so ask each time rather than caching it.
     pub fn size(self: State, options: SaveOptions) err.Error!usize {
         var needed: usize = 0;
-        const characters = options.characters.toC();
+        const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemSaveState(
             self.handle,
             options.state,
@@ -184,7 +184,7 @@ pub const State = struct {
     /// because it is meant to run between steps where nothing is moving.
     pub fn save(self: State, buffer: []u8, options: SaveOptions) err.Error![]u8 {
         var written: usize = 0;
-        const characters = options.characters.toC();
+        const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemSaveState(
             self.handle,
             options.state,
@@ -216,7 +216,7 @@ pub const State = struct {
     /// — but the magic tag, build identity, and body-set digest `restoreStream`
     /// checks still are. `error.IoError` if `stream` fails.
     pub fn saveStream(self: State, stream: stream_mod.Stream, options: SaveOptions) err.Error!void {
-        const characters = options.characters.toC();
+        const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemSaveStateStream(
             self.handle,
             options.state,
@@ -233,7 +233,7 @@ pub const State = struct {
     /// started reading) — skipped entirely for a save-side `StateFilter`
     /// (`SaveOptions.filter`).
     pub fn restore(self: State, data: []const u8, options: RestoreOptions) err.Error!void {
-        const characters = options.characters.toC();
+        const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemRestoreState(
             self.handle,
             data.ptr,
@@ -250,7 +250,7 @@ pub const State = struct {
     /// written them) — a truncated or corrupted stream is caught only as far as
     /// `error.IoError`/`error.BadFormat` reach.
     pub fn restoreStream(self: State, stream: stream_mod.Stream, options: RestoreOptions) err.Error!void {
-        const characters = options.characters.toC();
+        const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemRestoreStateStream(
             self.handle,
             &stream,

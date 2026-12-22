@@ -1,0 +1,19 @@
+# Entry points Zig computes itself, since a call into C costs more than the
+# arithmetic it wraps: entry point, declaration, and the test that proves the
+# two agree. See ci/coverage.zig.
+zjoltMat44InverseRotationTranslation	src/c/math.zig:Mat44.inverseRotationTranslation	the Mat44 formulas agree with their entry points
+zjoltMat44Multiply	src/c/math.zig:Mat44.multiply	the Mat44 formulas agree with their entry points
+zjoltMat44TransformDirection	src/c/math.zig:Mat44.transformDirection	the Mat44 formulas agree with their entry points
+zjoltMat44TransformPoint	src/c/math.zig:Mat44.transformPoint	the Mat44 formulas agree with their entry points
+zjoltQuatConjugate	src/c/math.zig:Quat.conjugate	the Quat formulas agree with their entry points
+zjoltQuatDot	src/c/math.zig:Quat.dot	the Quat formulas agree with their entry points
+zjoltQuatInverse	src/c/math.zig:Quat.inverse	the Quat formulas agree with their entry points
+zjoltQuatIsNormalized	src/c/math.zig:Quat.isNormalized	the Quat formulas agree with their entry points
+zjoltQuatLerp	src/c/math.zig:Quat.lerp	the Quat formulas agree with their entry points
+zjoltQuatMultiply	src/c/math.zig:Quat.multiply	the Quat formulas agree with their entry points
+zjoltQuatNormalize	src/c/math.zig:Quat.normalize	the Quat formulas agree with their entry points
+zjoltRVec3Lerp	src/c/math.zig:RVec3.lerp	RVec3.lerp agrees with zjoltRVec3Lerp
+zjoltVec3Lerp	src/c/math.zig:Vec3.lerp	Vec3.lerp agrees with zjoltVec3Lerp
+zjoltRayCastSettingsInit	src/c/query.zig:RayCastSettings	the mirrored ray cast defaults are the library's
+zjoltCollideShapeSettingsInit	src/c/query.zig:CollideShapeSettings	the mirrored ray cast defaults are the library's
+zjoltShapeCastSettingsInit	src/c/query.zig:ShapeCastSettings	the mirrored ray cast defaults are the library's

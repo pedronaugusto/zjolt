@@ -56,7 +56,7 @@ pub fn getAllClassesAlloc(
     var count: u32 = 0;
     try err.check(c.zjoltFactoryGetAllClasses(
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);

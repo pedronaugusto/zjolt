@@ -49,7 +49,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyAddBatch(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
             activation,
         ));
     }
@@ -63,7 +63,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyAddBatchPrepare(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
             &handle,
         ));
         return .{ .handle = handle };
@@ -95,7 +95,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyRemoveBatch(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
         ));
     }
 
@@ -108,7 +108,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyDestroyBatch(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
         ));
     }
 
@@ -128,7 +128,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyUnassignIds(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
             raw.ptr,
         ));
 
@@ -152,7 +152,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyActivateBatch(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
         ));
     }
 
@@ -160,7 +160,7 @@ pub const Batch = struct {
         try err.check(c.zjoltBodyDeactivateBatch(
             self.handle,
             bodies.ptr,
-            @intCast(bodies.len),
+            try err.length(bodies.len),
         ));
     }
 

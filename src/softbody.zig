@@ -41,6 +41,7 @@ pub const SkinWeight = c.SoftBodySkinWeight;
 pub const Skinned = c.SoftBodySkinned;
 pub const VertexAttributes = c.SoftBodyVertexAttributes;
 pub const VertexState = c.SoftBodyVertexState;
+pub const SkinnedVertex = c.SoftBodySkinnedVertex;
 pub const CollideSoftBodyVertexIterator = c.CollideSoftBodyVertexIterator;
 
 /// Jolt's own defaults for `VertexAttributes`, read out of a
@@ -113,7 +114,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsSetMaterials(
             self.handle,
             handles.ptr,
-            @intCast(handles.len),
+            try err.length(handles.len),
         ));
     }
 
@@ -162,7 +163,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddVertices(
             self.handle,
             vertices.ptr,
-            @intCast(vertices.len),
+            try err.length(vertices.len),
         ));
     }
 
@@ -172,7 +173,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddFaces(
             self.handle,
             faces.ptr,
-            @intCast(faces.len),
+            try err.length(faces.len),
         ));
     }
 
@@ -183,7 +184,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddEdges(
             self.handle,
             edges.ptr,
-            @intCast(edges.len),
+            try err.length(edges.len),
         ));
     }
 
@@ -193,7 +194,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddVolumeConstraints(
             self.handle,
             constraints.ptr,
-            @intCast(constraints.len),
+            try err.length(constraints.len),
         ));
     }
 
@@ -207,7 +208,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddRodStretchShearConstraints(
             self.handle,
             rods.ptr,
-            @intCast(rods.len),
+            try err.length(rods.len),
         ));
     }
 
@@ -220,7 +221,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddRodBendTwistConstraints(
             self.handle,
             constraints.ptr,
-            @intCast(constraints.len),
+            try err.length(constraints.len),
         ));
     }
 
@@ -229,7 +230,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddInvBindMatrices(
             self.handle,
             inv_binds.ptr,
-            @intCast(inv_binds.len),
+            try err.length(inv_binds.len),
         ));
     }
 
@@ -242,7 +243,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsAddSkinnedConstraints(
             self.handle,
             constraints.ptr,
-            @intCast(constraints.len),
+            try err.length(constraints.len),
         ));
     }
 
@@ -261,7 +262,7 @@ pub const SharedSettings = struct {
         try err.check(c.zjoltSoftBodySharedSettingsCreateConstraints(
             self.handle,
             vertex_attributes.ptr,
-            @intCast(vertex_attributes.len),
+            try err.length(vertex_attributes.len),
             bend_type,
             angle_tolerance_radians,
         ));
@@ -353,7 +354,7 @@ pub const SharedSettings = struct {
         inline for (@typeInfo(RemapBuffers).@"struct".field_names) |name| {
             if (@field(out, name)) |slice| {
                 @field(buffers, name) = slice.ptr;
-                @field(capacity, name) = @intCast(slice.len);
+                @field(capacity, name) = try err.length(slice.len);
             }
         }
         try err.check(c.zjoltSoftBodySharedSettingsOptimizeWithRemap(
@@ -554,7 +555,7 @@ pub fn getVertexStates(
         system.handle,
         body,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);
@@ -769,9 +770,32 @@ pub fn skinVertices(
         system.handle,
         body,
         joint_matrices.ptr,
-        @intCast(joint_matrices.len),
+        try err.length(joint_matrices.len),
         hard_skin_all,
     ));
+}
+
+/// Where `skinVertices` last put each vertex, before the solver moved the
+/// simulated one away from it, and what takes those positions to world space.
+/// One entry per vertex, or none for a body with no skinned constraints; a
+/// vertex without one has no meaningful entry. `buffer` needs room for them
+/// all: `error.BufferTooSmall` otherwise.
+pub fn getSkinnedVertices(
+    system: system_mod.PhysicsSystem,
+    body: body_mod.BodyId,
+    buffer: []SkinnedVertex,
+) err.Error!struct { transform: math.RMat44, vertices: []SkinnedVertex } {
+    var count: u32 = 0;
+    var transform: math.RMat44 = undefined;
+    try err.check(c.zjoltSoftBodyGetSkinnedVertices(
+        system.handle,
+        body,
+        buffer.ptr,
+        err.capacity(buffer.len),
+        &count,
+        &transform,
+    ));
+    return .{ .transform = transform, .vertices = try err.filled(buffer, count) };
 }
 
 /// Whether the solver enforces this body's skin constraints at all.
@@ -843,7 +867,7 @@ pub fn getRodStates(
         system.handle,
         body,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);
@@ -1076,7 +1100,7 @@ pub const Manifold = struct {
         try err.check(c.zjoltSoftBodyManifoldGetVertexContacts(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1102,7 +1126,7 @@ pub const Manifold = struct {
         try err.check(c.zjoltSoftBodyManifoldGetSensorContacts(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);

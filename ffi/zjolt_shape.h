@@ -237,9 +237,7 @@ ZJOLT_API ZJoltResult zjoltShapeCreateStaticCompound(
 /// A compound whose children can be added, removed and moved after the
 /// fact — cheaper to modify and more expensive to query than a static
 /// compound. Always exactly MUTABLE_COMPOUND; never simplified.
-///
-/// Refuses fewer than two children: at one, Jolt's sub-shape id bit count
-/// computation is undefined on ARM (CountLeadingZeros(0)). See UPSTREAM.md.
+/// Needs at least one child.
 ZJOLT_API ZJoltResult zjoltShapeCreateMutableCompound(
     const ZJoltCompoundChild *children, uint32_t num_children,
     ZJoltShape **out);
@@ -353,9 +351,7 @@ ZJOLT_API ZJoltResult zjoltShapeMutableCompoundAddChild(
 
 /// Removes the child at `index`, shifting the ones after it down.
 ///
-/// Refuses to go below two children, for the reason
-/// zjoltShapeCreateMutableCompound gives: at one, Jolt's sub-shape id bit
-/// count reaches `CountLeadingZeros(0)`, which is undefined on ARM.
+/// The last child cannot be removed: ZJOLT_RESULT_INVALID_ARGUMENT.
 ZJOLT_API ZJoltResult zjoltShapeMutableCompoundRemoveChild(ZJoltShape *shape,
                                                            uint32_t index);
 
@@ -639,7 +635,7 @@ ZJOLT_API float zjoltShapeSupportFunctionGetConvexRadius(
 /// centre of mass of the submerged part. Jolt's own inputs for buoyancy.
 ///
 /// ZJOLT_RESULT_INVALID_ARGUMENT if `shape` or anything beneath it is a
-/// mesh, a height field, or a plane — none support this in Jolt 5.6.0.
+/// mesh, a height field, or a plane — none support this.
 ZJOLT_API ZJoltResult zjoltShapeGetSubmergedVolume(
     const ZJoltShape *shape, const ZJoltMat44 *transform,
     const ZJoltVec3 *scale, const ZJoltPlane *surface,
@@ -706,7 +702,7 @@ ZJOLT_API void zjoltPolyhedronSubmergedVolumeCalculatorGetResult(
 ///
 /// Two-call protocol: buffer = NULL reports the needed size in `*out_size`;
 /// a too-small buffer returns ZJOLT_RESULT_BUFFER_TOO_SMALL. A cooking
-/// cache, not an interchange or adversarial-safe format: a shape saved by a
+/// cache, not an interchange format: a shape saved by a
 /// different Jolt version or precision setting is refused.
 ZJOLT_API ZJoltResult zjoltShapeSave(const ZJoltShape *shape, void *buffer,
                                      size_t capacity, size_t *out_size);
@@ -714,7 +710,8 @@ ZJOLT_API ZJoltResult zjoltShapeSave(const ZJoltShape *shape, void *buffer,
 /// Rebuilds a shape from zjoltShapeSave output. The buffer is read during the
 /// call only. A wrong tag, a wrong build, a length that disagrees with the
 /// buffer, or a failed checksum is ZJOLT_RESULT_BAD_FORMAT; zjoltLastError says
-/// which.
+/// which. So is a payload that describes a shape the simulation could not use:
+/// the bytes may come from anywhere.
 ZJOLT_API ZJoltResult zjoltShapeRestore(const void *data, size_t size,
                                         ZJoltShape **out);
 
@@ -728,9 +725,8 @@ ZJOLT_API ZJoltResult zjoltShapeSaveStream(const ZJoltShape *shape,
                                            const ZJoltStream *stream);
 
 /// Rebuilds a shape written by zjoltShapeSaveStream. @see zjoltShapeRestore
-/// for what ZJOLT_RESULT_BAD_FORMAT covers; a stream form has no length or
-/// checksum to check first, so it is caught only as far as
-/// ZJOLT_RESULT_IO_ERROR or ZJOLT_RESULT_BAD_FORMAT reach on their own.
+/// for what ZJOLT_RESULT_BAD_FORMAT covers; a stream form has no
+/// checksum, so a damaged stream may restore as another valid shape.
 ZJOLT_API ZJoltResult zjoltShapeRestoreStream(const ZJoltStream *stream,
                                               ZJoltShape **out);
 

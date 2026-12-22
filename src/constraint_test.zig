@@ -5,7 +5,7 @@
 //! Jolt's own assert.
 //!
 //! Reuses `integration_test.zig`'s layer map and floor fixture rather than
-//! building its own — see `BINDING.md`.
+//! building its own — see `docs/design.md`.
 
 const std = @import("std");
 const zjolt = @import("zjolt.zig");

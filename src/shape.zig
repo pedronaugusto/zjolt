@@ -309,7 +309,7 @@ pub const Shape = struct {
         var handle: *c.Shape = undefined;
         try err.check(c.zjoltShapeCreateConvexHull(
             points.ptr,
-            @intCast(points.len),
+            try err.length(points.len),
             opts.max_convex_radius,
             opts.hull_tolerance,
             opts.max_error_convex_radius,
@@ -421,15 +421,15 @@ pub const Shape = struct {
         var desc: c.MeshShapeDesc = undefined;
         c.zjoltMeshShapeDescInit(&desc);
         desc.vertices = vertices.ptr;
-        desc.num_vertices = @intCast(vertices.len);
+        desc.num_vertices = try err.length(vertices.len);
         desc.indices = indices.ptr;
-        desc.num_triangles = @intCast(num_triangles);
+        desc.num_triangles = try err.length(num_triangles);
         if (opts.triangle_materials.len != 0)
             desc.triangle_materials = opts.triangle_materials.ptr;
         if (opts.triangle_user_data.len != 0)
             desc.triangle_user_data = opts.triangle_user_data.ptr;
         if (opts.materials.len != 0) desc.materials = &handles;
-        desc.num_materials = @intCast(opts.materials.len);
+        desc.num_materials = try err.length(opts.materials.len);
         desc.max_triangles_per_leaf = opts.max_triangles_per_leaf;
         desc.active_edge_cos_threshold_angle =
             opts.active_edge_cos_threshold_angle;
@@ -505,7 +505,7 @@ pub const Shape = struct {
         if (opts.quad_materials.len != 0)
             desc.material_indices = opts.quad_materials.ptr;
         if (opts.materials.len != 0) desc.materials = &handles;
-        desc.num_materials = @intCast(opts.materials.len);
+        desc.num_materials = try err.length(opts.materials.len);
         desc.materials_capacity = opts.materials_capacity;
         desc.block_size = opts.block_size;
         desc.bits_per_sample = opts.bits_per_sample;
@@ -533,7 +533,7 @@ pub const Shape = struct {
         var handle: *c.Shape = undefined;
         try err.check(c.zjoltShapeCreateStaticCompound(
             children.ptr,
-            @intCast(children.len),
+            try err.length(children.len),
             &handle,
         ));
         return .{ .handle = handle };
@@ -625,7 +625,7 @@ pub const Shape = struct {
             self.handle,
             &box,
             scratch.ptr,
-            @intCast(scratch.len),
+            try err.length(scratch.len),
             &actual,
         ));
 
@@ -934,7 +934,7 @@ pub const Shape = struct {
         try err.check(c.zjoltShapeGetPoints(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &out_count,
         ));
         return buffer[0..out_count];
@@ -958,7 +958,7 @@ pub const Shape = struct {
         try err.check(c.zjoltShapeGetPlanes(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &out_count,
         ));
         return buffer[0..out_count];
@@ -984,7 +984,7 @@ pub const Shape = struct {
     /// and the world-space centre of mass of the submerged part.
     ///
     /// `error.InvalidArgument` if this shape or anything beneath it is a
-    /// mesh, height field, or plane — Jolt 5.6.0 leaves those uninitialised.
+    /// mesh, height field, or plane — Jolt leaves those uninitialised.
     pub fn submergedVolume(
         self: Shape,
         transform: math.Mat44,
@@ -1017,8 +1017,8 @@ pub const Shape = struct {
     //=========================================================================
     // Serialisation
     //
-    // Jolt's own binary shape state, tied to the vendored Jolt version and double-precision setting — a
-    // cooking cache, not an interchange format. See UPSTREAM.md.
+    // Jolt's own binary shape state, tied to the compiled Jolt version and double-precision setting — a
+    // cooking cache, not an interchange format. See docs/design.md.
     //=========================================================================
 
     /// Bytes `save` will need. Cheap enough to call before every save; it runs
@@ -1465,7 +1465,7 @@ pub const Shape = struct {
             materials.ptr,
             size_x,
             if (material_list.len != 0) &handles else null,
-            @intCast(material_list.len),
+            try err.length(material_list.len),
         ));
     }
 };
@@ -1522,7 +1522,7 @@ pub const PolyhedronSubmergedVolumeCalculator = struct {
         try err.check(c.zjoltPolyhedronSubmergedVolumeCalculatorCreate(
             &transform,
             points.ptr,
-            @intCast(points.len),
+            try err.length(points.len),
             &surface,
             &handle,
         ));
@@ -1671,7 +1671,7 @@ pub const TriangleWalk = struct {
         out_vertices: []math.Vec3,
         out_materials: ?[]?PhysicsMaterial,
     ) err.Error![]math.Vec3 {
-        var max_triangles: u32 = @intCast(out_vertices.len / 3);
+        var max_triangles: u32 = err.capacity(out_vertices.len / 3);
 
         var raw_materials: [256]?*const c.PhysicsMaterial = undefined;
         var materials_ptr: ?[*]?*const c.PhysicsMaterial = null;
@@ -1683,7 +1683,7 @@ pub const TriangleWalk = struct {
             // allows a call to return fewer triangles than requested with
             // more still to come, and this is exactly that.
             if (max_triangles > raw_materials.len)
-                max_triangles = @intCast(raw_materials.len);
+                max_triangles = try err.length(raw_materials.len);
             materials_ptr = &raw_materials;
         }
 
@@ -1715,14 +1715,12 @@ pub const TriangleWalk = struct {
 pub const MutableCompound = struct {
     handle: *c.Shape,
 
-    /// AT LEAST TWO CHILDREN, enforced rather than a preference — one child
-    /// hits undefined behaviour in Jolt's sub-shape id sizing on ARM
-    /// (`CountLeadingZeros(0)`). See UPSTREAM.md.
+    /// At least one child, and never fewer after.
     pub fn init(children: []const CompoundChild) err.Error!MutableCompound {
         var handle: *c.Shape = undefined;
         try err.check(c.zjoltShapeCreateMutableCompound(
             children.ptr,
-            @intCast(children.len),
+            try err.length(children.len),
             &handle,
         ));
         return .{ .handle = handle };
@@ -1755,9 +1753,7 @@ pub const MutableCompound = struct {
 
     /// Removes the child at `index`, shifting the ones after it down.
     ///
-    /// Refuses to go below two children, for the reason `init` gives: at one,
-    /// Jolt's sub-shape id bit count reaches `CountLeadingZeros(0)`, which is
-    /// undefined on ARM.
+    /// The last child cannot be removed: `error.InvalidArgument`.
     pub fn removeChild(self: MutableCompound, index: u32) err.Error!void {
         try err.check(c.zjoltShapeMutableCompoundRemoveChild(self.handle, index));
     }

@@ -135,7 +135,7 @@ pub const Renderer = struct {
         try err.check(c.zjoltDebugRendererGetLines(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &written,
         ));
         return buffer[0..written];
@@ -165,7 +165,7 @@ pub const Renderer = struct {
         try err.check(c.zjoltDebugRendererGetTriangles(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &written,
         ));
         return buffer[0..written];
@@ -195,7 +195,7 @@ pub const Renderer = struct {
         try err.check(c.zjoltDebugRendererGetTexts(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &written,
         ));
         return buffer[0..written];
@@ -243,7 +243,7 @@ pub const DrawTarget = struct {
 
     /// `text` need not be NUL-terminated and may contain any bytes.
     pub fn drawText3D(self: DrawTarget, position: math.RVec3, text: []const u8, color: Color, height: f32) void {
-        _ = c.zjoltDebugRendererDrawText3D(self.handle, &position, text.ptr, @intCast(text.len), color, height);
+        _ = c.zjoltDebugRendererDrawText3D(self.handle, &position, text.ptr, err.capacity(text.len), color, height);
     }
 
     /// `box` is already in world space — see `ffi/zjolt_debug.h` for why
@@ -402,7 +402,7 @@ pub const DrawTarget = struct {
             self.handle,
             &transform,
             vertices.ptr,
-            @intCast(vertices.len),
+            try err.length(vertices.len),
             color,
             arrow_size,
         ));

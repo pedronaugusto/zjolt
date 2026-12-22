@@ -614,7 +614,7 @@ pub const Character = struct {
         try err.check(c.zjoltCharacterGetActiveContacts(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &actual,
         ));
         return out[0..actual];
@@ -679,7 +679,7 @@ pub const Character = struct {
             if (collision_query.shape) |s| s.handle else null,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1592,7 +1592,7 @@ pub const RigidCharacter = struct {
             collision_query.max_separation_distance,
             if (collision_query.shape) |s| s.handle else null,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);

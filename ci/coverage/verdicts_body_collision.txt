@@ -1,0 +1,384 @@
+# area, name, verdict and evidence, tab separated: see ci/coverage.zig.
+Physics/Body	AccumulateSleepTime	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	ActivateBodies	BOUND	zjoltBodyActivateBatch
+Physics/Body	ActivateBodiesInAABox	BOUND	zjoltBodyActivateInBox
+Physics/Body	ActivateBody	BOUND	zjoltBodyActivate
+Physics/Body	ActivateConstraint	BOUND	zjoltConstraintActivate
+Physics/Body	AddAngularVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	AddBodiesAbort	BOUND	zjoltBodyAddBatchAbort
+Physics/Body	AddBodiesFinalize	BOUND	zjoltBodyAddBatchFinalize
+Physics/Body	AddBodiesPrepare	BOUND	zjoltBodyAddBatchPrepare
+Physics/Body	AddBodyWithCustomID	BOUND	zjoltBodyCreateWithId zjoltBodyCreateAndAddWithId
+Physics/Body	AddLinearVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	AddRotationStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (section)
+Physics/Body	AllocateBody	BOUND	zjoltBodyCreate
+Physics/Body	AllocateSoftBody	BOUND	zjoltSoftBodyCreate
+Physics/Body	ApplyAngularVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	ApplyForceTorqueAndDragInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (suffix)
+Physics/Body	ApplyGyroscopicForceInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (suffix)
+Physics/Body	ApplyLinearVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	ApplySoftBodyCreationSettings	BOUND	zjoltSoftBodyCreate
+Physics/Body	AssignBodyID	BOUND	zjoltUnassignedBodyAssignId zjoltBodyCreate
+Physics/Body	BodyDrawFilter	EXTENSION	ZJoltBodyDrawFilter zjoltPhysicsSystemDrawBodies
+Physics/Body	BodyFilter	EXTENSION	ZJoltBodyFilter ZJoltQueryFilters
+Physics/Body	BodyLockBase	BOUND	zjoltBodyLockRead zjoltBodyLockWrite
+Physics/Body	BodyLockInterface	BOUND	zjoltBodyLockRead
+Physics/Body	BodyLockMultiBase	BOUND	zjoltBodyGetTransforms zjoltBodyGetMotions zjolt
+Physics/Body	BodyManager	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	CalculateWorldSpaceBoundsInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	CanBeKinematicOrDynamic	BOUND	ZJoltBodyDesc
+Physics/Body	ConvertShapeSettings	BOUND	zjoltBodyCreate zjoltBodyCreateWithId zjoltBodyApplyBodyCreationSettings
+Physics/Body	CreateAndAddBody	BOUND	zjoltBodyCreateAndAdd
+Physics/Body	CreateAndAddSoftBody	BOUND	zjoltSoftBodyCreateAndAdd
+Physics/Body	CreateBody	BOUND	zjoltBodyCreate
+Physics/Body	CreateBodyWithID	BOUND	zjoltBodyCreateWithId zjoltBodyCreateAndAddWithId
+Physics/Body	CreateBodyWithoutID	BOUND	zjoltBodyCreateWithId zjoltBodyCreate
+Physics/Body	CreateConstraint	BOUND	zjoltConstraintCreate* zjoltConstraintCreateHinge zjoltConstraintCreateSixDof ZJoltBodyId
+Physics/Body	CreateSoftBody	BOUND	zjoltSoftBodyCreate
+Physics/Body	CreateSoftBodyWithID	BOUND	zjoltSoftBodyCreateWithId zjoltSoftBodyCreateAndAddWithId zjoltBodyCreateWithId zjoltBodyCreateAndAddWithId ZJOLT_BODY_ID_INVALID
+Physics/Body	CreateSoftBodyWithoutID	BOUND	zjoltSoftBodyCreate
+Physics/Body	DeactivateBodies	BOUND	zjoltBodyDeactivateBatch
+Physics/Body	DeactivateBody	BOUND	zjoltBodyDeactivate
+Physics/Body	DestroyBodies	BOUND	zjoltBodyDestroyBatch
+Physics/Body	DestroyBody	BOUND	zjoltBodyDestroy
+Physics/Body	DestroyBodyWithoutID	BOUND	zjoltBodyDestroy
+Physics/Body	EAllowedDOFs	BOUND	ZJoltAllowedDofs
+Physics/Body	FreeBody	BOUND	zjoltBodyDestroy
+Physics/Body	GetAllBodiesMutexMask	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	GetAngularDOFsMask	ZIG	src/c/core.zig:AllowedDofs.angularMask
+Physics/Body	GetBodyCreationSettings	BOUND	zjoltBodyGetAllowedDOFs zjoltBodyGetApplyGyroscopicForce zjoltBodyGetCollideKinematicVsNonDynamic zjoltBodyGetEnhancedInternalEdgeRemoval ZJOLT_MOTION_TYPE_STATIC zjoltBodyGetMotionType zjoltBodyHasMotionProperties zjoltBodyGetInverseMassUnchecked zjoltBodyGetLocalSpaceInverseInertia ZJOLT_OVERRIDE_MASS_PROPERTIES_MASS_AND_INERTIA_PROVIDED ZJoltBodyDesc
+Physics/Body	GetHash	LANGUAGE	std.hash.Wyhash
+Physics/Body	GetIndexAndSequenceNumber	BOUND	ZJoltBodyId
+Physics/Body	GetIndexInActiveBodiesInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	GetInverseCenterOfMassTransform	BOUND	zjoltBodyGetCenterOfMassTransform
+Physics/Body	GetIslandIndexInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (suffix)
+Physics/Body	GetLinearDOFsMask	ZIG	src/c/core.zig:AllowedDofs.linearMask
+Physics/Body	GetMotionPropertiesUnchecked	BOUND	zjoltBodyHasMotionProperties
+Physics/Body	GetMutexForBody	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	GetMutexMask	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	GetNumActiveCCDBodies	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	GetPointVelocityCOM	BOUND	zjoltBodyGetCenterOfMassPosition zjoltBodyGetPointVelocity
+Physics/Body	GetShapeSettings	BOUND	zjoltBodyGetShapeLocked
+Physics/Body	GetSleepTestOffset	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	GetSoftBodyCreationSettings	BOUND	zjoltSoftBodyGet* zjoltBodyGet* zjoltSoftBodyGetSharedSettings zjoltBodyGetShapeLocked zjolt
+Physics/Body	Grant	BOUND	zjoltBodyGetCenterOfMassPositionLocked zjoltBodyGetLinearVelocityLocked zjoltBodySetLinearVelocityLocked
+Physics/Body	GrantActiveBodiesAccess	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	HasMassProperties	BOUND	ZJoltBodyDesc
+Physics/Body	IgnoreBody	EXTENSION	ZJoltBodyFilter
+Physics/Body	IgnoreSingleBodyFilter	EXTENSION	ZJoltBodyFilter
+Physics/Body	IgnoreSingleBodyFilterChained	EXTENSION	ZJoltBodyFilter
+Physics/Body	InvalidateContactCacheForBody	BOUND	zjoltBodyInvalidateContactCache
+Physics/Body	InvalidateContactCacheInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	IsDynamic	ZIG	src/body.zig:Body.isDynamic
+Physics/Body	IsInBroadPhase	BOUND	zjoltBodyIsAdded
+Physics/Body	IsKinematic	BOUND	zjoltBodyGetMotionType ZJOLT_MOTION_TYPE_KINEMATIC
+Physics/Body	IsRestoredStateValid	BOUND	zjoltSceneRestore
+Physics/Body	IsRigidBody	BOUND	zjoltBodyGetBodyType ZJOLT_BODY_TYPE_RIGID_BODY
+Physics/Body	IsSoftBody	BOUND	zjoltBodyGetBodyType ZJOLT_BODY_TYPE_SOFT_BODY
+Physics/Body	IsStatic	BOUND	zjoltBodyGetMotionType ZJOLT_MOTION_TYPE_STATIC
+Physics/Body	LockAllBodies	BOUND	zjoltBodyGetTransforms zjoltBodyGetMotions
+Physics/Body	LockAngular	BOUND	zjoltBodyMaskAngularDOFs
+Physics/Body	LockTranslation	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	OnBodyActivated	BOUND	ZJoltBodyActivationListener zjoltPhysicsSystemSetBodyActivationListener
+Physics/Body	OnBodyDeactivated	EXTENSION	ZJoltBodyActivationListener ZJoltBodyId
+Physics/Body	ReleaseLock	BOUND	zjoltBodyLockReadRelease zjoltBodyLockWriteRelease
+Physics/Body	ReleaseLocks	BOUND	zjoltBodyLockMultiRead zjoltBodyLockMultiWrite zjoltBodyLockMultiReadRelease zjoltBodyLockMultiWriteRelease ZJoltBodyLockMulti zjoltBodyLockMultiGet
+Physics/Body	RemoveBodies	BOUND	zjoltBodyRemoveBatch
+Physics/Body	RemoveBody	BOUND	zjoltBodyRemove
+Physics/Body	ReportSimulationStats	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	Reserve	LANGUAGE	std.ArrayList and Zig slices
+Physics/Body	ResetMotion	BOUND	zjoltBodySetLinearAndAngularVelocity
+Physics/Body	ResetSimulationStats	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	ResetSleepTestSpheres	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	ResetSleepTestTimer	BOUND	zjoltBodyResetSleepTimer
+Physics/Body	SaveWithChildren	BOUND	zjoltSceneSave
+Physics/Body	SetActiveBodiesLocked	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	SetAngularVelocityClamped	BOUND	zjoltBodySetAngularVelocity
+Physics/Body	SetInBroadPhaseInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	SetIslandIndexInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (suffix)
+Physics/Body	SetLinearVelocityClamped	BOUND	zjoltBodySetLinearVelocity
+Physics/Body	SetMassAndInertiaOfSolidBox	BOUND	ZJOLT_OVERRIDE_MASS_PROPERTIES_MASS_AND_INERTIA_PROVIDED ZJoltBodyDesc zjoltBodySetMassProperties
+Physics/Body	SetObjectLayerInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	SetPositionAndRotationInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	SetShapeInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	SetShapeSettings	BOUND	zjoltBodySetShape
+Physics/Body	ShouldCollide	EXTENSION	ZJoltShapeFilter ZJoltObjectLayerFilter ZJoltBroadPhaseLayerFilter
+Physics/Body	ShouldCollideLocked	EXTENSION	ZJoltBodyFilter should_collide_locked
+Physics/Body	ShouldDraw	EXTENSION	ZJoltBodyDrawFilter zjoltPhysicsSystemDrawBodies
+Physics/Body	SubAngularVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	SubLinearVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	SubRotationStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (section)
+Physics/Body	Succeeded	BOUND	ZJoltBodyLock
+Physics/Body	SucceededAndIsInBroadPhase	BOUND	zjoltBodyIsAdded
+Physics/Body	Translate	BOUND	ZJoltAABox
+Physics/Body	UnassignBodyID	BOUND	zjoltBodyUnassignId zjoltBodyRemove
+Physics/Body	UnassignBodyIDs	BOUND	zjoltBodyUnassignIds zjoltBodyUnassignId ZJoltUnassignedBody zjoltBodyDestroyBatch
+Physics/Body	UnlockAllBodies	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	UnlockWrite	BOUND	zjoltBodyLockWriteRelease
+Physics/Body	UpdateCenterOfMassInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	UpdateSleepStateInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
+Physics/Body	ValidateActiveBodyBounds	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	ValidateContactCacheForAllBodies	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Collision	AABox4EnlargeWithExtent	ZIG	src/math.zig:AABox4.enlargeWithExtent
+Physics/Collision	AABox4Scale	ZIG	src/math.zig:AABox4.scale
+Physics/Collision	AABox4VsBox	ZIG	src/math.zig:AABox4.vsBox
+Physics/Collision	AABox4VsPoint	ZIG	src/math.zig:AABox4.vsPoint
+Physics/Collision	AddBodiesAbort	BOUND	zjoltBodyAddBatchAbort
+Physics/Collision	AddBodiesFinalize	BOUND	zjoltBodyAddBatchFinalize
+Physics/Collision	AddBodiesPrepare	BOUND	zjoltBodyAddBatchPrepare
+Physics/Collision	AddPart	BOUND	zjoltShapeCreateMesh
+Physics/Collision	AddShape	BOUND	zjoltShapeCreateStaticCompound zjoltShapeMutableCompoundAddChild
+Physics/Collision	AllocateBuffers	INTERNAL	no public declaration
+Physics/Collision	AllocateNode	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	AtomicNodeID	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	BoxShape	BOUND	zjoltShapeCreateBox
+Physics/Collision	BoxShapeSettings	BOUND	zjoltShapeCreateBox
+Physics/Collision	BroadPhaseLayerInterfaceMask	EXTENSION	zjolt ZJoltBroadPhaseLayerInterface
+Physics/Collision	BroadPhaseLayerInterfaceTable	EXTENSION	ZJoltBroadPhaseLayerInterface
+Physics/Collision	BroadPhaseQuadTree	BOUND	zjoltPhysicsSystemCreate zjoltPhysicsSystemStep zjoltPhysicsSystemOptimizeBroadPhase zjoltBroadPhaseCastRay zjoltBroadPhaseGetBounds
+Physics/Collision	BroadPhaseQuery	BOUND	zjoltBroadPhaseCastRay
+Physics/Collision	BuildTree	BOUND	zjoltPhysicsSystemOptimizeBroadPhase
+Physics/Collision	CacheValues	INTERNAL	no public declaration
+Physics/Collision	CalculateActiveEdges	BOUND	zjoltShapeCreateMesh
+Physics/Collision	CalculateBitsPerSampleForError	BOUND	zjoltShapeCreateHeightField
+Physics/Collision	CalculateInnerRadius	INTERNAL	no public declaration
+Physics/Collision	CalculateLocalBounds	BOUND	zjoltShapeGetLocalBounds
+Physics/Collision	CalculateSubShapeBounds	BOUND	zjoltShapeGetLocalBounds zjoltShapeGetSubShapeTransformedShape
+Physics/Collision	CanBeUpdated	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	CanCollide	EXTENSION	ZJoltShapeFilter ZJoltObjectLayerFilter ZJoltBodyFilter ZJoltCustomGroupFilter
+Physics/Collision	CanScaleBeRotated	BOUND	zjoltShapeIsValidScale zjoltShapeMakeScaleValid
+Physics/Collision	CapsuleShape	BOUND	zjoltShapeCreateCapsule
+Physics/Collision	CapsuleShapeSettings	BOUND	zjoltShapeCreateCapsule zjoltShapeGetUserData zjoltShapeSetUserData ZJoltShape*
+Physics/Collision	CastAABoxNoLock	BOUND	zjoltBroadPhaseCastAABox
+Physics/Collision	CastRayVisitor	BOUND	zjoltCastRayClosest zjoltCastRayAll
+Physics/Collision	CastRayVisitorCollector	BOUND	zjoltCastRayEach zjoltCastRayAll
+Physics/Collision	CastShapeVisitor	BOUND	zjoltCastShapeVsShapeClosest zjoltCastShapeVsShapeAll
+Physics/Collision	ChainAndVoid	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	ClearCachedResult	BOUND	zjoltShapeCreateStaticCompound zjoltShapeCreateMutableCompound
+Physics/Collision	CollectTransformedShapesVisitor	BOUND	zjoltTransformedShapeCollectTransformedShapes
+Physics/Collision	CollideCompoundVsShapeVisitor	BOUND	zjoltCollideShapeVsShapeClosest zjoltCollideShapeVsShapeAll
+Physics/Collision	CollidePointVisitor	BOUND	zjoltCollidePointAll zjoltCollidePointEach
+Physics/Collision	CollideShapeCollector	EXTENSION	zjoltCollideShapeEach
+Physics/Collision	CollideShapeResult	BOUND	ZJoltCollideShapeHit
+Physics/Collision	CollideShapeVsCompoundVisitor	BOUND	zjoltCollideShapeVsShapeAll zjoltCollideShapeVsShapePerLeafAll
+Physics/Collision	CollideSoftBodyVertexIterator	BOUND	ZJoltCollideSoftBodyVertexIterator zjoltShapeCollideSoftBodyVertices
+Physics/Collision	CollisionCollector	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	CompareExchange	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	CompoundShape	BOUND	zjoltShapeCreateStaticCompound zjoltShapeCreateMutableCompound
+Physics/Collision	CompoundShapeSettings	BOUND	zjoltShapeCreateStaticCompound zjoltShapeCreateMutableCompound ZJoltCompoundChild zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	ConfigureLayer	BOUND	ZJoltObjectVsBroadPhaseLayerFilter ZJoltObjectLayerPairFilter
+Physics/Collision	ConvexHullShape	BOUND	zjoltShapeCreateConvexHull
+Physics/Collision	ConvexHullShapeSettings	BOUND	zjoltShapeCreateConvexHull zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	ConvexShape	BOUND	zjoltShapeGetDensity zjoltShapeSetDensity zjoltShapeSetMaterial zjoltShapeGetSupportFunction
+Physics/Collision	ConvexShapeSettings	BOUND	zjoltShapeCreate* zjoltShapeGetDensity zjoltShapeSetDensity zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	CountAndSortTrues	ZIG	src/shape.zig:countAndSortTrues
+Physics/Collision	CountLeadingZeros	LANGUAGE	@clz and @ctz
+Physics/Collision	CylinderShape	BOUND	zjoltShapeCreateCylinder
+Physics/Collision	CylinderShapeSettings	BOUND	zjoltShapeCreateCylinder zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	DecodeSubShapeID	BOUND	zjoltShapeGetSubShapeTransformedShape
+Physics/Collision	DecoratedShape	BOUND	zjoltShapeGetInnerShape zjoltShapeGetLeafShape zjoltShapeGetSubShapeTransformedShape
+Physics/Collision	DecoratedShapeSettings	BOUND	zjoltShapeCreateScaled zjoltShapeCreateRotatedTranslated zjoltShapeCreateOffsetCenterOfMass zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	DefaultBroadPhaseLayerFilter	EXTENSION	ZJoltBroadPhaseLayerFilter
+Physics/Collision	DefaultObjectLayerFilter	EXTENSION	ZJoltObjectLayerFilter
+Physics/Collision	DetermineMinAndMaxSample	BOUND	zjoltShapeCreateHeightField
+Physics/Collision	DiscardOldTree	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	DrawGetSupportFunction	BOUND	ZJoltDebugDrawBodiesSettings zjoltPhysicsSystemDrawBodies zjoltDebugRendererGetLines
+Physics/Collision	DrawGetSupportingFace	BOUND	ZJoltDebugDrawBodiesSettings zjoltPhysicsSystemDrawBodies zjoltDebugRendererGetLines
+Physics/Collision	DumpTree	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	EmptyShape	BOUND	zjoltShapeCreateEmpty
+Physics/Collision	EmptyShapeSettings	BOUND	zjoltShapeCreateEmpty zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	EncapsulateChildBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	EncodeSubShapeID	BOUND	ZJoltSubShapeId
+Physics/Collision	EnsureSubShapeBoundsCapacity	BOUND	zjoltShapeMutableCompoundAddChild
+Physics/Collision	FindCollidingPairs	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	Flush	EXTENSION	ZJoltStream ZJoltStreamBuf
+Physics/Collision	FrameSync	BOUND	zjoltPhysicsSystemStep
+Physics/Collision	FromSettings	BOUND	zjoltShapeCreateStaticCompound zjoltShapeCreateMutableCompound
+Physics/Collision	GetBit	BOUND	zjoltGroupFilterTableDisableCollision zjoltGroupFilterTableEnableCollision zjoltGroupFilterTableIsCollisionEnabled
+Physics/Collision	GetBlockOffsetAndScale	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	GetBody1ID	BOUND	ZJoltSubShapeIdPair ZJoltContactInfo ZJoltContactValidateInfo
+Physics/Collision	GetBody2ID	BOUND	ZJoltSubShapeIdPair ZJoltContactInfo ZJoltContactValidateInfo
+Physics/Collision	GetBodyLocation	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetBroadPhaseLayerName	EXTENSION	ZJoltBroadPhaseLayerInterface
+Physics/Collision	GetChildBounds	BOUND	zjoltShapeGetSubShapeTransformedShape zjoltShapeGetLocalBounds
+Physics/Collision	GetCompoundUserData	BOUND	zjoltShapeCompoundGetChildUserData
+Physics/Collision	GetContext	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	GetCurrentRoot	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetDescription	EXTENSION	ZJoltTraceFn ZJoltAssertFailedFn
+Physics/Collision	GetEdgeFlags	INTERNAL	no public declaration
+Physics/Collision	GetGroupFilter	BOUND	zjoltBodyGetCollisionGroup
+Physics/Collision	GetGroupID	BOUND	zjoltBodyGetCollisionGroup
+Physics/Collision	GetHash	LANGUAGE	std.hash.Wyhash
+Physics/Collision	GetHeightSample	BOUND	zjoltShapeHeightFieldGetHeights
+Physics/Collision	GetInertiaApproximation	BOUND	zjoltShapeGetMassProperties
+Physics/Collision	GetIntersectingSubShapesVisitor	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	GetInverseCenterOfMassTransform	BOUND	zjoltBodyGetCenterOfMassTransform
+Physics/Collision	GetLocalTransformNoScale	BOUND	zjoltShapeCreateRotatedTranslated
+Physics/Collision	GetMaxTreeDepth	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetNodeBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetNodeID	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetNodeOrBodyBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetNumBlocks	INTERNAL	no public declaration
+Physics/Collision	GetNumBroadPhaseLayers	EXTENSION	ZJoltBroadPhaseLayerInterface
+Physics/Collision	GetNumObjectLayers	EXTENSION	zjolt ZJoltObjectLayerPairFilter
+Physics/Collision	GetNumPoints	BOUND	zjoltShapeGetPoints
+Physics/Collision	GetNumResults	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	GetNumSubShapes	BOUND	zjoltShapeCompoundGetNumChildren
+Physics/Collision	GetPointOnRay	ZIG	src/math.zig:ray.pointOnRay
+Physics/Collision	GetPositionCOM	BOUND	zjoltBodyGetCenterOfMassPosition
+Physics/Collision	GetRangeBlock	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	GetScale	BOUND	zjoltShapeCreateScaled
+Physics/Collision	GetScaled	BOUND	zjoltShapeCreateScaled
+Physics/Collision	GetShapeScale	BOUND	zjoltTransformedShapeGetWorldTransform ZJoltTransformedShapeTransform
+Physics/Collision	GetStatsRecursive	BOUND	zjoltShapeGetStats
+Physics/Collision	GetSubGroupID	BOUND	zjoltBodyGetCollisionGroup
+Physics/Collision	GetSubShapeID1	BOUND	ZJoltSubShapeIdPair ZJoltContactManifold ZJoltContactValidateInfo
+Physics/Collision	GetSubShapeID2	BOUND	ZJoltSubShapeIdPair ZJoltContactManifold ZJoltContactValidateInfo
+Physics/Collision	GetSubShapeIDBitsRecursive	BOUND	zjoltShapeGetSubShapeIDBits
+Physics/Collision	GetTicks100Pct	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	GetTrianglesContextMultiVertexList	BOUND	zjoltShapeGetTrianglesStart
+Physics/Collision	GetTrianglesContextVertexList	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	GetVertex1	BOUND	zjoltShapeGetTrianglesStart
+Physics/Collision	GetVertex2	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	GetVertex3	BOUND	zjoltShapeGetTrianglesNext
+Physics/Collision	GetWorldSpaceContactPointOn1	BOUND	ZJoltContactManifold
+Physics/Collision	GetWorldSpaceContactPointOn2	BOUND	ZJoltContactManifold
+Physics/Collision	HadHit	BOUND	zjoltCastRayClosest zjoltCastShapeClosest zjoltCollideShapeClosest
+Physics/Collision	HasBodies	BOUND	ZJOLT_HIT_ACTION_STOP
+Physics/Collision	HeightFieldShapeSettings	BOUND	zjoltShapeCreateHeightField ZJOLT_HEIGHT_FIELD_AUTO_MIN_HEIGHT_VALUE zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	HeightSamples	BOUND	zjoltShapeCreateHeightField zjoltShapeHeightFieldGetHeights zjoltShapeHeightFieldSetHeights
+Physics/Collision	IndexedTriangles	BOUND	zjoltShapeCreateMesh
+Physics/Collision	InternalEdgeRemovingCollector	BOUND	zjoltCollideShapeWithInternalEdgeRemoval ZJoltCollideShapeHitFn
+Physics/Collision	InvalidateChildBounds	BOUND	zjoltShapeMutableCompound*
+Physics/Collision	IsBody	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	IsDirty	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	IsEmpty	LANGUAGE	std.ArrayList and Zig slices
+Physics/Collision	IsInsideOut	BOUND	zjoltShapeCreateConvexHull
+Physics/Collision	IsLayoutValid	INTERNAL	no public declaration
+Physics/Collision	IsNode	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	IsNotScaled	ZIG	src/scale.zig:isNotScaled
+Physics/Collision	IsRestoredStateValid	BOUND	zjoltShapeRestore
+Physics/Collision	IsSphere	BOUND	zjoltShapeGetSubType ZJOLT_SHAPE_SUB_TYPE_SPHERE
+Physics/Collision	IsUniformScale	ZIG	src/scale.zig:isUniformScale
+Physics/Collision	IsUniformScaleXZ	ZIG	src/scale.zig:isUniformScaleXZ
+Physics/Collision	IsVoided	BOUND	zjoltShapeHeightFieldIsNoCollision
+Physics/Collision	IsZeroScale	ZIG	src/scale.zig:isZeroScale
+Physics/Collision	LoadChildBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	LoadChildNodeIDs	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	LockModifications	BOUND	zjoltBodyAddBatchPrepare
+Physics/Collision	MakeNonZeroScale	BOUND	zjoltShapeMakeScaleValid
+Physics/Collision	MakeSubShapeIDRelativeToShape	BOUND	zjoltTransformedShapeGetWorldSpaceSurfaceNormal zjoltTransformedShapeGetMaterial zjoltTransformedShapeGetSubShapeUserData zjoltTransformedShapeGetSupportingFace
+Physics/Collision	MakeUniformScale	ZIG	src/scale.zig:makeUniformScale
+Physics/Collision	MakeUniformScaleXZ	ZIG	src/scale.zig:makeUniformScaleXZ
+Physics/Collision	ManifoldBetweenTwoFaces	BOUND	zjoltPhysicsSystemSetContactListener
+Physics/Collision	MapObjectToBroadPhaseLayer	EXTENSION	zjolt ZJoltBroadPhaseLayerInterface
+Physics/Collision	MarkNodeAndParentsChanged	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	MeshShapeSettings	BOUND	zjoltShapeCreateMesh ZJoltMeshBuildQuality zjoltShapeMeshGetTriangleUserData zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	ModifyShape	BOUND	zjoltShapeMutableCompoundReplaceChild
+Physics/Collision	ModifyShapes	BOUND	zjoltShapeMutableCompoundMoveChild
+Physics/Collision	MutableCompoundShape	BOUND	zjoltShapeCreateMutableCompound
+Physics/Collision	MyCollector	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	NodeID	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	NotifyBodiesAABBChanged	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	NotifyBodiesLayerChanged	BOUND	zjoltBodySetObjectLayer
+Physics/Collision	ObjectLayerPairFilterTable	EXTENSION	ZJoltObjectLayerPairFilter
+Physics/Collision	ObjectVsBroadPhaseLayerFilterMask	EXTENSION	ZJoltObjectVsBroadPhaseLayerFilter
+Physics/Collision	ObjectVsBroadPhaseLayerFilterTable	EXTENSION	ZJoltObjectVsBroadPhaseLayerFilter
+Physics/Collision	OffsetCenterOfMassShape	BOUND	zjoltShapeCreateOffsetCenterOfMass
+Physics/Collision	OffsetCenterOfMassShapeSettings	BOUND	zjoltShapeCreateOffsetCenterOfMass zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	OnBody	EXTENSION	ZJoltOnBodyFn zjoltCastRayEachWithBody zjoltCastShapeEachWithBody zjoltCollideShapeEachWithBody zjoltCollideShapeWithInternalEdgeRemovalEachWithBody zjoltCollidePointEachWithBody
+Physics/Collision	OnBodyEnd	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	OnContactAdded	EXTENSION	ZJoltCharacterContactListenerCallbacks
+Physics/Collision	OnContactPersisted	EXTENSION	ZJoltCharacterContactListenerCallbacks
+Physics/Collision	OnContactRemoved	EXTENSION	ZJoltCharacterContactListenerCallbacks
+Physics/Collision	OnContactValidate	EXTENSION	ZJoltContactListener zjoltPhysicsSystemSetContactListener
+Physics/Collision	PerTriangleUserData	BOUND	zjoltShapeCreateMesh zjoltShapeMeshGetTriangleUserData
+Physics/Collision	PhysicsMaterialSimple	BOUND	zjoltPhysicsMaterialCreate
+Physics/Collision	PlaneShape	BOUND	zjoltShapeCreatePlane
+Physics/Collision	PlaneShapeSettings	BOUND	zjoltShapeCreatePlane zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	PostTransformed	BOUND	zjoltMat44FromRotationTranslation zjoltMat44Multiply
+Physics/Collision	PostTranslated	BOUND	zjoltMat44FromRotationTranslation zjoltMat44Multiply
+Physics/Collision	QuadTree	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	QuickSort	LANGUAGE	std.sort.pdq and std.PriorityQueue
+Physics/Collision	RRayCast	BOUND	ZJoltRVec3
+Physics/Collision	RShapeCast	BOUND	ZJoltShapeCastSettings
+Physics/Collision	RayAABox4	ZIG	src/math.zig:ray.aabox4
+Physics/Collision	RayCastT	BOUND	zjoltCastRayClosest zjoltCastRayAll zjoltCastRayEach ZJoltRVec3 ZJoltVec3
+Physics/Collision	RemoveBodies	BOUND	zjoltBodyRemoveBatch
+Physics/Collision	RemoveShape	BOUND	zjoltShapeMutableCompoundRemoveChild
+Physics/Collision	RestoreMaterialState	BOUND	zjoltShapeRestore
+Physics/Collision	RestoreSubShapeState	BOUND	zjoltShapeRestore
+Physics/Collision	Reversed	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	ReversedShapeFilter	EXTENSION	ZJoltShapeFilter
+Physics/Collision	RotateScale	ZIG	src/scale.zig:rotateScale
+Physics/Collision	RotatedTranslatedShape	BOUND	zjoltShapeCreateRotatedTranslated
+Physics/Collision	RotatedTranslatedShapeSettings	BOUND	zjoltShapeCreateRotatedTranslated zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	Sanitize	BOUND	zjoltShapeCreateMesh
+Physics/Collision	SaveMaterialState	BOUND	zjoltShapeSave
+Physics/Collision	SaveSubShapeState	BOUND	zjoltShapeSave
+Physics/Collision	SaveWithChildren	BOUND	zjoltSceneSave
+Physics/Collision	ScaleConvexRadius	ZIG	src/scale.zig:convexRadius
+Physics/Collision	ScaledShape	BOUND	zjoltShapeCreateScaled
+Physics/Collision	ScaledShapeSettings	BOUND	zjoltShapeCreateScaled zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	SetBackFaceMode	BOUND	ZJoltRayCastSettings ZJoltShapeCastSettings ZJoltCollideShapeSettings
+Physics/Collision	SetBody2	BOUND	zjoltPhysicsSystemSetSimShapeFilter
+Physics/Collision	SetBodyLocation	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	SetBroadPhaseLayerName	EXTENSION	ZJoltBroadPhaseLayerInterface
+Physics/Collision	SetChildBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	SetChildInvalid	BOUND	zjoltShapeCreateStaticCompound
+Physics/Collision	SetCompoundUserData	BOUND	zjoltShapeCompoundSetChildUserData
+Physics/Collision	SetContext	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	SetGroupFilter	BOUND	zjoltBodySetCollisionGroup
+Physics/Collision	SetName	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	SetPositionCOM	BOUND	zjoltShapeCreateStaticCompound zjoltShapeCreateMutableCompound zjoltShapeMutableCompoundAdjustCenterOfMass
+Physics/Collision	SetShapeScale	BOUND	zjoltShapeScaleShape zjoltShapeCreateScaled
+Physics/Collision	SetSubGroupID	BOUND	zjoltBodySetCollisionGroup
+Physics/Collision	SetValue	BOUND	zjoltShapeGetMaterial zjoltShapeIsSubShapeIDValid
+Physics/Collision	ShapeCastResult	BOUND	ZJoltShapeCastHit
+Physics/Collision	ShapeCastT	BOUND	zjoltCastShapeClosest zjoltCastShapeAll zjoltCastShapeEach
+Physics/Collision	ShapeCastType	BOUND	ZJoltShapeCastSettings zjoltTransformedShapeCastShape
+Physics/Collision	ShouldAbort	EXTENSION	ZJOLT_HIT_ACTION_STOP
+Physics/Collision	ShouldCollide	EXTENSION	ZJoltShapeFilter ZJoltObjectLayerFilter ZJoltBroadPhaseLayerFilter
+Physics/Collision	ShouldVisitBlock	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	ShouldVisitNode	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	ShouldVisitSubShape	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	SimShapeFilterWrapper	BOUND	zjoltPhysicsSystemSetSimShapeFilter
+Physics/Collision	Sort	BOUND	ZJoltVehicleCurveDesc
+Physics/Collision	SortReverseAndStore	ZIG	src/shape.zig:sortReverseAndStore
+Physics/Collision	SpecifiedBroadPhaseLayerFilter	EXTENSION	ZJoltBroadPhaseLayerFilter
+Physics/Collision	SpecifiedObjectLayerFilter	EXTENSION	ZJoltObjectLayerFilter
+Physics/Collision	SphereShape	BOUND	zjoltShapeCreateSphere
+Physics/Collision	SphereShapeSettings	BOUND	zjoltShapeCreateSphere zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	StaticCompoundShape	BOUND	zjoltShapeCreateStaticCompound
+Physics/Collision	StoreMaterialIndices	INTERNAL	no public declaration
+Physics/Collision	SubGroupID	BOUND	ZJoltCollisionGroup
+Physics/Collision	SubShapeIDPair	BOUND	ZJoltSubShapeIdPair
+Physics/Collision	SwapShapes	BOUND	ZJoltContactManifold
+Physics/Collision	TaperedCapsuleShape	BOUND	zjoltShapeCreateTaperedCapsule
+Physics/Collision	TaperedCapsuleShapeSettings	BOUND	zjoltShapeCreateTaperedCapsule zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	TaperedCylinderShape	BOUND	zjoltShapeCreateTaperedCylinder
+Physics/Collision	TaperedCylinderShapeSettings	BOUND	zjoltShapeCreateTaperedCylinder zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	TestBlock	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	TestBounds	BOUND	zjoltShapeGetIntersectingSubShapes zjoltTransformedShapeCollectTransformedShapes
+Physics/Collision	TrackNarrowPhaseCollector	BOUND	zjoltReportNarrowPhaseStats
+Physics/Collision	TrackNarrowPhaseStat	BOUND	zjoltReportNarrowPhaseStats
+Physics/Collision	TransformScale	ZIG	src/scale.zig:transformScale
+Physics/Collision	TransformShape	BOUND	zjoltShapeCompoundGetNumChildren zjoltShapeGetSubShapeIDFromIndex zjoltShapeGetSubShapeTransformedShape
+Physics/Collision	TriangleShape	BOUND	zjoltShapeCreateTriangle
+Physics/Collision	TriangleShapeSettings	BOUND	zjoltShapeCreateTriangle zjoltShapeGetUserData zjoltShapeSetUserData
+Physics/Collision	TriangleVertices	BOUND	zjoltShapeCreateMesh
+Physics/Collision	TryCreateNewRoot	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	TryInsertLeaf	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	UnlockModifications	BOUND	zjoltPhysicsSystemStep
+Physics/Collision	UpdateFinalize	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	UpdatePenetration	ZIG	src/c/softbody.zig:CollideSoftBodyVertexIterator.updatePenetration
+Physics/Collision	UpdatePrepare	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	ValidateTree	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	VisitNodes	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	VisitShape	BOUND	zjoltTransformedShapeCollectTransformedShapes
+Physics/Collision	VoidFeatures	EXTENSION	ZJoltHitAction ZJoltRayCastHitFn ZJoltOnBodyFn
+Physics/Collision	WalkHeightField	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	WalkSubShapes	BOUND	zjoltShapeGetIntersectingSubShapes
+Physics/Collision	WalkTree	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
+Physics/Collision	WalkTreePerTriangle	BOUND	zjoltShapeGetTrianglesStart zjoltShapeGetTrianglesNext
+Physics/Collision	WidenAndMarkNodeAndParentsChanged	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)

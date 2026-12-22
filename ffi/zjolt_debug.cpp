@@ -1233,12 +1233,11 @@ ZJoltResult zjoltDebugPlaybackParse(ZJoltDebugPlayback *playback,
       zjolt::ReadContainer(kRecordingContainer, data, size, &contents);
   if (framed != ZJOLT_RESULT_OK) return framed;
 
-  // DebugRendererPlayback::Parse has no success/failure signal of its own: it
-  // reads commands until the stream it is given runs out, and running out is
-  // how a well-formed recording always ends (there is no terminator command).
-  // The container check above is what stands between Jolt and a buffer that
-  // is not one of its own recordings — same trust boundary zjoltShapeRestore
-  // documents, not a defence against a crafted payload with a valid checksum.
+  // DebugRendererPlayback::Parse reads commands until its stream runs out,
+  // which is how every recording ends, and reports nothing. The container
+  // check above is what stands between Jolt and a buffer that is not one of
+  // its own recordings. The commands themselves are trusted, unlike a restored
+  // shape: this is a developer's own recording.
   zjolt::ConstStreamIn stream(contents.payload, contents.payload_size);
   playback->playback.Parse(stream);
   return ZJOLT_RESULT_OK;

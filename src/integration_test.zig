@@ -592,6 +592,52 @@ test "a shape saved through a host stream round-trips, and matches the buffer fo
     try std.testing.expectApproxEqAbs(before.max.x, after.max.x, 1e-5);
 }
 
+test "a saved buffer is sealed with the CRC-32 anyone can compute" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    const box = try zjolt.Shape.initBox(zjolt.vec3(1, 2, 3), .{});
+    defer box.release();
+    const capsule = try zjolt.Shape.initCapsule(1, 0.5, .{});
+    defer capsule.release();
+
+    var ended_off_a_word = false;
+    for ([_]zjolt.Shape{ sphere, box, capsule }) |shape| {
+        const saved = try shape.saveAlloc(std.testing.allocator);
+        defer std.testing.allocator.free(saved);
+        const payload = saved[zjolt.c.shape.shape_header_size..];
+        try std.testing.expectEqual(std.hash.Crc32.hash(payload), std.mem.readInt(u32, saved[24..28], .little));
+        ended_off_a_word = ended_off_a_word or payload.len % 8 != 0;
+    }
+    try std.testing.expect(ended_off_a_word);
+}
+
+test "a saved nothing is refused where a shape is restored" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    const saved = try sphere.saveAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(saved);
+
+    // Jolt writes this id where a compound or a body has no shape.
+    const header = zjolt.c.shape.shape_header_size;
+    @memset(saved[header..][0..4], 0xff);
+    std.mem.writeInt(u64, saved[16..24], 4, .little);
+    std.mem.writeInt(u32, saved[24..28], std.hash.Crc32.hash(saved[header..][0..4]), .little);
+    try std.testing.expectError(error.BadFormat, zjolt.Shape.restore(saved[0 .. header + 4]));
+
+    var storage: [1024]u8 = undefined;
+    var writer: zjolt.StreamBufferWriter = .{ .buffer = &storage };
+    try sphere.saveStream(zjolt.hostStream(zjolt.StreamBufferWriter, &writer));
+    @memset(storage[12..16], 0xff);
+    var reader: zjolt.StreamBufferReader = .{ .buffer = storage[0..16] };
+    try std.testing.expectError(error.BadFormat, zjolt.Shape.restoreStream(zjolt.hostStream(zjolt.StreamBufferReader, &reader)));
+}
+
 test "a truncated payload inside a well-formed container is still refused" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
@@ -1341,7 +1387,7 @@ test "a step reports which limit it ran out of" {
 
     // Jolt asserts that this mask is empty one line before returning it, so
     // reaching the assertions above at all depended on the hook declining the
-    // breakpoint. See UPSTREAM.md.
+    // breakpoint. See docs/design.md.
     if (zjolt.options.enable_asserts) {
         try std.testing.expect(AssertSink.count > 0);
     }
@@ -2494,15 +2540,14 @@ test "the remaining shape kinds build and report themselves" {
         zjolt.Error.InvalidArgument,
         zjolt.Shape.initStaticCompound(&.{}),
     );
-    // And a MUTABLE compound cannot go to one either: it does not simplify,
-    // so a single child would leave Jolt computing CountLeadingZeros(0) — a
-    // bare __builtin_clz on ARM, where zero is undefined. Refused at both
-    // ends, so the shape can never be in that state.
-    try std.testing.expectError(
-        zjolt.Error.InvalidArgument,
-        zjolt.MutableCompound.init(&.{zjolt.compoundChild(box, .{})}),
-    );
-    try std.testing.expectError(zjolt.Error.InvalidArgument, mutable.removeChild(0));
+    // A mutable one goes down to one child, still hit as itself, and keeps it.
+    const single = try zjolt.MutableCompound.init(&children);
+    defer single.release();
+    try single.removeChild(0);
+    try std.testing.expectEqual(@as(u32, 1), single.asShape().compoundChildCount());
+    try std.testing.expectEqual(zjolt.ShapeSubType.mutable_compound, single.asShape().subType());
+    try std.testing.expectError(zjolt.Error.InvalidArgument, single.removeChild(0));
+    try std.testing.expectError(zjolt.Error.InvalidArgument, zjolt.MutableCompound.init(&.{}));
 
     // And the mutators are for mutable compounds only, which is a returned
     // error rather than a bad cast because there is no RTTI to ask.

@@ -250,6 +250,8 @@ pub const calculateSoftBodyMassAndInertia = softbody_mod.calculateMassAndInertia
 pub const getSoftBodyVolume = softbody_mod.getVolume;
 pub const getSoftBodyLocalBounds = softbody_mod.getLocalBounds;
 pub const skinSoftBodyVertices = softbody_mod.skinVertices;
+pub const SoftBodySkinnedVertex = softbody_mod.SkinnedVertex;
+pub const getSkinnedSoftBodyVertices = softbody_mod.getSkinnedVertices;
 pub const getSoftBodyEnableSkinConstraints = softbody_mod.getEnableSkinConstraints;
 pub const setSoftBodyEnableSkinConstraints = softbody_mod.setEnableSkinConstraints;
 pub const getSoftBodySkinnedMaxDistanceMultiplier = softbody_mod.getSkinnedMaxDistanceMultiplier;
@@ -621,7 +623,7 @@ pub fn version() Version {
     return Version.unpack(core.zjoltVersion());
 }
 
-/// Version of the vendored Jolt Physics library.
+/// Version of the Jolt Physics library compiled in.
 pub fn joltVersion() Version {
     return Version.unpack(core.zjoltJoltVersion());
 }
@@ -659,7 +661,7 @@ pub fn cpuFeatures() CpuFeatures {
 // Jolt's type registry
 //
 // Lookup only. Registering a type and constructing one by name need a C++
-// vtable this ABI does not mirror (BINDING.md); every concrete type the
+// vtable this ABI does not mirror (docs/design.md); every concrete type the
 // registry could build has its own constructor here.
 //=============================================================================
 
@@ -806,6 +808,7 @@ test {
     _ = @import("transformed_test.zig");
     _ = @import("scene_test.zig");
     _ = @import("constraint_motion_test.zig");
+    _ = @import("fuzz_test.zig");
 
     // Mechanical, and it has to be: it calls every entry point in the ABI
     // with nulls, discovered by reflection rather than listed.
@@ -903,7 +906,7 @@ test "version reporting is wired up" {
 
     const jolt = joltVersion();
     try std.testing.expectEqual(@as(u8, 5), jolt.major);
-    try std.testing.expectEqual(@as(u8, 6), jolt.minor);
+    try std.testing.expectEqual(@as(u8, 7), jolt.minor);
 }
 
 test "every result has its own name, and none falls through" {

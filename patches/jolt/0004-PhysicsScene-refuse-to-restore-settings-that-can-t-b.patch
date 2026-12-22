@@ -1,0 +1,1436 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Mon, 21 Dec 2026 23:15:27 +0000
+Subject: [PATCH 4/8] PhysicsScene: refuse to restore settings that can't be
+ used
+
+Settings of bodies, soft bodies and constraints are checked after they are read:
+enums and object layers are in range, floats are finite, rotations and axes are
+normalized, masses can be inverted and indices of a soft body point at
+something. A scene that fails a check gives an error instead of undefined
+behavior in CreateBodies or the first update.
+---
+ Jolt/Core/StreamUtils.h                       |  18 ++-
+ Jolt/Physics/Body/BodyCreationSettings.cpp    |  56 +++++++++
+ Jolt/Physics/Body/BodyCreationSettings.h      |   3 +
+ Jolt/Physics/Collision/GroupFilterTable.cpp   |   7 ++
+ Jolt/Physics/Collision/GroupFilterTable.h     |   4 +
+ Jolt/Physics/Constraints/ConeConstraint.cpp   |  10 ++
+ Jolt/Physics/Constraints/ConeConstraint.h     |   3 +
+ Jolt/Physics/Constraints/Constraint.cpp       |  12 +-
+ Jolt/Physics/Constraints/Constraint.h         |   3 +
+ .../Constraints/DistanceConstraint.cpp        |  10 ++
+ Jolt/Physics/Constraints/DistanceConstraint.h |   3 +
+ Jolt/Physics/Constraints/FixedConstraint.cpp  |   9 ++
+ Jolt/Physics/Constraints/FixedConstraint.h    |   3 +
+ Jolt/Physics/Constraints/GearConstraint.cpp   |   9 ++
+ Jolt/Physics/Constraints/GearConstraint.h     |   3 +
+ Jolt/Physics/Constraints/HingeConstraint.cpp  |  14 +++
+ Jolt/Physics/Constraints/HingeConstraint.h    |   3 +
+ Jolt/Physics/Constraints/MotorSettings.cpp    |   8 ++
+ Jolt/Physics/Constraints/MotorSettings.h      |   3 +
+ Jolt/Physics/Constraints/PathConstraint.cpp   |  13 ++
+ Jolt/Physics/Constraints/PathConstraint.h     |   3 +
+ Jolt/Physics/Constraints/PathConstraintPath.h |   3 +
+ .../Constraints/PathConstraintPathHermite.cpp |  13 ++
+ .../Constraints/PathConstraintPathHermite.h   |   3 +
+ Jolt/Physics/Constraints/PointConstraint.cpp  |   8 ++
+ Jolt/Physics/Constraints/PointConstraint.h    |   3 +
+ Jolt/Physics/Constraints/PulleyConstraint.cpp |  11 ++
+ Jolt/Physics/Constraints/PulleyConstraint.h   |   3 +
+ .../Constraints/RackAndPinionConstraint.cpp   |   9 ++
+ .../Constraints/RackAndPinionConstraint.h     |   3 +
+ Jolt/Physics/Constraints/SixDOFConstraint.cpp |  21 ++++
+ Jolt/Physics/Constraints/SixDOFConstraint.h   |   3 +
+ Jolt/Physics/Constraints/SliderConstraint.cpp |  15 +++
+ Jolt/Physics/Constraints/SliderConstraint.h   |   3 +
+ Jolt/Physics/Constraints/SpringSettings.cpp   |   6 +
+ Jolt/Physics/Constraints/SpringSettings.h     |   3 +
+ .../Constraints/SwingTwistConstraint.cpp      |  15 +++
+ .../Constraints/SwingTwistConstraint.h        |   3 +
+ Jolt/Physics/PhysicsScene.cpp                 |  42 +++++--
+ .../SoftBody/SoftBodyCreationSettings.cpp     |  24 ++++
+ .../SoftBody/SoftBodyCreationSettings.h       |   3 +
+ .../SoftBody/SoftBodySharedSettings.cpp       | 111 ++++++++++++++++++
+ .../Physics/SoftBody/SoftBodySharedSettings.h |   3 +
+ Jolt/Physics/StateRecorder.h                  |   3 +
+ Jolt/Physics/Vehicle/VehicleConstraint.cpp    |  38 +++---
+ Jolt/Physics/Vehicle/VehicleConstraint.h      |   3 +
+ .../Vehicle/WheeledVehicleController.cpp      |   8 +-
+ Jolt/Skeleton/SkeletalAnimation.cpp           |  38 ++++--
+ 48 files changed, 552 insertions(+), 43 deletions(-)
+
+diff --git a/Jolt/Core/StreamUtils.h b/Jolt/Core/StreamUtils.h
+index 5717e52..9be8303 100644
+--- a/Jolt/Core/StreamUtils.h
++++ b/Jolt/Core/StreamUtils.h
+@@ -32,7 +32,9 @@ Result<Ref<Type>>	RestoreObject(StreamIn &inStream, void (Type::*inRestoreBinary
+ 
+ 	// Get the RTTI for the type
+ 	const RTTI *rtti = Factory::sInstance->Find(hash);
+-	if (rtti == nullptr)
++	if (rtti == nullptr
++		|| rtti->IsAbstract()
++		|| !rtti->IsKindOf(JPH_RTTI(Type))) // The hash could be of a completely different type
+ 	{
+ 		result.SetError("Failed to create instance of type");
+ 		return result;
+@@ -90,6 +92,11 @@ Result<Ref<Type>>	RestoreObjectReference(StreamIn &inStream, IDToObjectMap<Type>
+ 	// Read id
+ 	uint32 id = ~uint32(0);
+ 	inStream.Read(id);
++	if (inStream.IsEOF() || inStream.IsFailed())
++	{
++		result.SetError("Failed to read object id");
++		return result;
++	}
+ 
+ 	// Check null
+ 	if (id == ~uint32(0))
+@@ -101,11 +108,17 @@ Result<Ref<Type>>	RestoreObjectReference(StreamIn &inStream, IDToObjectMap<Type>
+ 	// Check if it already exists
+ 	if (id >= ioIDToObjectMap.size())
+ 	{
++		// New objects are numbered in the order in which they are stored
++		if (id != ioIDToObjectMap.size())
++		{
++			result.SetError("Invalid object id");
++			return result;
++		}
++
+ 		// New object, restore it
+ 		result = Type::sRestoreFromBinaryState(inStream);
+ 		if (result.HasError())
+ 			return result;
+-		JPH_ASSERT(id == ioIDToObjectMap.size());
+ 		ioIDToObjectMap.push_back(result.Get());
+ 	}
+ 	else
+@@ -142,7 +155,6 @@ Result<ArrayType>	RestoreObjectArray(StreamIn &inStream, IDToObjectMap<ValueType
+ 	}
+ 
+ 	ArrayType values;
+-	values.reserve(len);
+ 	for (size_t i = 0; i < len; ++i)
+ 	{
+ 		Result value = RestoreObjectReference(inStream, ioIDToObjectMap);
+diff --git a/Jolt/Physics/Body/BodyCreationSettings.cpp b/Jolt/Physics/Body/BodyCreationSettings.cpp
+index ca69445..9d110fb 100644
+--- a/Jolt/Physics/Body/BodyCreationSettings.cpp
++++ b/Jolt/Physics/Body/BodyCreationSettings.cpp
+@@ -5,6 +5,7 @@
+ #include <Jolt/Jolt.h>
+ 
+ #include <Jolt/Physics/Body/BodyCreationSettings.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -110,6 +111,56 @@ void BodyCreationSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mMassPropertiesOverride.RestoreBinaryState(inStream);
+ }
+ 
++bool BodyCreationSettings::IsRestoredStateValid() const
++{
++	if (!IsFiniteCoordinate(mPosition) || !IsFiniteAndNormalized(mRotation)
++		|| !IsFiniteWhenSquared(mLinearVelocity) || !IsFiniteWhenSquared(mAngularVelocity)
++		|| mObjectLayer == cObjectLayerInvalid
++		|| uint(mMotionType) > uint(EMotionType::Dynamic)
++		|| uint(mMotionQuality) > uint(EMotionQuality::LinearCast)
++		|| (uint(mAllowedDOFs) & ~uint(EAllowedDOFs::All)) != 0
++		|| !IsFinite(mFriction) || mFriction < 0.0f
++		|| !IsFinite(mRestitution) || mRestitution < 0.0f
++		|| !IsFinite(mLinearDamping) || mLinearDamping < 0.0f
++		|| !IsFinite(mAngularDamping) || mAngularDamping < 0.0f
++		|| !IsFinite(mMaxLinearVelocity) || mMaxLinearVelocity < 0.0f
++		|| !IsFinite(mMaxAngularVelocity) || mMaxAngularVelocity < 0.0f
++		|| mLinearVelocity.LengthSq() > 1.0001f * Square(mMaxLinearVelocity) || mAngularVelocity.LengthSq() > 1.0001f * Square(mMaxAngularVelocity) // Clamping a velocity rounds
++		|| !IsFiniteWhenSquared(mGravityFactor)
++		|| uint(mOverrideMassProperties) > uint(EOverrideMassProperties::MassAndInertiaProvided)
++		|| mNumVelocityStepsOverride >= 256 || mNumPositionStepsOverride >= 256
++		|| !IsFinite(mInertiaMultiplier) || mInertiaMultiplier <= 0.0f
++		|| !IsFinite(mMassPropertiesOverride.mMass) || !IsFinite(mMassPropertiesOverride.mInertia))
++		return false;
++
++	// Check that the shape can be used for this body
++	const Shape *shape = GetShape();
++	if (shape == nullptr)
++		return false;
++	if (!HasMassProperties())
++		return true;
++	if (shape->MustBeStatic() || mAllowedDOFs == EAllowedDOFs::None)
++		return false;
++	if (mOverrideMassProperties != EOverrideMassProperties::CalculateMassAndInertia && mMassPropertiesOverride.mMass <= 0.0f)
++		return false;
++	if (mOverrideMassProperties != EOverrideMassProperties::MassAndInertiaProvided)
++	{
++		MassProperties mass_properties = shape->GetMassProperties();
++		if (!IsFinite(mass_properties.mMass) || mass_properties.mMass <= 0.0f || !IsFinite(mass_properties.mInertia))
++			return false;
++	}
++
++	// The simulation works with the inverse of the mass and the inertia
++	constexpr float cMinInverted = 1.0f / cLargeFloat;
++	MassProperties mass_properties = GetMassProperties();
++	if (!IsFiniteWhenSquared(mass_properties.mMass) || mass_properties.mMass < cMinInverted)
++		return false;
++	if ((mAllowedDOFs & (EAllowedDOFs::RotationX | EAllowedDOFs::RotationY | EAllowedDOFs::RotationZ)) == EAllowedDOFs::None)
++		return true;
++	Vec3 diagonal = mass_properties.mInertia.GetDiagonal3();
++	return IsFinite(diagonal) && (diagonal.IsNearZero() || diagonal.ReduceMin() >= cMinInverted); // An inertia of zero is replaced by that of a sphere
++}
++
+ bool BodyCreationSettings::operator == (const BodyCreationSettings &inRHS) const
+ {
+ 	return mPosition == inRHS.mPosition
+@@ -253,6 +304,11 @@ BodyCreationSettings::BCSResult BodyCreationSettings::sRestoreWithChildren(Strea
+ 		return result;
+ 	}
+ 	settings.SetShape(shape_result.Get());
++	if (!settings.IsRestoredStateValid())
++	{
++		result.SetError("Invalid body creation settings");
++		return result;
++	}
+ 
+ 	// Read group filter
+ 	Result gfresult = StreamUtils::RestoreObjectReference(inStream, ioGroupFilterMap);
+diff --git a/Jolt/Physics/Body/BodyCreationSettings.h b/Jolt/Physics/Body/BodyCreationSettings.h
+index c4f2ad7..1111418 100644
+--- a/Jolt/Physics/Body/BodyCreationSettings.h
++++ b/Jolt/Physics/Body/BodyCreationSettings.h
+@@ -64,6 +64,9 @@ public:
+ 	/// Restore the state of this object from inStream. Doesn't restore the shape nor the group filter.
+ 	void					RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check if a body can be created from what RestoreBinaryState read, the shape has to be set before calling this function
++	bool					IsRestoredStateValid() const;
++
+ 	using GroupFilterToIDMap = StreamUtils::ObjectToIDMap<GroupFilter>;
+ 	using IDToGroupFilterMap = StreamUtils::IDToObjectMap<GroupFilter>;
+ 	using ShapeToIDMap = Shape::ShapeToIDMap;
+diff --git a/Jolt/Physics/Collision/GroupFilterTable.cpp b/Jolt/Physics/Collision/GroupFilterTable.cpp
+index dd69d27..ed37ca0 100644
+--- a/Jolt/Physics/Collision/GroupFilterTable.cpp
++++ b/Jolt/Physics/Collision/GroupFilterTable.cpp
+@@ -33,6 +33,13 @@ void GroupFilterTable::RestoreBinaryState(StreamIn &inStream)
+ 
+ 	inStream.Read(mNumSubGroups);
+ 	inStream.Read(mTable);
++
++	// A table that doesn't match can't be used, in this case nothing is in range
++	if (mNumSubGroups > 0xffff || mTable.size() != (size_t(mNumSubGroups) * (size_t(mNumSubGroups) - 1) / 2 + 7) / 8)
++	{
++		mNumSubGroups = 0;
++		mTable.clear();
++	}
+ }
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Collision/GroupFilterTable.h b/Jolt/Physics/Collision/GroupFilterTable.h
+index 76cae27..7cf00ee 100644
+--- a/Jolt/Physics/Collision/GroupFilterTable.h
++++ b/Jolt/Physics/Collision/GroupFilterTable.h
+@@ -111,6 +111,10 @@ public:
+ 		if (inGroup1.GetSubGroupID() == inGroup2.GetSubGroupID())
+ 			return false;
+ 
++		// Sub groups that are not in the table don't collide
++		if (inGroup1.GetSubGroupID() >= mNumSubGroups || inGroup2.GetSubGroupID() >= mNumSubGroups)
++			return false;
++
+ 		// Check the bit table
+ 		return IsCollisionEnabled(inGroup1.GetSubGroupID(), inGroup2.GetSubGroupID());
+ 	}
+diff --git a/Jolt/Physics/Constraints/ConeConstraint.cpp b/Jolt/Physics/Constraints/ConeConstraint.cpp
+index ad55f3a..1ce575a 100644
+--- a/Jolt/Physics/Constraints/ConeConstraint.cpp
++++ b/Jolt/Physics/Constraints/ConeConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/ConeConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -51,6 +52,15 @@ void ConeConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mHalfConeAngle);
+ }
+ 
++bool ConeConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2)
++		&& IsFiniteAndNormalized(mTwistAxis1) && IsFiniteAndNormalized(mTwistAxis2)
++		&& IsFinite(mHalfConeAngle) && mHalfConeAngle >= 0.0f && mHalfConeAngle <= JPH_PI;
++}
++
+ TwoBodyConstraint *ConeConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new ConeConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/ConeConstraint.h b/Jolt/Physics/Constraints/ConeConstraint.h
+index 1e25ab2..30966b3 100644
+--- a/Jolt/Physics/Constraints/ConeConstraint.h
++++ b/Jolt/Physics/Constraints/ConeConstraint.h
+@@ -39,6 +39,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A cone constraint constraints 2 bodies to a single point and limits the swing between the twist axis within a cone:
+diff --git a/Jolt/Physics/Constraints/Constraint.cpp b/Jolt/Physics/Constraints/Constraint.cpp
+index b81a8d8..142f80d 100644
+--- a/Jolt/Physics/Constraints/Constraint.cpp
++++ b/Jolt/Physics/Constraints/Constraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/Constraint.h>
+ #include <Jolt/Physics/StateRecorder.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamUtils.h>
+ 
+@@ -43,9 +44,18 @@ void ConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mNumPositionStepsOverride);
+ }
+ 
++bool ConstraintSettings::IsRestoredStateValid() const
++{
++	return IsFinite(mDrawConstraintSize)
++		&& mNumVelocityStepsOverride < 256 && mNumPositionStepsOverride < 256;
++}
++
+ ConstraintSettings::ConstraintResult ConstraintSettings::sRestoreFromBinaryState(StreamIn &inStream)
+ {
+-	return StreamUtils::RestoreObject<ConstraintSettings>(inStream, &ConstraintSettings::RestoreBinaryState);
++	ConstraintResult result = StreamUtils::RestoreObject<ConstraintSettings>(inStream, &ConstraintSettings::RestoreBinaryState);
++	if (result.IsValid() && !result.Get()->IsRestoredStateValid())
++		result.SetError("Invalid constraint settings");
++	return result;
+ }
+ 
+ void Constraint::SaveState(StateRecorder &inStream) const
+diff --git a/Jolt/Physics/Constraints/Constraint.h b/Jolt/Physics/Constraints/Constraint.h
+index d5e5bae..2b03501 100644
+--- a/Jolt/Physics/Constraints/Constraint.h
++++ b/Jolt/Physics/Constraints/Constraint.h
+@@ -101,6 +101,9 @@ protected:
+ 
+ 	/// This function should not be called directly, it is used by sRestoreFromBinaryState.
+ 	virtual void				RestoreBinaryState(StreamIn &inStream);
++
++	/// This function should not be called directly, it is used by sRestoreFromBinaryState to check if a constraint can be created from what was read.
++	virtual bool				IsRestoredStateValid() const;
+ };
+ 
+ /// Base class for all physics constraints. A constraint removes one or more degrees of freedom for a rigid body.
+diff --git a/Jolt/Physics/Constraints/DistanceConstraint.cpp b/Jolt/Physics/Constraints/DistanceConstraint.cpp
+index 70fdf01..7329121 100644
+--- a/Jolt/Physics/Constraints/DistanceConstraint.cpp
++++ b/Jolt/Physics/Constraints/DistanceConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/DistanceConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -55,6 +56,15 @@ void DistanceConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mLimitsSpringSettings.RestoreBinaryState(inStream);
+ }
+ 
++bool DistanceConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2) && IsFinite(mMinDistance) && IsFinite(mMaxDistance)
++		&& (mMinDistance < 0.0f || mMaxDistance < 0.0f || mMinDistance <= mMaxDistance) // A negative distance is replaced by the current distance
++		&& mLimitsSpringSettings.IsRestoredStateValid();
++}
++
+ TwoBodyConstraint *DistanceConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new DistanceConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/DistanceConstraint.h b/Jolt/Physics/Constraints/DistanceConstraint.h
+index d237b8f..b948e6b 100644
+--- a/Jolt/Physics/Constraints/DistanceConstraint.h
++++ b/Jolt/Physics/Constraints/DistanceConstraint.h
+@@ -42,6 +42,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// This constraint is a stiff spring that holds 2 points at a fixed distance from each other
+diff --git a/Jolt/Physics/Constraints/FixedConstraint.cpp b/Jolt/Physics/Constraints/FixedConstraint.cpp
+index b063985..91ae12c 100644
+--- a/Jolt/Physics/Constraints/FixedConstraint.cpp
++++ b/Jolt/Physics/Constraints/FixedConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/FixedConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #ifdef JPH_DEBUG_RENDERER
+ 	#include <Jolt/Renderer/DebugRenderer.h>
+@@ -57,6 +58,14 @@ void FixedConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mAxisY2);
+ }
+ 
++bool FixedConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2)
++		&& IsFiniteAndPerpendicular(mAxisX1, mAxisY1) && IsFiniteAndPerpendicular(mAxisX2, mAxisY2);
++}
++
+ TwoBodyConstraint *FixedConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new FixedConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/FixedConstraint.h b/Jolt/Physics/Constraints/FixedConstraint.h
+index 114cf64..ad56233 100644
+--- a/Jolt/Physics/Constraints/FixedConstraint.h
++++ b/Jolt/Physics/Constraints/FixedConstraint.h
+@@ -41,6 +41,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A fixed constraint welds two bodies together removing all degrees of freedom between them.
+diff --git a/Jolt/Physics/Constraints/GearConstraint.cpp b/Jolt/Physics/Constraints/GearConstraint.cpp
+index b2a7284..3507f05 100644
+--- a/Jolt/Physics/Constraints/GearConstraint.cpp
++++ b/Jolt/Physics/Constraints/GearConstraint.cpp
+@@ -7,6 +7,7 @@
+ #include <Jolt/Physics/Constraints/GearConstraint.h>
+ #include <Jolt/Physics/Constraints/HingeConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -46,6 +47,14 @@ void GearConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mRatio);
+ }
+ 
++bool GearConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteAndNormalized(mHingeAxis1) && IsFiniteAndNormalized(mHingeAxis2)
++		&& IsFinite(mRatio);
++}
++
+ TwoBodyConstraint *GearConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new GearConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/GearConstraint.h b/Jolt/Physics/Constraints/GearConstraint.h
+index 134e74c..6fe1921 100644
+--- a/Jolt/Physics/Constraints/GearConstraint.h
++++ b/Jolt/Physics/Constraints/GearConstraint.h
+@@ -45,6 +45,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A gear constraint constrains the rotation of body1 to the rotation of body 2 using a gear.
+diff --git a/Jolt/Physics/Constraints/HingeConstraint.cpp b/Jolt/Physics/Constraints/HingeConstraint.cpp
+index d143d8a..44e4d82 100644
+--- a/Jolt/Physics/Constraints/HingeConstraint.cpp
++++ b/Jolt/Physics/Constraints/HingeConstraint.cpp
+@@ -7,6 +7,7 @@
+ #include <Jolt/Physics/Constraints/HingeConstraint.h>
+ #include <Jolt/Physics/Constraints/ConstraintPart/RotationEulerConstraintPart.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -74,6 +75,19 @@ TwoBodyConstraint *HingeConstraintSettings::Create(Body &inBody1, Body &inBody2)
+ 	return new HingeConstraint(inBody1, inBody2, *this);
+ }
+ 
++bool HingeConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2)
++		&& IsFiniteAndPerpendicular(mHingeAxis1, mNormalAxis1) && IsFiniteAndPerpendicular(mHingeAxis2, mNormalAxis2)
++		&& IsFinite(mLimitsMin) && mLimitsMin <= 0.0f && mLimitsMin >= -JPH_PI
++		&& IsFinite(mLimitsMax) && mLimitsMax >= 0.0f && mLimitsMax <= JPH_PI
++		&& (mLimitsMin != mLimitsMax || mLimitsSpringSettings.mFrequency > 0.0f)
++		&& IsFinite(mMaxFrictionTorque) && mMaxFrictionTorque >= 0.0f
++		&& mLimitsSpringSettings.IsRestoredStateValid() && mMotorSettings.IsRestoredStateValid();
++}
++
+ HingeConstraint::HingeConstraint(Body &inBody1, Body &inBody2, const HingeConstraintSettings &inSettings) :
+ 	TwoBodyConstraint(inBody1, inBody2, inSettings),
+ 	mMaxFrictionTorque(inSettings.mMaxFrictionTorque),
+diff --git a/Jolt/Physics/Constraints/HingeConstraint.h b/Jolt/Physics/Constraints/HingeConstraint.h
+index d1fa63b..2c56119 100644
+--- a/Jolt/Physics/Constraints/HingeConstraint.h
++++ b/Jolt/Physics/Constraints/HingeConstraint.h
+@@ -59,6 +59,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A hinge constraint constrains 2 bodies on a single point and allows only a single axis of rotation
+diff --git a/Jolt/Physics/Constraints/MotorSettings.cpp b/Jolt/Physics/Constraints/MotorSettings.cpp
+index e4daecd..6c2556a 100644
+--- a/Jolt/Physics/Constraints/MotorSettings.cpp
++++ b/Jolt/Physics/Constraints/MotorSettings.cpp
+@@ -5,6 +5,7 @@
+ #include <Jolt/Jolt.h>
+ 
+ #include <Jolt/Physics/Constraints/MotorSettings.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -40,4 +41,11 @@ void MotorSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mMaxTorqueLimit);
+ }
+ 
++bool MotorSettings::IsRestoredStateValid() const
++{
++	return mSpringSettings.IsRestoredStateValid()
++		&& IsFinite(mMinForceLimit) && IsFinite(mMaxForceLimit) && IsFinite(mMinTorqueLimit) && IsFinite(mMaxTorqueLimit)
++		&& IsValid();
++}
++
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Constraints/MotorSettings.h b/Jolt/Physics/Constraints/MotorSettings.h
+index 25072a3..0f3801b 100644
+--- a/Jolt/Physics/Constraints/MotorSettings.h
++++ b/Jolt/Physics/Constraints/MotorSettings.h
+@@ -71,6 +71,9 @@ public:
+ 	/// Restores contents from the binary stream inStream.
+ 	void					RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check that the values that RestoreBinaryState read are finite and in range
++	bool					IsRestoredStateValid() const;
++
+ 	// Settings
+ 	SpringSettings			mSpringSettings { ESpringMode::FrequencyAndDamping, 2.0f, 1.0f }; ///< Settings for the spring that is used to drive to the position target (not used when motor is a velocity motor).
+ 	float					mMinForceLimit = -FLT_MAX;					///< Minimum force to apply in case of a linear constraint (N). Usually this is -mMaxForceLimit unless you want a motor that can e.g. push but not pull. Not used when motor is an angular motor.
+diff --git a/Jolt/Physics/Constraints/PathConstraint.cpp b/Jolt/Physics/Constraints/PathConstraint.cpp
+index 04cc217..0d995ba 100644
+--- a/Jolt/Physics/Constraints/PathConstraint.cpp
++++ b/Jolt/Physics/Constraints/PathConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/PathConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StringTools.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -57,6 +58,18 @@ void PathConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mPositionMotorSettings.RestoreBinaryState(inStream);
+ }
+ 
++bool PathConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& mPath != nullptr && mPath->IsRestoredStateValid()
++		&& IsFiniteCoordinate(mPathPosition)
++		&& IsFiniteAndNormalized(mPathRotation)
++		&& IsFinite(mPathFraction) && mPathFraction >= 0.0f && mPathFraction <= mPath->GetPathMaxFraction()
++		&& IsFinite(mMaxFrictionForce) && mMaxFrictionForce >= 0.0f
++		&& uint(mRotationConstraintType) <= uint(EPathRotationConstraintType::FullyConstrained)
++		&& mPositionMotorSettings.IsRestoredStateValid();
++}
++
+ TwoBodyConstraint *PathConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new PathConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/PathConstraint.h b/Jolt/Physics/Constraints/PathConstraint.h
+index 8017b1d..a3bcb82 100644
+--- a/Jolt/Physics/Constraints/PathConstraint.h
++++ b/Jolt/Physics/Constraints/PathConstraint.h
+@@ -73,6 +73,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid() const override;
+ };
+ 
+ /// Path constraint, used to constrain the degrees of freedom between two bodies to a path
+diff --git a/Jolt/Physics/Constraints/PathConstraintPath.h b/Jolt/Physics/Constraints/PathConstraintPath.h
+index abf4325..a5082ca 100644
+--- a/Jolt/Physics/Constraints/PathConstraintPath.h
++++ b/Jolt/Physics/Constraints/PathConstraintPath.h
+@@ -59,6 +59,9 @@ public:
+ 	/// Creates a Shape of the correct type and restores its contents from the binary stream inStream.
+ 	static PathResult	sRestoreFromBinaryState(StreamIn &inStream);
+ 
++	/// Check if the path that was restored by sRestoreFromBinaryState can be used
++	virtual bool		IsRestoredStateValid() const { return true; }
++
+ protected:
+ 	/// Don't allow (copy) constructing this base class, but allow derived classes to (copy) construct themselves
+ 						PathConstraintPath() = default;
+diff --git a/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp b/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
+index 132d3b2..378fffe 100644
+--- a/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
++++ b/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
+@@ -5,6 +5,7 @@
+ #include <Jolt/Jolt.h>
+ 
+ #include <Jolt/Physics/Constraints/PathConstraintPathHermite.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/Profiler.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -305,4 +306,16 @@ void PathConstraintPathHermite::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mPoints);
+ }
+ 
++bool PathConstraintPathHermite::IsRestoredStateValid() const
++{
++	if (mPoints.size() < 2 || mPoints.size() > (1 << 23)) // A fraction is a float
++		return false;
++
++	for (const Point &p : mPoints)
++		if (!IsFinite(p.mPosition) || !IsFinite(p.mTangent) || p.mTangent.IsNearZero() || !IsFiniteAndNormalized(p.mNormal))
++			return false;
++
++	return !IsLooping() || !mPoints.front().mPosition.IsClose(mPoints.back().mPosition);
++}
++
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Constraints/PathConstraintPathHermite.h b/Jolt/Physics/Constraints/PathConstraintPathHermite.h
+index 839909b..2ce22a8 100644
+--- a/Jolt/Physics/Constraints/PathConstraintPathHermite.h
++++ b/Jolt/Physics/Constraints/PathConstraintPathHermite.h
+@@ -38,6 +38,9 @@ public:
+ 		Vec3			mNormal;															///< Normal of the path (together with the tangent along the curve this forms a basis for the constraint)
+ 	};
+ 
++	// See: PathConstraintPath::IsRestoredStateValid
++	virtual bool		IsRestoredStateValid() const override;
++
+ protected:
+ 	// See: PathConstraintPath::RestoreBinaryState
+ 	virtual void		RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Constraints/PointConstraint.cpp b/Jolt/Physics/Constraints/PointConstraint.cpp
+index 74d0ecd..7f7fc6f 100644
+--- a/Jolt/Physics/Constraints/PointConstraint.cpp
++++ b/Jolt/Physics/Constraints/PointConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/PointConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -42,6 +43,13 @@ void PointConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mPoint2);
+ }
+ 
++bool PointConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2);
++}
++
+ TwoBodyConstraint *PointConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new PointConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/PointConstraint.h b/Jolt/Physics/Constraints/PointConstraint.h
+index 8ab943e..38d10b1 100644
+--- a/Jolt/Physics/Constraints/PointConstraint.h
++++ b/Jolt/Physics/Constraints/PointConstraint.h
+@@ -34,6 +34,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A point constraint constrains 2 bodies on a single point (removing 3 degrees of freedom)
+diff --git a/Jolt/Physics/Constraints/PulleyConstraint.cpp b/Jolt/Physics/Constraints/PulleyConstraint.cpp
+index 82b51ee..8caef62 100644
+--- a/Jolt/Physics/Constraints/PulleyConstraint.cpp
++++ b/Jolt/Physics/Constraints/PulleyConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/PulleyConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -59,6 +60,16 @@ void PulleyConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mMaxLength);
+ }
+ 
++bool PulleyConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mBodyPoint1) && IsFiniteCoordinate(mFixedPoint1) && IsFiniteCoordinate(mBodyPoint2) && IsFiniteCoordinate(mFixedPoint2)
++		&& IsFinite(mRatio) && mRatio > 0.0f
++		&& IsFinite(mMinLength) && IsFinite(mMaxLength)
++		&& (mMinLength < 0.0f || mMaxLength < 0.0f || mMinLength <= mMaxLength); // A negative length is replaced by the current length
++}
++
+ TwoBodyConstraint *PulleyConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new PulleyConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/PulleyConstraint.h b/Jolt/Physics/Constraints/PulleyConstraint.h
+index 75939f4..c09aa01 100644
+--- a/Jolt/Physics/Constraints/PulleyConstraint.h
++++ b/Jolt/Physics/Constraints/PulleyConstraint.h
+@@ -53,6 +53,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A pulley constraint.
+diff --git a/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp b/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp
+index d0bcb62..24df7a5 100644
+--- a/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp
++++ b/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp
+@@ -8,6 +8,7 @@
+ #include <Jolt/Physics/Constraints/HingeConstraint.h>
+ #include <Jolt/Physics/Constraints/SliderConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -47,6 +48,14 @@ void RackAndPinionConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mRatio);
+ }
+ 
++bool RackAndPinionConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteAndNormalized(mHingeAxis) && IsFiniteAndNormalized(mSliderAxis)
++		&& IsFinite(mRatio);
++}
++
+ TwoBodyConstraint *RackAndPinionConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new RackAndPinionConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/RackAndPinionConstraint.h b/Jolt/Physics/Constraints/RackAndPinionConstraint.h
+index f26af31..0af7da4 100644
+--- a/Jolt/Physics/Constraints/RackAndPinionConstraint.h
++++ b/Jolt/Physics/Constraints/RackAndPinionConstraint.h
+@@ -47,6 +47,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A rack and pinion constraint constrains the rotation of body1 to the translation of body 2.
+diff --git a/Jolt/Physics/Constraints/SixDOFConstraint.cpp b/Jolt/Physics/Constraints/SixDOFConstraint.cpp
+index 16c7aa9..9857c45 100644
+--- a/Jolt/Physics/Constraints/SixDOFConstraint.cpp
++++ b/Jolt/Physics/Constraints/SixDOFConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/Ellipse.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -77,6 +78,26 @@ void SixDOFConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 		m.RestoreBinaryState(inStream);
+ }
+ 
++bool SixDOFConstraintSettings::IsRestoredStateValid() const
++{
++	if (!ConstraintSettings::IsRestoredStateValid()
++		|| uint(mSpace) > uint(EConstraintSpace::WorldSpace)
++		|| !IsFiniteCoordinate(mPosition1) || !IsFiniteCoordinate(mPosition2)
++		|| !IsFiniteAndPerpendicular(mAxisX1, mAxisY1) || !IsFiniteAndPerpendicular(mAxisX2, mAxisY2)
++		|| uint(mSwingType) > uint(ESwingType::Pyramid))
++		return false;
++
++	for (int i = 0; i < EAxis::Num; ++i)
++		if (!IsFinite(mMaxFriction[i]) || mMaxFriction[i] < 0.0f || !IsFinite(mLimitMin[i]) || !IsFinite(mLimitMax[i]) || !mMotorSettings[i].IsRestoredStateValid())
++			return false;
++
++	for (const SpringSettings &s : mLimitsSpringSettings)
++		if (!s.IsRestoredStateValid())
++			return false;
++
++	return true;
++}
++
+ TwoBodyConstraint *SixDOFConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new SixDOFConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/SixDOFConstraint.h b/Jolt/Physics/Constraints/SixDOFConstraint.h
+index 2ebb985..54624a6 100644
+--- a/Jolt/Physics/Constraints/SixDOFConstraint.h
++++ b/Jolt/Physics/Constraints/SixDOFConstraint.h
+@@ -99,6 +99,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// 6 Degree Of Freedom Constraint. Allows control over each of the 6 degrees of freedom.
+diff --git a/Jolt/Physics/Constraints/SliderConstraint.cpp b/Jolt/Physics/Constraints/SliderConstraint.cpp
+index 59e224b..c6f2c21 100644
+--- a/Jolt/Physics/Constraints/SliderConstraint.cpp
++++ b/Jolt/Physics/Constraints/SliderConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/SliderConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -84,6 +85,20 @@ void SliderConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mMotorSettings.RestoreBinaryState(inStream);
+ }
+ 
++bool SliderConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& (!mAutoDetectPoint || mSpace == EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPoint1) && IsFiniteCoordinate(mPoint2)
++		&& IsFiniteAndPerpendicular(mSliderAxis1, mNormalAxis1) && IsFiniteAndPerpendicular(mSliderAxis2, mNormalAxis2)
++		&& IsFinite(mLimitsMin) && mLimitsMin <= 0.0f
++		&& IsFinite(mLimitsMax) && mLimitsMax >= 0.0f
++		&& (mLimitsMin != mLimitsMax || mLimitsSpringSettings.mFrequency > 0.0f)
++		&& IsFinite(mMaxFrictionForce) && mMaxFrictionForce >= 0.0f
++		&& mLimitsSpringSettings.IsRestoredStateValid() && mMotorSettings.IsRestoredStateValid();
++}
++
+ TwoBodyConstraint *SliderConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new SliderConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/SliderConstraint.h b/Jolt/Physics/Constraints/SliderConstraint.h
+index 1e126e5..25b3e69 100644
+--- a/Jolt/Physics/Constraints/SliderConstraint.h
++++ b/Jolt/Physics/Constraints/SliderConstraint.h
+@@ -61,6 +61,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A slider constraint allows movement in only 1 axis (and no rotation). Also known as a prismatic constraint.
+diff --git a/Jolt/Physics/Constraints/SpringSettings.cpp b/Jolt/Physics/Constraints/SpringSettings.cpp
+index c2c3240..e552e31 100644
+--- a/Jolt/Physics/Constraints/SpringSettings.cpp
++++ b/Jolt/Physics/Constraints/SpringSettings.cpp
+@@ -5,6 +5,7 @@
+ #include <Jolt/Jolt.h>
+ 
+ #include <Jolt/Physics/Constraints/SpringSettings.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -32,4 +33,9 @@ void SpringSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mDamping);
+ }
+ 
++bool SpringSettings::IsRestoredStateValid() const
++{
++	return uint(mMode) <= uint(ESpringMode::MassNormalizedStiffnessAndDamping) && IsFinite(mFrequency) && mFrequency >= 0.0f && IsFinite(mDamping) && mDamping >= 0.0f;
++}
++
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Constraints/SpringSettings.h b/Jolt/Physics/Constraints/SpringSettings.h
+index 1ca7565..5639e08 100644
+--- a/Jolt/Physics/Constraints/SpringSettings.h
++++ b/Jolt/Physics/Constraints/SpringSettings.h
+@@ -37,6 +37,9 @@ public:
+ 	/// Restores contents from the binary stream inStream.
+ 	void						RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check that the values that RestoreBinaryState read are finite and in range
++	bool						IsRestoredStateValid() const;
++
+ 	/// Check if the spring has a valid frequency / stiffness, if not the spring will be hard
+ 	inline bool					HasStiffness() const							{ return mFrequency > 0.0f; }
+ 
+diff --git a/Jolt/Physics/Constraints/SwingTwistConstraint.cpp b/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
+index bd66ad1..8e853e0 100644
+--- a/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
++++ b/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+ #include <Jolt/Physics/Body/Body.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -78,6 +79,20 @@ void SwingTwistConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mTwistMotorSettings.RestoreBinaryState(inStream);
+ }
+ 
++bool SwingTwistConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid()
++		&& uint(mSpace) <= uint(EConstraintSpace::WorldSpace)
++		&& IsFiniteCoordinate(mPosition1) && IsFiniteCoordinate(mPosition2)
++		&& IsFiniteAndPerpendicular(mTwistAxis1, mPlaneAxis1) && IsFiniteAndPerpendicular(mTwistAxis2, mPlaneAxis2)
++		&& uint(mSwingType) <= uint(ESwingType::Pyramid)
++		&& IsFinite(mNormalHalfConeAngle) && mNormalHalfConeAngle >= 0.0f && mNormalHalfConeAngle <= JPH_PI
++		&& IsFinite(mPlaneHalfConeAngle) && mPlaneHalfConeAngle >= 0.0f && mPlaneHalfConeAngle <= JPH_PI
++		&& IsFinite(mTwistMinAngle) && IsFinite(mTwistMaxAngle) && mTwistMinAngle <= mTwistMaxAngle && mTwistMinAngle >= -JPH_PI && mTwistMaxAngle <= JPH_PI
++		&& IsFinite(mMaxFrictionTorque) && mMaxFrictionTorque >= 0.0f
++		&& mSwingMotorSettings.IsRestoredStateValid() && mTwistMotorSettings.IsRestoredStateValid();
++}
++
+ TwoBodyConstraint *SwingTwistConstraintSettings::Create(Body &inBody1, Body &inBody2) const
+ {
+ 	return new SwingTwistConstraint(inBody1, inBody2, *this);
+diff --git a/Jolt/Physics/Constraints/SwingTwistConstraint.h b/Jolt/Physics/Constraints/SwingTwistConstraint.h
+index 5275faa..90536f1 100644
+--- a/Jolt/Physics/Constraints/SwingTwistConstraint.h
++++ b/Jolt/Physics/Constraints/SwingTwistConstraint.h
+@@ -62,6 +62,9 @@ public:
+ protected:
+ 	// See: ConstraintSettings::RestoreBinaryState
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// A swing twist constraint is a specialized constraint for humanoid ragdolls that allows limited rotation only
+diff --git a/Jolt/Physics/PhysicsScene.cpp b/Jolt/Physics/PhysicsScene.cpp
+index 8767e74..c308c50 100644
+--- a/Jolt/Physics/PhysicsScene.cpp
++++ b/Jolt/Physics/PhysicsScene.cpp
+@@ -157,8 +157,7 @@ PhysicsScene::PhysicsSceneResult PhysicsScene::sRestoreFromBinaryState(StreamIn
+ 	// Read bodies
+ 	uint32 len = 0;
+ 	inStream.Read(len);
+-	scene->mBodies.resize(len);
+-	for (BodyCreationSettings &b : scene->mBodies)
++	for (uint32 i = 0; i < len; ++i)
+ 	{
+ 		// Read creation settings
+ 		BodyCreationSettings::BCSResult bcs_result = BodyCreationSettings::sRestoreWithChildren(inStream, id_to_shape, id_to_material, id_to_group_filter);
+@@ -167,14 +166,13 @@ PhysicsScene::PhysicsSceneResult PhysicsScene::sRestoreFromBinaryState(StreamIn
+ 			result.SetError(bcs_result.GetError());
+ 			return result;
+ 		}
+-		b = bcs_result.Get();
++		scene->mBodies.push_back(bcs_result.Get());
+ 	}
+ 
+ 	// Read constraints
+ 	len = 0;
+ 	inStream.Read(len);
+-	scene->mConstraints.resize(len);
+-	for (ConnectedConstraint &cc : scene->mConstraints)
++	for (uint32 i = 0; i < len; ++i)
+ 	{
+ 		ConstraintSettings::ConstraintResult c_result = ConstraintSettings::sRestoreFromBinaryState(inStream);
+ 		if (c_result.HasError())
+@@ -182,16 +180,22 @@ PhysicsScene::PhysicsSceneResult PhysicsScene::sRestoreFromBinaryState(StreamIn
+ 			result.SetError(c_result.GetError());
+ 			return result;
+ 		}
+-		cc.mSettings = StaticCast<TwoBodyConstraintSettings>(c_result.Get());
+-		inStream.Read(cc.mBody1);
+-		inStream.Read(cc.mBody2);
++		const TwoBodyConstraintSettings *settings = DynamicCast<TwoBodyConstraintSettings>(c_result.Get().GetPtr());
++		if (settings == nullptr)
++		{
++			result.SetError("Constraint is not between two bodies");
++			return result;
++		}
++		uint32 body1 = 0, body2 = 0;
++		inStream.Read(body1);
++		inStream.Read(body2);
++		scene->mConstraints.emplace_back(settings, body1, body2);
+ 	}
+ 
+ 	// Read soft bodies
+ 	len = 0;
+ 	inStream.Read(len);
+-	scene->mSoftBodies.resize(len);
+-	for (SoftBodyCreationSettings &b : scene->mSoftBodies)
++	for (uint32 i = 0; i < len; ++i)
+ 	{
+ 		// Read creation settings
+ 		SoftBodyCreationSettings::SBCSResult sbcs_result = SoftBodyCreationSettings::sRestoreWithChildren(inStream, id_to_settings, id_to_material, id_to_group_filter);
+@@ -200,9 +204,25 @@ PhysicsScene::PhysicsSceneResult PhysicsScene::sRestoreFromBinaryState(StreamIn
+ 			result.SetError(sbcs_result.GetError());
+ 			return result;
+ 		}
+-		b = sbcs_result.Get();
++		scene->mSoftBodies.push_back(sbcs_result.Get());
++	}
++	if (inStream.IsEOF() || inStream.IsFailed())
++	{
++		result.SetError("Failed to read scene");
++		return result;
+ 	}
+ 
++	// Check that all constraints are between two different bodies that exist
++	size_t num_bodies = scene->mBodies.size() + scene->mSoftBodies.size();
++	for (const ConnectedConstraint &cc : scene->mConstraints)
++		if (cc.mBody1 == cc.mBody2
++			|| (cc.mBody1 != cFixedToWorld && cc.mBody1 >= num_bodies)
++			|| (cc.mBody2 != cFixedToWorld && cc.mBody2 >= num_bodies))
++		{
++			result.SetError("Constraint refers to a body that is not in the scene");
++			return result;
++		}
++
+ 	result.Set(scene);
+ 	return result;
+ }
+diff --git a/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp b/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp
+index 6eb8271..8ba52e5 100644
+--- a/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp
++++ b/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp
+@@ -5,6 +5,7 @@
+ #include <Jolt/Jolt.h>
+ 
+ #include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamUtils.h>
+ 
+@@ -74,6 +75,24 @@ void SoftBodyCreationSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mFacesDoubleSided);
+ }
+ 
++bool SoftBodyCreationSettings::IsRestoredStateValid() const
++{
++	// The step is divided by the number of iterations and runs all of them
++	constexpr uint32 cMaxIterations = 1024;
++
++	return mObjectLayer != cObjectLayerInvalid
++		&& mSettings != nullptr
++		&& mNumIterations > 0 && mNumIterations <= cMaxIterations
++		&& IsFiniteCoordinate(mPosition) && IsFiniteAndNormalized(mRotation)
++		&& IsFinite(mLinearDamping) && mLinearDamping >= 0.0f
++		&& IsFinite(mMaxLinearVelocity) && mMaxLinearVelocity >= 0.0f
++		&& IsFinite(mRestitution) && mRestitution >= 0.0f
++		&& IsFinite(mFriction) && mFriction >= 0.0f
++		&& IsFinite(mPressure)
++		&& IsFiniteWhenSquared(mGravityFactor)
++		&& IsFinite(mVertexRadius) && mVertexRadius >= 0.0f;
++}
++
+ void SoftBodyCreationSettings::SaveWithChildren(StreamOut &inStream, SharedSettingsToIDMap *ioSharedSettingsMap, MaterialToIDMap *ioMaterialMap, GroupFilterToIDMap *ioGroupFilterMap) const
+ {
+ 	// Save creation settings
+@@ -110,6 +129,11 @@ SoftBodyCreationSettings::SBCSResult SoftBodyCreationSettings::sRestoreWithChild
+ 		return result;
+ 	}
+ 	settings.mSettings = settings_result.Get();
++	if (!settings.IsRestoredStateValid())
++	{
++		result.SetError("Invalid soft body creation settings");
++		return result;
++	}
+ 
+ 	// Read group filter
+ 	Result gfresult = StreamUtils::RestoreObjectReference(inStream, ioGroupFilterMap);
+diff --git a/Jolt/Physics/SoftBody/SoftBodyCreationSettings.h b/Jolt/Physics/SoftBody/SoftBodyCreationSettings.h
+index b1911c7..5b5b9b4 100644
+--- a/Jolt/Physics/SoftBody/SoftBodyCreationSettings.h
++++ b/Jolt/Physics/SoftBody/SoftBodyCreationSettings.h
+@@ -29,6 +29,9 @@ public:
+ 	/// Restore the state of this object from inStream. Doesn't restore the shared settings nor the group filter.
+ 	void				RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check if a soft body can be created from what RestoreBinaryState read, mSettings has to be set before calling this function
++	bool				IsRestoredStateValid() const;
++
+ 	using GroupFilterToIDMap = StreamUtils::ObjectToIDMap<GroupFilter>;
+ 	using IDToGroupFilterMap = StreamUtils::IDToObjectMap<GroupFilter>;
+ 	using SharedSettingsToIDMap = SoftBodySharedSettings::SharedSettingsToIDMap;
+diff --git a/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp b/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
+index 514142f..a731524 100644
+--- a/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
++++ b/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Physics/SoftBody/SoftBodySharedSettings.h>
+ #include <Jolt/Physics/SoftBody/SoftBodyUpdateContext.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamUtils.h>
+ #include <Jolt/Core/QuickSort.h>
+@@ -1267,6 +1268,96 @@ void SoftBodySharedSettings::RestoreBinaryState(StreamIn &inStream)
+ 	});
+ }
+ 
++bool SoftBodySharedSettings::IsRestoredStateValid(size_t inNumMaterials) const
++{
++	auto valid_vertices = [this](const auto &inIndices) {
++		for (uint32 v : inIndices)
++			if (v >= mVertices.size())
++				return false;
++		return true;
++	};
++	auto valid_compliance = [](float inCompliance) { return IsFinite(inCompliance) && inCompliance >= 0.0f; };
++
++	if (mVertices.empty())
++		return false;
++
++	// The mass and inertia of the body are the sum of those of the vertices
++	float inertia = 0.0f;
++	for (const Vertex &v : mVertices)
++	{
++		if (!IsFiniteCoordinate(v.mPosition) || !IsFiniteWhenSquared(v.mVelocity) || !IsFinite(v.mInvMass) || v.mInvMass < 0.0f)
++			return false;
++		if (v.mInvMass > 0.0f)
++			inertia += (1.0f + Vec3(v.mPosition).LengthSq()) / v.mInvMass;
++	}
++	if (!IsFinite(inertia))
++		return false;
++
++	for (const Face &f : mFaces)
++		if (!valid_vertices(f.mVertex) || f.IsDegenerate() || f.mMaterialIndex >= inNumMaterials)
++			return false;
++
++	for (const Edge &e : mEdgeConstraints)
++		if (!valid_vertices(e.mVertex) || !IsFinite(e.mRestLength) || !valid_compliance(e.mCompliance))
++			return false;
++
++	for (const DihedralBend &b : mDihedralBendConstraints)
++		if (!valid_vertices(b.mVertex) || !IsFinite(b.mInitialAngle) || !valid_compliance(b.mCompliance))
++			return false;
++
++	for (const Volume &v : mVolumeConstraints)
++		if (!valid_vertices(v.mVertex) || !IsFinite(v.mSixRestVolume) || !valid_compliance(v.mCompliance))
++			return false;
++
++	for (const InvBind &b : mInvBindMatrices)
++		if (!IsFinite(b.mInvBind))
++			return false;
++
++	for (const Skinned &s : mSkinnedConstraints)
++	{
++		if (s.mVertex >= mVertices.size()
++			|| !IsFinite(s.mMaxDistance) || !IsFinite(s.mBackStopDistance) || !IsFinite(s.mBackStopRadius)
++			|| size_t(s.mNormalInfo & 0xffffff) + size_t(s.mNormalInfo >> 24) > mSkinnedConstraintNormals.size())
++			return false;
++		for (const SkinWeight &w : s.mWeights)
++			if (!IsFinite(w.mWeight) || (w.mWeight != 0.0f && w.mInvBindIndex >= mInvBindMatrices.size()))
++				return false;
++	}
++
++	for (uint32 f : mSkinnedConstraintNormals)
++		if (f >= mFaces.size())
++			return false;
++
++	for (const LRA &l : mLRAConstraints)
++		if (!valid_vertices(l.mVertex) || !IsFinite(l.mMaxDistance))
++			return false;
++
++	for (const RodStretchShear &r : mRodStretchShearConstraints)
++		if (!valid_vertices(r.mVertex) || !IsFinite(r.mLength) || !IsFinite(r.mInvMass) || r.mInvMass < 0.0f || !valid_compliance(r.mCompliance) || !IsFinite(r.mBishop.GetXYZW()))
++			return false;
++
++	for (const RodBendTwist &r : mRodBendTwistConstraints)
++		if (r.mRod[0] >= mRodStretchShearConstraints.size() || r.mRod[1] >= mRodStretchShearConstraints.size() || !valid_compliance(r.mCompliance) || !IsFinite(r.mOmega0.GetXYZW()))
++			return false;
++
++	// The end indices of the groups can't go back or past the end
++	UpdateGroup previous { 0, 0, 0, 0, 0, 0, 0 };
++	for (const UpdateGroup &g : mUpdateGroups)
++	{
++		if (g.mEdgeEndIndex < previous.mEdgeEndIndex || g.mEdgeEndIndex > mEdgeConstraints.size()
++			|| g.mLRAEndIndex < previous.mLRAEndIndex || g.mLRAEndIndex > mLRAConstraints.size()
++			|| g.mRodStretchShearEndIndex < previous.mRodStretchShearEndIndex || g.mRodStretchShearEndIndex > mRodStretchShearConstraints.size()
++			|| g.mRodBendTwistEndIndex < previous.mRodBendTwistEndIndex || g.mRodBendTwistEndIndex > mRodBendTwistConstraints.size()
++			|| g.mDihedralBendEndIndex < previous.mDihedralBendEndIndex || g.mDihedralBendEndIndex > mDihedralBendConstraints.size()
++			|| g.mVolumeEndIndex < previous.mVolumeEndIndex || g.mVolumeEndIndex > mVolumeConstraints.size()
++			|| g.mSkinnedEndIndex < previous.mSkinnedEndIndex || g.mSkinnedEndIndex > mSkinnedConstraints.size())
++			return false;
++		previous = g;
++	}
++
++	return true;
++}
++
+ void SoftBodySharedSettings::SaveWithMaterials(StreamOut &inStream, SharedSettingsToIDMap &ioSettingsMap, MaterialToIDMap &ioMaterialMap) const
+ {
+ 	SharedSettingsToIDMap::const_iterator settings_iter = ioSettingsMap.find(this);
+@@ -1320,6 +1411,13 @@ SoftBodySharedSettings::SettingsResult SoftBodySharedSettings::sRestoreWithMater
+ 	// Create new object
+ 	Ref<SoftBodySharedSettings> settings = new SoftBodySharedSettings;
+ 
++	// New settings are numbered in the order in which they are stored
++	if (settings_id != ioSettingsMap.size())
++	{
++		result.SetError("Invalid settings id");
++		return result;
++	}
++
+ 	// Read state
+ 	settings->RestoreBinaryState(inStream);
+ 
+@@ -1332,6 +1430,19 @@ SoftBodySharedSettings::SettingsResult SoftBodySharedSettings::sRestoreWithMater
+ 	}
+ 	settings->mMaterials = mlresult.Get();
+ 
++	// Check that everything that was read fits together
++	if (inStream.IsEOF() || inStream.IsFailed() || !settings->IsRestoredStateValid(settings->mMaterials.size()))
++	{
++		result.SetError("Invalid soft body settings");
++		return result;
++	}
++	for (const RefConst<PhysicsMaterial> &material : settings->mMaterials)
++		if (material == nullptr)
++		{
++			result.SetError("Invalid soft body material");
++			return result;
++		}
++
+ 	// Add the settings to the map
+ 	ioSettingsMap.push_back(settings);
+ 
+diff --git a/Jolt/Physics/SoftBody/SoftBodySharedSettings.h b/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
+index fdee066..1e4ceec 100644
+--- a/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
++++ b/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
+@@ -104,6 +104,9 @@ public:
+ 	/// Restore the state of this object from inStream. Doesn't restore the material list.
+ 	void				RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check that everything RestoreBinaryState read refers to vertices, faces, etc. that exist and to one of inNumMaterials materials. sRestoreWithMaterials calls this for you.
++	bool				IsRestoredStateValid(size_t inNumMaterials) const;
++
+ 	using SharedSettingsToIDMap = StreamUtils::ObjectToIDMap<SoftBodySharedSettings>;
+ 	using IDToSharedSettingsMap = StreamUtils::IDToObjectMap<SoftBodySharedSettings>;
+ 	using MaterialToIDMap = StreamUtils::ObjectToIDMap<PhysicsMaterial>;
+diff --git a/Jolt/Physics/StateRecorder.h b/Jolt/Physics/StateRecorder.h
+index 9638329..6cbd8d7 100644
+--- a/Jolt/Physics/StateRecorder.h
++++ b/Jolt/Physics/StateRecorder.h
+@@ -122,6 +122,9 @@ public:
+ 	void				SetValidating(bool inValidating)							{ mIsValidating = inValidating; }
+ 	bool				IsValidating() const										{ return mIsValidating; }
+ 
++	/// StreamIn and StreamOut both declare this, a recorder gives one answer for both
++	virtual bool		IsFailed() const override = 0;
++
+ 	/// This allows splitting the state in multiple parts. While restoring, only the last part should have this flag set to true.
+ 	/// Note that you should ensure that the different parts contain information for disjoint sets of bodies, constraints and contacts.
+ 	/// E.g. if you restore the same contact twice, you get undefined behavior. In order to create disjoint sets you can use the StateRecorderFilter.
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.cpp b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+index cd51b21..3a888dc 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.cpp
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+@@ -7,6 +7,7 @@
+ #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
+ #include <Jolt/Physics/Vehicle/VehicleController.h>
+ #include <Jolt/Physics/PhysicsSystem.h>
++#include <Jolt/Core/StreamUtils.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -42,7 +43,10 @@ void VehicleConstraintSettings::SaveBinaryState(StreamOut &inStream) const
+ 	uint32 num_wheels = (uint32)mWheels.size();
+ 	inStream.Write(num_wheels);
+ 	for (const WheelSettings *w : mWheels)
++	{
++		inStream.Write(w->GetRTTI()->GetHash());
+ 		w->SaveBinaryState(inStream);
++	}
+ 
+ 	inStream.Write(mController->GetRTTI()->GetHash());
+ 	mController->SaveBinaryState(inStream);
+@@ -56,23 +60,29 @@ void VehicleConstraintSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mForward);
+ 	inStream.Read(mMaxPitchRollAngle);
+ 
+-	uint32 num_anti_rollbars = 0;
+-	inStream.Read(num_anti_rollbars);
+-	mAntiRollBars.resize(num_anti_rollbars);
+-	for (VehicleAntiRollBar &r : mAntiRollBars)
+-		r.RestoreBinaryState(inStream);
++	inStream.Read(mAntiRollBars, [](StreamIn &inS, VehicleAntiRollBar &outElement) {
++		outElement.RestoreBinaryState(inS);
++	});
+ 
+ 	uint32 num_wheels = 0;
+ 	inStream.Read(num_wheels);
+-	mWheels.resize(num_wheels);
+-	for (WheelSettings *w : mWheels)
+-		w->RestoreBinaryState(inStream);
+-
+-	uint32 hash = 0;
+-	inStream.Read(hash);
+-	const RTTI *rtti = Factory::sInstance->Find(hash);
+-	mController = reinterpret_cast<VehicleControllerSettings *>(rtti->CreateObject());
+-	mController->RestoreBinaryState(inStream);
++	mWheels.clear();
++	for (uint32 i = 0; i < num_wheels; ++i)
++	{
++		Result<Ref<WheelSettings>> wheel = StreamUtils::RestoreObject<WheelSettings>(inStream, &WheelSettings::RestoreBinaryState);
++		if (wheel.HasError())
++			return; // Without controller, so IsRestoredStateValid will return false
++		mWheels.push_back(wheel.Get());
++	}
++
++	Result<Ref<VehicleControllerSettings>> controller = StreamUtils::RestoreObject<VehicleControllerSettings>(inStream, &VehicleControllerSettings::RestoreBinaryState);
++	if (!controller.HasError())
++		mController = controller.Get();
++}
++
++bool VehicleConstraintSettings::IsRestoredStateValid() const
++{
++	return ConstraintSettings::IsRestoredStateValid() && mController != nullptr && !mWheels.empty();
+ }
+ 
+ VehicleConstraint::VehicleConstraint(Body &inVehicleBody, const VehicleConstraintSettings &inSettings) :
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.h b/Jolt/Physics/Vehicle/VehicleConstraint.h
+index 7aeca47..91ae17a 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.h
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.h
+@@ -38,6 +38,9 @@ public:
+ protected:
+ 	/// This function should not be called directly, it is used by sRestoreFromBinaryState.
+ 	virtual void				RestoreBinaryState(StreamIn &inStream) override;
++
++	// See: ConstraintSettings::IsRestoredStateValid
++	virtual bool				IsRestoredStateValid() const override;
+ };
+ 
+ /// Constraint that simulates a vehicle
+diff --git a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+index a619e0f..8c3d17e 100644
+--- a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
++++ b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+@@ -166,11 +166,9 @@ void WheeledVehicleControllerSettings::RestoreBinaryState(StreamIn &inStream)
+ 
+ 	mTransmission.RestoreBinaryState(inStream);
+ 
+-	uint32 num_differentials = 0;
+-	inStream.Read(num_differentials);
+-	mDifferentials.resize(num_differentials);
+-	for (VehicleDifferentialSettings &d : mDifferentials)
+-		d.RestoreBinaryState(inStream);
++	inStream.Read(mDifferentials, [](StreamIn &inS, VehicleDifferentialSettings &outElement) {
++		outElement.RestoreBinaryState(inS);
++	});
+ 
+ 	inStream.Read(mDifferentialLimitedSlipRatio);
+ }
+diff --git a/Jolt/Skeleton/SkeletalAnimation.cpp b/Jolt/Skeleton/SkeletalAnimation.cpp
+index 27ff583..a71d546 100644
+--- a/Jolt/Skeleton/SkeletalAnimation.cpp
++++ b/Jolt/Skeleton/SkeletalAnimation.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Skeleton/SkeletalAnimation.h>
+ #include <Jolt/Skeleton/SkeletonPose.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -138,26 +139,45 @@ SkeletalAnimation::AnimationResult SkeletalAnimation::sRestoreFromBinaryState(St
+ 	// Restore animated joints
+ 	uint32 len = 0;
+ 	inStream.Read(len);
+-	animation->mAnimatedJoints.resize(len);
+-	for (AnimatedJoint &j : animation->mAnimatedJoints)
++	for (uint32 i = 0; i < len; ++i)
+ 	{
++		animation->mAnimatedJoints.emplace_back();
++		AnimatedJoint &j = animation->mAnimatedJoints.back();
++
+ 		// Read joint name
+ 		inStream.Read(j.mJointName);
+ 
+ 		// Read keyframes
+-		len = 0;
+-		inStream.Read(len);
+-		j.mKeyframes.resize(len);
+-		for (Keyframe &k : j.mKeyframes)
++		inStream.Read(j.mKeyframes, [](StreamIn &inS, Keyframe &outElement) {
++			inS.Read(outElement.mTime);
++			inS.Read(outElement.mRotation);
++			inS.Read(outElement.mTranslation);
++		});
++		if (inStream.IsEOF() || inStream.IsFailed())
++			break;
++
++		// Sampling interpolates between keyframes that are ordered in time
++		bool valid = !j.mKeyframes.empty();
++		float previous_time = -FLT_MAX;
++		for (const Keyframe &k : j.mKeyframes)
++		{
++			valid &= IsFinite(k.mTime) && k.mTime > previous_time && IsFiniteAndNormalized(k.mRotation) && IsFinite(k.mTranslation);
++			previous_time = k.mTime;
++		}
++		if (!valid)
+ 		{
+-			inStream.Read(k.mTime);
+-			inStream.Read(k.mRotation);
+-			inStream.Read(k.mTranslation);
++			result.SetError("Invalid keyframes");
++			return result;
+ 		}
+ 	}
+ 
+ 	// Read additional parameters
+ 	inStream.Read(animation->mIsLooping);
++	if (inStream.IsEOF() || inStream.IsFailed())
++	{
++		result.SetError("Failed to read animation");
++		return result;
++	}
+ 	result.Set(animation);
+ 	return result;
+ }

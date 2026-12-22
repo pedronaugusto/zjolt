@@ -1,175 +1,161 @@
 const std = @import("std");
+const retrofit = @import("retrofit");
 
-/// The translation units of the vendored Jolt library that zjolt compiles.
-///
-/// Taken from upstream's own `Jolt/Jolt.cmake` unconditional source list and
-/// written out explicitly rather than globbed, for two reasons: a glob would
-/// silently start compiling whatever a future re-vendor drops in, and several
-/// of Jolt's directories need SDKs that have no place in a physics package.
-///
-/// Not compiled, deliberately (see UPSTREAM.md):
-///
-///   * `Compute/{DX12,VK,MTL}` — GPU compute backends, which need the
-///     Direct3D 12, Vulkan or Metal SDKs. A host that has one supplies it
-///     through `ZJoltComputeInterface` instead; see `ffi/zjolt_hair.h`.
-///
-/// `ObjectStream/*.cpp` is compiled separately, under `-Dobject_stream`
-/// (`object_stream_sources`, below) — see the option's own comment for why
-/// it is not unconditional the way the list above is.
-///
-/// Vehicles, ragdolls and soft bodies ARE compiled. They are part of the
-/// library and `RegisterTypes.cpp` refers to them; they are out of scope for
-/// the C ABI, not for the build.
+/// Upstream Jolt, hash-pinned in build.zig.zon, with the series in
+/// patches/jolt applied: what each one fixes is in its own message.
+fn joltTree(b: *std.Build) std.Build.LazyPath {
+    return retrofit.patched(b, b.dependency("jolt", .{}).path(""), b.path("patches/jolt"));
+}
+
+/// The translation units of Jolt that zjolt compiles: `Jolt/Jolt.cmake`'s
+/// unconditional list, written out so that a new pin cannot change what is
+/// compiled without a line here. Its GPU compute backends are left out, since
+/// each needs an SDK; a host that has one supplies it through
+/// `ZJoltComputeInterface`.
 const jolt_sources = [_][]const u8{
-    "libs/JoltPhysics/Jolt/AABBTree/AABBTreeBuilder.cpp",
-    "libs/JoltPhysics/Jolt/Compute/ComputeSystem.cpp",
-    "libs/JoltPhysics/Jolt/Core/Color.cpp",
-    "libs/JoltPhysics/Jolt/Core/Factory.cpp",
-    "libs/JoltPhysics/Jolt/Core/IssueReporting.cpp",
-    "libs/JoltPhysics/Jolt/Core/JobSystemSingleThreaded.cpp",
-    "libs/JoltPhysics/Jolt/Core/JobSystemThreadPool.cpp",
-    "libs/JoltPhysics/Jolt/Core/JobSystemWithBarrier.cpp",
-    "libs/JoltPhysics/Jolt/Core/LinearCurve.cpp",
-    "libs/JoltPhysics/Jolt/Core/Memory.cpp",
-    "libs/JoltPhysics/Jolt/Core/Profiler.cpp",
-    "libs/JoltPhysics/Jolt/Core/RTTI.cpp",
-    "libs/JoltPhysics/Jolt/Core/Semaphore.cpp",
-    "libs/JoltPhysics/Jolt/Core/StringTools.cpp",
-    "libs/JoltPhysics/Jolt/Core/TickCounter.cpp",
-    "libs/JoltPhysics/Jolt/Geometry/ConvexHullBuilder.cpp",
-    "libs/JoltPhysics/Jolt/Geometry/ConvexHullBuilder2D.cpp",
-    "libs/JoltPhysics/Jolt/Geometry/Indexify.cpp",
-    "libs/JoltPhysics/Jolt/Geometry/OrientedBox.cpp",
-    "libs/JoltPhysics/Jolt/Math/Vec3.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/SerializableObject.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/Body.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/BodyCreationSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/BodyInterface.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/BodyManager.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/MassProperties.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Body/MotionProperties.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Character/Character.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Character/CharacterBase.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Character/CharacterVirtual.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/BroadPhase/BroadPhase.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CastConvexVsTriangles.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CastSphereVsTriangles.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CollideConvexVsTriangles.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CollideSphereVsTriangles.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CollisionDispatch.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/CollisionGroup.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/EstimateCollisionResponse.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/GroupFilter.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/GroupFilterTable.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/ManifoldBetweenTwoFaces.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/NarrowPhaseQuery.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/NarrowPhaseStats.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/PhysicsMaterial.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/PhysicsMaterialSimple.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/BoxShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/CapsuleShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/CompoundShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/ConvexShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/CylinderShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/DecoratedShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/EmptyShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/MeshShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/MutableCompoundShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/PlaneShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/ScaledShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/Shape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/SphereShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/Shape/TriangleShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Collision/TransformedShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/ConeConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/Constraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/ConstraintManager.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/ContactConstraintManager.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/DistanceConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/FixedConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/GearConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/HingeConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/MotorSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/PathConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/PathConstraintPath.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/PointConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/PulleyConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/RackAndPinionConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/SixDOFConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/SliderConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/SpringSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/SwingTwistConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Constraints/TwoBodyConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/DeterminismLog.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Hair/Hair.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Hair/HairSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Hair/HairShaders.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Hair/RegisterHair.cpp",
-    "libs/JoltPhysics/Jolt/Physics/IslandBuilder.cpp",
-    "libs/JoltPhysics/Jolt/Physics/LargeIslandSplitter.cpp",
-    "libs/JoltPhysics/Jolt/Physics/PhysicsScene.cpp",
-    "libs/JoltPhysics/Jolt/Physics/PhysicsSystem.cpp",
-    "libs/JoltPhysics/Jolt/Physics/PhysicsUpdateContext.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Ragdoll/Ragdoll.cpp",
-    "libs/JoltPhysics/Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp",
-    "libs/JoltPhysics/Jolt/Physics/SoftBody/SoftBodyShape.cpp",
-    "libs/JoltPhysics/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp",
-    "libs/JoltPhysics/Jolt/Physics/StateRecorderImpl.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/MotorcycleController.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/TrackedVehicleController.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleAntiRollBar.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleCollisionTester.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleConstraint.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleController.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleDifferential.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleEngine.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleTrack.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/VehicleTransmission.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/Wheel.cpp",
-    "libs/JoltPhysics/Jolt/Physics/Vehicle/WheeledVehicleController.cpp",
-    "libs/JoltPhysics/Jolt/RegisterTypes.cpp",
-    "libs/JoltPhysics/Jolt/Renderer/DebugRenderer.cpp",
-    "libs/JoltPhysics/Jolt/Renderer/DebugRendererPlayback.cpp",
-    "libs/JoltPhysics/Jolt/Renderer/DebugRendererRecorder.cpp",
-    "libs/JoltPhysics/Jolt/Renderer/DebugRendererSimple.cpp",
-    "libs/JoltPhysics/Jolt/Skeleton/SkeletalAnimation.cpp",
-    "libs/JoltPhysics/Jolt/Skeleton/Skeleton.cpp",
-    "libs/JoltPhysics/Jolt/Skeleton/SkeletonMapper.cpp",
-    "libs/JoltPhysics/Jolt/Skeleton/SkeletonPose.cpp",
-    "libs/JoltPhysics/Jolt/TriangleSplitter/TriangleSplitter.cpp",
-    "libs/JoltPhysics/Jolt/TriangleSplitter/TriangleSplitterBinning.cpp",
-    "libs/JoltPhysics/Jolt/TriangleSplitter/TriangleSplitterMean.cpp",
+    "Jolt/AABBTree/AABBTreeBuilder.cpp",
+    "Jolt/Compute/ComputeSystem.cpp",
+    "Jolt/Core/Color.cpp",
+    "Jolt/Core/Factory.cpp",
+    "Jolt/Core/IssueReporting.cpp",
+    "Jolt/Core/JobSystemSingleThreaded.cpp",
+    "Jolt/Core/JobSystemThreadPool.cpp",
+    "Jolt/Core/JobSystemWithBarrier.cpp",
+    "Jolt/Core/LinearCurve.cpp",
+    "Jolt/Core/Memory.cpp",
+    "Jolt/Core/Profiler.cpp",
+    "Jolt/Core/RTTI.cpp",
+    "Jolt/Core/Semaphore.cpp",
+    "Jolt/Core/StringTools.cpp",
+    "Jolt/Core/TickCounter.cpp",
+    "Jolt/Geometry/ConvexHullBuilder.cpp",
+    "Jolt/Geometry/ConvexHullBuilder2D.cpp",
+    "Jolt/Geometry/Indexify.cpp",
+    "Jolt/Geometry/OrientedBox.cpp",
+    "Jolt/Math/Vec3.cpp",
+    "Jolt/ObjectStream/SerializableObject.cpp",
+    "Jolt/Physics/Body/Body.cpp",
+    "Jolt/Physics/Body/BodyCreationSettings.cpp",
+    "Jolt/Physics/Body/BodyInterface.cpp",
+    "Jolt/Physics/Body/BodyManager.cpp",
+    "Jolt/Physics/Body/MassProperties.cpp",
+    "Jolt/Physics/Body/MotionProperties.cpp",
+    "Jolt/Physics/Character/Character.cpp",
+    "Jolt/Physics/Character/CharacterBase.cpp",
+    "Jolt/Physics/Character/CharacterVirtual.cpp",
+    "Jolt/Physics/Collision/BroadPhase/BroadPhase.cpp",
+    "Jolt/Physics/Collision/BroadPhase/BroadPhaseBruteForce.cpp",
+    "Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp",
+    "Jolt/Physics/Collision/BroadPhase/QuadTree.cpp",
+    "Jolt/Physics/Collision/CastConvexVsTriangles.cpp",
+    "Jolt/Physics/Collision/CastSphereVsTriangles.cpp",
+    "Jolt/Physics/Collision/CollideConvexVsTriangles.cpp",
+    "Jolt/Physics/Collision/CollideSphereVsTriangles.cpp",
+    "Jolt/Physics/Collision/CollisionDispatch.cpp",
+    "Jolt/Physics/Collision/CollisionGroup.cpp",
+    "Jolt/Physics/Collision/EstimateCollisionResponse.cpp",
+    "Jolt/Physics/Collision/GroupFilter.cpp",
+    "Jolt/Physics/Collision/GroupFilterTable.cpp",
+    "Jolt/Physics/Collision/ManifoldBetweenTwoFaces.cpp",
+    "Jolt/Physics/Collision/NarrowPhaseQuery.cpp",
+    "Jolt/Physics/Collision/NarrowPhaseStats.cpp",
+    "Jolt/Physics/Collision/PhysicsMaterial.cpp",
+    "Jolt/Physics/Collision/PhysicsMaterialSimple.cpp",
+    "Jolt/Physics/Collision/Shape/BoxShape.cpp",
+    "Jolt/Physics/Collision/Shape/CapsuleShape.cpp",
+    "Jolt/Physics/Collision/Shape/CompoundShape.cpp",
+    "Jolt/Physics/Collision/Shape/ConvexHullShape.cpp",
+    "Jolt/Physics/Collision/Shape/ConvexShape.cpp",
+    "Jolt/Physics/Collision/Shape/CylinderShape.cpp",
+    "Jolt/Physics/Collision/Shape/DecoratedShape.cpp",
+    "Jolt/Physics/Collision/Shape/EmptyShape.cpp",
+    "Jolt/Physics/Collision/Shape/HeightFieldShape.cpp",
+    "Jolt/Physics/Collision/Shape/MeshShape.cpp",
+    "Jolt/Physics/Collision/Shape/MutableCompoundShape.cpp",
+    "Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp",
+    "Jolt/Physics/Collision/Shape/PlaneShape.cpp",
+    "Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp",
+    "Jolt/Physics/Collision/Shape/ScaledShape.cpp",
+    "Jolt/Physics/Collision/Shape/Shape.cpp",
+    "Jolt/Physics/Collision/Shape/SphereShape.cpp",
+    "Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp",
+    "Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp",
+    "Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp",
+    "Jolt/Physics/Collision/Shape/TriangleShape.cpp",
+    "Jolt/Physics/Collision/TransformedShape.cpp",
+    "Jolt/Physics/Constraints/ConeConstraint.cpp",
+    "Jolt/Physics/Constraints/Constraint.cpp",
+    "Jolt/Physics/Constraints/ConstraintManager.cpp",
+    "Jolt/Physics/Constraints/ContactConstraintManager.cpp",
+    "Jolt/Physics/Constraints/DistanceConstraint.cpp",
+    "Jolt/Physics/Constraints/FixedConstraint.cpp",
+    "Jolt/Physics/Constraints/GearConstraint.cpp",
+    "Jolt/Physics/Constraints/HingeConstraint.cpp",
+    "Jolt/Physics/Constraints/MotorSettings.cpp",
+    "Jolt/Physics/Constraints/PathConstraint.cpp",
+    "Jolt/Physics/Constraints/PathConstraintPath.cpp",
+    "Jolt/Physics/Constraints/PathConstraintPathHermite.cpp",
+    "Jolt/Physics/Constraints/PointConstraint.cpp",
+    "Jolt/Physics/Constraints/PulleyConstraint.cpp",
+    "Jolt/Physics/Constraints/RackAndPinionConstraint.cpp",
+    "Jolt/Physics/Constraints/SixDOFConstraint.cpp",
+    "Jolt/Physics/Constraints/SliderConstraint.cpp",
+    "Jolt/Physics/Constraints/SpringSettings.cpp",
+    "Jolt/Physics/Constraints/SwingTwistConstraint.cpp",
+    "Jolt/Physics/Constraints/TwoBodyConstraint.cpp",
+    "Jolt/Physics/DeterminismLog.cpp",
+    "Jolt/Physics/Hair/Hair.cpp",
+    "Jolt/Physics/Hair/HairSettings.cpp",
+    "Jolt/Physics/Hair/HairShaders.cpp",
+    "Jolt/Physics/Hair/RegisterHair.cpp",
+    "Jolt/Physics/IslandBuilder.cpp",
+    "Jolt/Physics/LargeIslandSplitter.cpp",
+    "Jolt/Physics/PhysicsScene.cpp",
+    "Jolt/Physics/PhysicsSystem.cpp",
+    "Jolt/Physics/PhysicsUpdateContext.cpp",
+    "Jolt/Physics/Ragdoll/Ragdoll.cpp",
+    "Jolt/Physics/SoftBody/SoftBodyCreationSettings.cpp",
+    "Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp",
+    "Jolt/Physics/SoftBody/SoftBodyShape.cpp",
+    "Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp",
+    "Jolt/Physics/StateRecorderImpl.cpp",
+    "Jolt/Physics/Vehicle/MotorcycleController.cpp",
+    "Jolt/Physics/Vehicle/TrackedVehicleController.cpp",
+    "Jolt/Physics/Vehicle/VehicleAntiRollBar.cpp",
+    "Jolt/Physics/Vehicle/VehicleCollisionTester.cpp",
+    "Jolt/Physics/Vehicle/VehicleConstraint.cpp",
+    "Jolt/Physics/Vehicle/VehicleController.cpp",
+    "Jolt/Physics/Vehicle/VehicleDifferential.cpp",
+    "Jolt/Physics/Vehicle/VehicleEngine.cpp",
+    "Jolt/Physics/Vehicle/VehicleTrack.cpp",
+    "Jolt/Physics/Vehicle/VehicleTransmission.cpp",
+    "Jolt/Physics/Vehicle/Wheel.cpp",
+    "Jolt/Physics/Vehicle/WheeledVehicleController.cpp",
+    "Jolt/RegisterTypes.cpp",
+    "Jolt/Renderer/DebugRenderer.cpp",
+    "Jolt/Renderer/DebugRendererPlayback.cpp",
+    "Jolt/Renderer/DebugRendererRecorder.cpp",
+    "Jolt/Renderer/DebugRendererSimple.cpp",
+    "Jolt/Skeleton/SkeletalAnimation.cpp",
+    "Jolt/Skeleton/Skeleton.cpp",
+    "Jolt/Skeleton/SkeletonMapper.cpp",
+    "Jolt/Skeleton/SkeletonPose.cpp",
+    "Jolt/TriangleSplitter/TriangleSplitter.cpp",
+    "Jolt/TriangleSplitter/TriangleSplitterBinning.cpp",
+    "Jolt/TriangleSplitter/TriangleSplitterMean.cpp",
 };
 
-/// Jolt's CPU implementation of the compute interface, plus the shader
-/// translation units that only exist under it. Upstream gates exactly this set
-/// on `JPH_USE_CPU_COMPUTE` (`Jolt/Jolt.cmake`), and every file below is itself
-/// wrapped in that macro, so compiling them without it would produce five empty
-/// objects rather than an error.
-///
-/// This is what makes hair usable, and testable, with no graphics SDK anywhere
-/// in the build — the hair solver runs entirely through `JPH::ComputeSystem`,
-/// and without a backend there is nothing to run it on. It is on by default and
-/// it is not fast; upstream calls it a debugging aid. A host that owns a device
-/// supplies a real one through `ZJoltComputeInterface`.
+/// Jolt's CPU implementation of the compute interface, and the shader
+/// translation units that only exist under it: the set upstream gates on
+/// `JPH_USE_CPU_COMPUTE` (`Jolt/Jolt.cmake`). It makes hair usable with no
+/// graphics SDK. On by default and not fast, a debugging aid in upstream's
+/// words; a host that owns a device supplies `ZJoltComputeInterface`.
 const cpu_compute_sources = [_][]const u8{
-    "libs/JoltPhysics/Jolt/Compute/CPU/ComputeBufferCPU.cpp",
-    "libs/JoltPhysics/Jolt/Compute/CPU/ComputeQueueCPU.cpp",
-    "libs/JoltPhysics/Jolt/Compute/CPU/ComputeSystemCPU.cpp",
-    "libs/JoltPhysics/Jolt/Shaders/HairWrapper.cpp",
-    "libs/JoltPhysics/Jolt/Shaders/TestComputeWrapper.cpp",
+    "Jolt/Compute/CPU/ComputeBufferCPU.cpp",
+    "Jolt/Compute/CPU/ComputeQueueCPU.cpp",
+    "Jolt/Compute/CPU/ComputeSystemCPU.cpp",
+    "Jolt/Shaders/HairWrapper.cpp",
+    "Jolt/Shaders/TestComputeWrapper.cpp",
 };
 
 /// Jolt's reflective object stream — the human-readable, diffable scene
@@ -179,14 +165,14 @@ const cpu_compute_sources = [_][]const u8{
 /// `cpu_compute_sources` translation units compile to nothing without
 /// `JPH_USE_CPU_COMPUTE` rather than needing to be listed twice.
 const object_stream_sources = [_][]const u8{
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStream.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamBinaryIn.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamBinaryOut.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamIn.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamOut.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamTextIn.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/ObjectStreamTextOut.cpp",
-    "libs/JoltPhysics/Jolt/ObjectStream/TypeDeclarations.cpp",
+    "Jolt/ObjectStream/ObjectStream.cpp",
+    "Jolt/ObjectStream/ObjectStreamBinaryIn.cpp",
+    "Jolt/ObjectStream/ObjectStreamBinaryOut.cpp",
+    "Jolt/ObjectStream/ObjectStreamIn.cpp",
+    "Jolt/ObjectStream/ObjectStreamOut.cpp",
+    "Jolt/ObjectStream/ObjectStreamTextIn.cpp",
+    "Jolt/ObjectStream/ObjectStreamTextOut.cpp",
+    "Jolt/ObjectStream/TypeDeclarations.cpp",
 };
 
 /// The public headers, installed for consumers. `ffi/zjolt.h` is the umbrella
@@ -288,16 +274,15 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
     });
     if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
-    // Jolt includes itself as <Jolt/...>, so its repository root is the include
-    // path, not the Jolt/ directory itself.
-    lib.root_module.addIncludePath(b.path("libs/JoltPhysics"));
+    const jolt = joltTree(b);
+    lib.root_module.addIncludePath(jolt); // Jolt includes itself as <Jolt/...>.
     lib.root_module.addIncludePath(b.path("ffi"));
     applyBuildMacros(lib.root_module, options);
     if (options.shared and target.result.abi == .msvc) {
         lib.root_module.addCMacro("ZJOLT_SHARED", "");
         lib.root_module.addCMacro("ZJOLT_BUILD", "");
     }
-    addSources(b, lib.root_module, options);
+    addSources(lib.root_module, jolt, options);
     lib.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
 
     // Consumers get the public headers without reaching into the source tree.
@@ -375,18 +360,11 @@ fn optionsModule(b: *std.Build, options: Options) *std.Build.Module {
 }
 
 /// Jolt's and the boundary's translation units, for the module's own target.
-fn addSources(b: *std.Build, module: *std.Build.Module, options: Options) void {
+fn addSources(module: *std.Build.Module, jolt: std.Build.LazyPath, options: Options) void {
     const flags = cxxFlags(module.resolved_target.?);
-    // Upstream defect (docs/design.md): under JPH_TRACK_BROADPHASE_STATS,
-    // QuadTree.h names UnorderedMap<String, Stat> without including its
-    // definition. Forced in, Jolt.h first, since every Jolt header assumes it.
-    const jolt_flags: []const []const u8 = if (options.track_broadphase_stats)
-        std.mem.concat(b.allocator, []const u8, &.{ flags, &.{ "-include", "Jolt/Jolt.h", "-include", "Jolt/Core/UnorderedMap.h" } }) catch @panic("OOM")
-    else
-        flags;
-    module.addCSourceFiles(.{ .files = &jolt_sources, .flags = jolt_flags });
-    if (options.cpu_compute) module.addCSourceFiles(.{ .files = &cpu_compute_sources, .flags = flags });
-    if (options.object_stream) module.addCSourceFiles(.{ .files = &object_stream_sources, .flags = flags });
+    module.addCSourceFiles(.{ .root = jolt, .files = &jolt_sources, .flags = flags });
+    if (options.cpu_compute) module.addCSourceFiles(.{ .root = jolt, .files = &cpu_compute_sources, .flags = flags });
+    if (options.object_stream) module.addCSourceFiles(.{ .root = jolt, .files = &object_stream_sources, .flags = flags });
     module.addCSourceFiles(.{ .files = &zjolt_ffi_sources, .flags = flags });
 }
 
@@ -431,19 +409,11 @@ fn configHeader(b: *std.Build, options: Options) std.Build.LazyPath {
     }));
 }
 
-/// Applies every macro that changes what Jolt, or the zjolt header, compiles
-/// to.
-///
-/// Two independent mismatches are prevented here. Jolt bakes its own
-/// configuration into `JPH_VERSION_ID` and `RegisterTypes` calls `std::abort()`
-/// when a client disagrees with the library. And `ffi/zjolt.h` changes the
-/// width of `ZJoltReal` and `ZJoltObjectLayer`, so a consumer compiled against
-/// different settings would misread every position it is handed.
-///
-/// Defining the set once, in one function applied to every module that sees
-/// either header, is what makes both mismatches unreachable rather than merely
-/// unlikely. The same struct is mirrored into the Zig `zjolt_options` module,
-/// which is how the Zig side stays in step without a second copy.
+/// Every macro that changes what Jolt, or the zjolt header, compiles to,
+/// applied to every module that sees either: Jolt aborts at `RegisterTypes`
+/// when a client's `JPH_VERSION_ID` disagrees with the library's, and
+/// `ffi/zjolt.h` changes the width of `ZJoltReal` and `ZJoltObjectLayer`. The
+/// Zig `zjolt_options` module mirrors the same struct.
 fn applyBuildMacros(module: *std.Build.Module, options: Options) void {
     if (!options.enable_asserts) {
         module.addCMacro("NDEBUG", "");
@@ -464,12 +434,8 @@ fn applyBuildMacros(module: *std.Build.Module, options: Options) void {
     if (options.debug_renderer) {
         module.addCMacro("JPH_DEBUG_RENDERER", "");
     }
-    // Guarded against track_broadphase_stats and external_profile, which each
-    // already put Jolt/Core/Profiler.h into one of its two other mutually
-    // exclusive states (see external_profile's own comment above) — so no
-    // combination of the three options ever passes -DJPH_PROFILE_ENABLED
-    // alongside -DJPH_EXTERNAL_PROFILE.
-    if (options.profile and !options.track_broadphase_stats and !options.external_profile) {
+    // Jolt/Core/Profiler.h is one or the other, never both.
+    if (options.profile and !options.external_profile) {
         module.addCMacro("JPH_PROFILE_ENABLED", "");
     }
     // Unlike the four above, this one changes no layout and is not folded into
@@ -495,22 +461,6 @@ fn applyBuildMacros(module: *std.Build.Module, options: Options) void {
     }
     if (options.track_broadphase_stats) {
         module.addCMacro("JPH_TRACK_BROADPHASE_STATS", "");
-        // Second upstream defect this option works around:
-        // QuadTree::ReportStats (QuadTree.cpp) reads mName unconditionally,
-        // but QuadTree.h only declares that field under
-        // JPH_EXTERNAL_PROFILE/JPH_PROFILE_ENABLED -- an unrelated macro
-        // JPH_TRACK_BROADPHASE_STATS's own code never checks for. Applied
-        // module-wide, like the macro above, so every translation unit
-        // (Jolt's and this ABI's) agrees -- Jolt's own RegisterTypesInternal
-        // aborts on a caller/library mismatch otherwise. Never observable
-        // across the C ABI: no Jolt profiler type crosses it.
-        //
-        // Skipped when external_profile already defines JPH_EXTERNAL_PROFILE,
-        // which satisfies the same QuadTree.h field guard on its own and
-        // must stay the only Profiler.h-selecting macro in that combination.
-        if (!options.external_profile) {
-            module.addCMacro("JPH_PROFILE_ENABLED", "");
-        }
     }
     if (options.external_profile) {
         module.addCMacro("JPH_EXTERNAL_PROFILE", "");
@@ -538,11 +488,12 @@ pub fn dev(b: *std.Build, tools: type) void {
 
     // The suite against the C++ under Zig's undefined-behaviour sanitizer, and
     // as a consumer builds it by default.
+    // The first is its own step because the fuzzer drives one binary at a time.
     const asserts = optimize == .debug;
-    for ([_]Arm{
-        .{ .name = "ubsan", .options = .{ .enable_asserts = asserts, .sanitize_c = true } },
-        .{ .name = "default", .options = .{ .enable_asserts = asserts } },
-    }) |arm| suite.add(arm, test_step, check_step);
+    const ubsan_step = b.step("test-ubsan", "Run the zjolt tests against the C++ under the undefined-behaviour sanitizer");
+    test_step.dependOn(ubsan_step);
+    suite.add(.{ .name = "ubsan", .options = .{ .enable_asserts = asserts, .sanitize_c = true } }, ubsan_step, check_step);
+    suite.add(.{ .name = "default", .options = .{ .enable_asserts = asserts } }, test_step, check_step);
 
     // The options that change the width of a type in the ABI have to be run,
     // not merely built: a compile proves the macros agree, only a run proves
@@ -551,9 +502,9 @@ pub fn dev(b: *std.Build, tools: type) void {
         .{ .name = "double", .options = .{ .enable_asserts = asserts, .double_precision = true } },
         .{ .name = "wide-layers", .options = .{ .enable_asserts = asserts, .object_layer_bits = 32 } },
         .{ .name = "double-wide", .options = .{ .enable_asserts = asserts, .double_precision = true, .object_layer_bits = 32 } },
-        .{ .name = "deterministic", .options = .{ .enable_asserts = asserts, .cross_platform_deterministic = true } },
+        .{ .name = "deterministic", .options = .{ .enable_asserts = asserts, .cross_platform_deterministic = true, .profile = true } },
         .{ .name = "asserts-flipped", .options = .{ .enable_asserts = !asserts } },
-        .{ .name = "instrumented", .options = .{ .enable_asserts = asserts, .debug_renderer = true, .profile = true, .track_simulation_stats = true, .track_broadphase_stats = true, .track_narrowphase_stats = true } },
+        .{ .name = "instrumented", .options = .{ .enable_asserts = asserts, .debug_renderer = true, .track_simulation_stats = true, .track_broadphase_stats = true, .track_narrowphase_stats = true } },
         .{ .name = "minimal", .options = .{ .enable_asserts = asserts, .cpu_compute = false, .object_stream = false, .external_profile = true } },
     }) |arm| suite.add(arm, configurations_step, null);
     configurations_step.dependOn(&suite.package(.{ .enable_asserts = asserts, .shared = true }).artifact("zjolt").step);
@@ -565,7 +516,7 @@ pub fn dev(b: *std.Build, tools: type) void {
             .root_source_file = p.path("examples/usage.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "zjolt", .module = p.modules.get("zjolt").? }},
+            .imports = &.{.{ .name = "zjolt", .module = suite.package(.{ .enable_asserts = asserts }).module("zjolt") }},
         }),
     });
     test_step.dependOn(&b.addRunArtifact(usage).step);
@@ -575,8 +526,31 @@ pub fn dev(b: *std.Build, tools: type) void {
         const program = preflight.addCheck(b, p, check.name, check.source);
         program.root_module.addImport("aegis", p.dependency("aegis", .{ .target = b.graph.host, .optimize = .debug }).module("aegis"));
     }
-    preflight.addCi(b, p, .{ .tests = test_step, .hardened = .{} });
+    // What of Jolt's public API has an entry point, against the tree compiled.
+    const coverage = tool(b, p, test_step, "check-coverage", "ci/coverage.zig", "Hold every public name of Jolt to an entry point or a recorded verdict");
+    coverage.addDirectoryArg2(joltTree(p), .{});
+    coverage.addPassthruArgs();
+
+    preflight.addCi(b, p, .{
+        .tests = test_step,
+        .hardened = .{ .fuzz_step = "test-ubsan" },
+    });
     preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
+}
+
+/// A host program under ci/, run from the repository root by a step of its
+/// name; its own tests run with the suite.
+fn tool(b: *std.Build, p: *std.Build, test_step: *std.Build.Step, name: []const u8, source: []const u8, description: []const u8) *std.Build.Step.Run {
+    const exe = b.addExecutable(.{
+        .name = b.fmt("zjolt-{s}", .{name}),
+        .root_module = b.createModule(.{ .root_source_file = p.path(source), .target = b.graph.host, .optimize = .debug }),
+    });
+    exe.root_module.addImport("aegis", p.dependency("aegis", .{ .target = b.graph.host, .optimize = .debug }).module("aegis"));
+    const run = b.addRunArtifact(exe);
+    run.setCwd(p.path("."));
+    b.step(name, description).dependOn(&run.step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
+    return run;
 }
 
 /// The repository checks: each is built, its tests run, then it runs over the
@@ -599,7 +573,11 @@ const Suite = struct {
     filters: []const []const u8,
 
     /// The package built with `options`, as a consumer that sets them gets it.
+    /// The defaults are left unsaid, so that build is the one the consumer
+    /// check and the example link, compiled once.
     fn package(suite: Suite, options: Options) *std.Build.Dependency {
+        const defaults: Options = .{ .enable_asserts = suite.optimize == .debug };
+        if (std.meta.eql(options, defaults)) return suite.b.dependency("zjolt", .{ .target = suite.target, .optimize = suite.optimize });
         return suite.b.dependency("zjolt", .{
             .target = suite.target,
             .optimize = suite.optimize,
@@ -667,7 +645,7 @@ const Suite = struct {
         // tests/hook_probe.cpp reads Jolt's own trace and assert-failure
         // globals, which no entry point reports. C++, because only a C++
         // compiler knows how a C++ global's name is spelled on the target.
-        tests.root_module.addIncludePath(p.path("libs/JoltPhysics"));
+        tests.root_module.addIncludePath(joltTree(p));
         applyBuildMacros(tests.root_module, arm.options);
         if (suite.target.result.abi != .msvc) tests.root_module.link_libcpp = true;
         tests.root_module.addCSourceFile(.{ .file = p.path("tests/hook_probe.cpp"), .flags = cxxFlags(suite.target) });

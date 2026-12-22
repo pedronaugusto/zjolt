@@ -1,4 +1,4 @@
-//! Scale helpers ported from Jolt's `ScaleHelpers` namespace (vendored at
+//! Scale helpers ported from Jolt's `ScaleHelpers` namespace (in
 //! `Jolt/Physics/Collision/Shape/ScaleHelpers.h`).
 //!
 //! Pure `Vec3`/`Quat` arithmetic, so — like the tail of `math.zig` — nothing

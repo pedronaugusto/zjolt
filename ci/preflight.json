@@ -6,8 +6,9 @@
   "test_dependencies": ["shakedown", "zjolt_h"],
   "shipped": {
     "ffi": "the C boundary: the library compiles its translation units and installs its headers",
-    "libs": "the vendored Jolt, which the library compiles"
+    "patches": "the series the build applies to the pinned Jolt"
   },
+  "binary": ["patches/**"],
   "docs": {
     "zig build docs -- usage": {
       "source": "examples/usage.zig",
@@ -24,6 +25,7 @@
     ["zig", "build", "check-consumer"],
     ["zig", "build", "check-comments"],
     ["zig", "build", "check-ignored"],
-    ["zig", "build", "check-refcounts"]
+    ["zig", "build", "check-refcounts"],
+    ["zig", "build", "check-coverage"]
   ]
 }

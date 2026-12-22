@@ -750,7 +750,7 @@ pub fn simCollideBodyVsBody(comptime T: type, context: *T) SimCollideBodyVsBody 
 pub const PhysicsSettings = c.PhysicsSettings;
 
 /// Jolt's own defaults, read out of a default-constructed `PhysicsSettings`
-/// rather than transcribed, so they cannot drift from the vendored library.
+/// rather than transcribed, so they cannot drift from the library compiled in.
 pub fn defaultPhysicsSettings() PhysicsSettings {
     var settings: PhysicsSettings = undefined;
     c.zjoltPhysicsSettingsInit(&settings);
@@ -1119,7 +1119,7 @@ pub const PhysicsSystem = struct {
     /// raise it for fast bodies rather than shortening the frame. A non-empty
     /// mask means contacts were dropped, not that the step failed. With asserts
     /// enabled, Jolt breaks into the debugger before returning a non-empty one
-    /// — see UPSTREAM.md.
+    /// — see docs/design.md.
     pub fn step(
         self: PhysicsSystem,
         delta_time: f32,
@@ -1179,7 +1179,7 @@ pub const PhysicsSystem = struct {
             self.handle,
             body_type,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1199,7 +1199,7 @@ pub const PhysicsSystem = struct {
         try err.check(c.zjoltPhysicsSystemGetBodies(
             self.handle,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1224,7 +1224,7 @@ pub const PhysicsSystem = struct {
         try err.check(c.zjoltBodyGetTransforms(
             self.handle,
             ids.ptr,
-            @intCast(ids.len),
+            try err.length(ids.len),
             if (positions) |p| p.ptr else null,
             if (rotations) |r| r.ptr else null,
             &missing,
@@ -1247,7 +1247,7 @@ pub const PhysicsSystem = struct {
         try err.check(c.zjoltBodyGetMotions(
             self.handle,
             ids.ptr,
-            @intCast(ids.len),
+            try err.length(ids.len),
             if (center_of_mass) |p| p.ptr else null,
             if (linear_velocities) |v| v.ptr else null,
             &missing,
@@ -1282,7 +1282,7 @@ pub const PhysicsSystem = struct {
     /// than one lock per id. `ids` must stay valid until `release`.
     pub fn lockMultiRead(self: PhysicsSystem, ids: []const body_mod.BodyId) body_mod.MultiLock {
         var lock: body_mod.MultiLock = .{ .raw = undefined, .write = false };
-        c.zjoltBodyLockMultiRead(self.handle, ids.ptr, @intCast(ids.len), &lock.raw);
+        c.zjoltBodyLockMultiRead(self.handle, ids.ptr, idCount(ids), &lock.raw);
         return lock;
     }
 
@@ -1290,7 +1290,13 @@ pub const PhysicsSystem = struct {
     /// borrowing rule as `lockMultiRead`.
     pub fn lockMultiWrite(self: PhysicsSystem, ids: []const body_mod.BodyId) body_mod.MultiLock {
         var lock: body_mod.MultiLock = .{ .raw = undefined, .write = true };
-        c.zjoltBodyLockMultiWrite(self.handle, ids.ptr, @intCast(ids.len), &lock.raw);
+        c.zjoltBodyLockMultiWrite(self.handle, ids.ptr, idCount(ids), &lock.raw);
         return lock;
     }
 };
+
+/// How many ids a multi-lock names. There are fewer bodies than a `u32`
+/// counts, so a longer list is a caller's bug and not a runtime condition.
+fn idCount(ids: []const body_mod.BodyId) u32 {
+    return std.math.cast(u32, ids.len) orelse @panic("more ids than there can be bodies");
+}

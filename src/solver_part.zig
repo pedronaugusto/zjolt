@@ -1,5 +1,5 @@
 //! A faithful Zig port of every type in
-//! `libs/JoltPhysics/Jolt/Physics/Constraints/ConstraintPart/` — what Jolt's
+//! `Jolt/Physics/Constraints/ConstraintPart/` — what Jolt's
 //! own constraints are built from. `Constraint.initCustom`
 //! (`src/constraint.zig`) is the callback seam; this runs inside it as
 //! plain Zig arithmetic, not FFI.

@@ -1,17 +1,13 @@
 //===----------------------------------------------------------------------===//
 // zjolt — a whole world, described rather than simulated.
 //
-// A few conversions here are duplicated rather than shared, the same
-// way zjolt_ragdoll.cpp/zjolt_vehicle.cpp duplicate theirs: field
-// mappings from zjolt_body.cpp/zjolt_softbody.cpp, handle casts from
-// zjolt_constraint.cpp/zjolt_softbody.cpp — this subsystem adds files
-// and appends registrations, not editing the units those would
-// otherwise be promoted out of.
+// A few conversions are repeated here rather than shared: field mappings from
+// zjolt_body.cpp and zjolt_softbody.cpp, handle casts from
+// zjolt_constraint.cpp and zjolt_softbody.cpp.
 //
-// The container around the serialised payload is the one
-// zjolt_shape.cpp/zjolt_state.cpp write, field for field, with its own
-// magic tag — deliberately different, so a shape buffer handed to a scene
-// restore is refused on the tag rather than parsed.
+// The container around the serialised payload is the one zjolt_shape.cpp and
+// zjolt_state.cpp write, field for field, with its own magic tag, so a shape
+// buffer handed to a scene restore is refused on the tag, never parsed.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"
@@ -603,8 +599,7 @@ ZJoltResult zjoltSceneRestore(const void *data, size_t size,
 // zjolt::WriteStreamHeader/ReadStreamHeader write, not zjoltSceneSave's 32-byte
 // container (@see ZJoltStream in zjolt_core.h). Restoring a shape here goes
 // through the same Shape::sRestoreFromBinaryState path as
-// zjoltShapeRestoreStream, so the same reduced margin against a corrupted (not
-// adversarial) stream applies — @see the note above zjoltShapeSaveStream.
+// zjoltShapeRestoreStream, with the same checks on what was read.
 //===----------------------------------------------------------------------===//
 
 namespace {

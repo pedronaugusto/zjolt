@@ -112,17 +112,7 @@ pub const ContactInfo = extern struct {
     manifold: ContactManifold,
 };
 
-pub const ContactSettings = extern struct {
-    combined_friction: f32,
-    combined_restitution: f32,
-    inv_mass_scale1: f32,
-    inv_inertia_scale1: f32,
-    inv_mass_scale2: f32,
-    inv_inertia_scale2: f32,
-    is_sensor: bool,
-    relative_linear_surface_velocity: Vec3,
-    relative_angular_surface_velocity: Vec3,
-};
+pub const ContactSettings = query.ContactSettings;
 
 pub const ContactValidateInfo = extern struct {
     body1: BodyId,
@@ -221,7 +211,6 @@ pub const PhysicsSettings = extern struct {
     min_velocity_for_restitution: f32,
     time_before_sleep: f32,
     point_velocity_sleep_threshold: f32,
-    deterministic_simulation: bool,
     constraint_warm_start: bool,
     use_body_pair_contact_cache: bool,
     use_manifold_reduction: bool,

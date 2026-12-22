@@ -449,14 +449,14 @@ pub const Groom = struct {
     rotation: math.Quat = math.quat_identity,
     object_layer: system_mod.ObjectLayer = 0,
 
-    fn toC(self: Groom) c.HairDesc {
+    fn toC(self: Groom) err.Error!c.HairDesc {
         var desc: c.HairDesc = .{
             .vertices = self.vertices.ptr,
             .strands = self.strands.ptr,
             .materials = if (self.materials.len == 0) null else self.materials.ptr,
-            .vertex_count = @intCast(self.vertices.len),
-            .strand_count = @intCast(self.strands.len),
-            .material_count = @intCast(self.materials.len),
+            .vertex_count = try err.length(self.vertices.len),
+            .strand_count = try err.length(self.strands.len),
+            .material_count = try err.length(self.materials.len),
             .scalp_vertices = null,
             .scalp_triangles = null,
             .scalp_skin_weights = null,
@@ -481,10 +481,10 @@ pub const Groom = struct {
             desc.scalp_triangles = foreign.elements(u32, scalp.triangles).ptr;
             desc.scalp_skin_weights = scalp.skin_weights.ptr;
             desc.scalp_inverse_bind_pose = foreign.elements(f32, scalp.inverse_bind_pose).ptr;
-            desc.scalp_vertex_count = @intCast(scalp.vertices.len);
-            desc.scalp_triangle_count = @intCast(scalp.triangles.len);
+            desc.scalp_vertex_count = try err.length(scalp.vertices.len);
+            desc.scalp_triangle_count = try err.length(scalp.triangles.len);
             desc.skin_weights_per_vertex = scalp.weights_per_vertex;
-            desc.joint_count = @intCast(scalp.inverse_bind_pose.len);
+            desc.joint_count = try err.length(scalp.inverse_bind_pose.len);
         }
         return desc;
     }
@@ -527,7 +527,7 @@ pub const Hair = struct {
     /// matches roots to the scalp and allocates every compute buffer. Do it at
     /// load time.
     pub fn init(compute: ComputeSystem, groom: Groom) err.Error!Hair {
-        const desc = groom.toC();
+        const desc = try groom.toC();
         var handle: *c.Hair = undefined;
         try err.check(c.zjoltHairCreate(compute.handle, &desc, &handle));
         return .{ .handle = handle };
@@ -581,7 +581,7 @@ pub const Hair = struct {
             self.handle,
             joint_to_hair,
             foreign.elements(f32, joints).ptr,
-            @intCast(joints.len),
+            try err.length(joints.len),
         ));
     }
 
@@ -637,7 +637,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairReadBackPositions(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -650,7 +650,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairReadBackRenderPositions(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -675,7 +675,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairReadBackScalpVertices(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -692,7 +692,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairReadBackVertexState(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -716,7 +716,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairGetSimulatedStrands(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -739,7 +739,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairGetSimulatedVertices(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -762,7 +762,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairGetRenderVertexInfluences(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -786,7 +786,7 @@ pub const Hair = struct {
         try err.check(c.zjoltHairGetSkinPoints(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -868,9 +868,9 @@ pub const Hair = struct {
             self.handle,
             joint_to_hair,
             foreign.elements(f32, joints).ptr,
-            @intCast(joints.len),
+            try err.length(joints.len),
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return count;
@@ -1057,7 +1057,7 @@ test "hair stepped on the CPU compute backend moves" {
 /// A groom of two strands of DIFFERENT lengths, which is what makes the padded
 /// vertex count differ from the simulated one and the strand ranges worth
 /// asking for. Everything but the rod solver is switched off, as above.
-fn testGroom() struct { vertices: [7]Vertex, strands: [2]Strand, material: Material } {
+pub fn testGroom() struct { vertices: [7]Vertex, strands: [2]Strand, material: Material } {
     var material = defaultMaterial();
     material.enable_collision = false;
     material.bend_compliance = 1.0e-3;

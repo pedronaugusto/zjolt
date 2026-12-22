@@ -1,0 +1,1050 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Mon, 21 Dec 2026 22:59:55 +0000
+Subject: [PATCH 3/8] StateRecorder: refuse to restore state that the
+ simulation can't work with
+
+StateRecorder has readers that check a value and keep the previous one when it
+can't be used: ReadFinite, ReadPosition, ReadVelocity and ReadRotation. They
+mark the state as invalid, which RestoreState returns. Bodies, characters,
+constraints, vehicles and the contact cache use them. BodyManager
+refuses a body that is stored twice, unknown, active while static, or asleep
+with a velocity.
+---
+ Jolt/Core/StreamIn.h                          |  8 +++
+ Jolt/Math/IsFinite.h                          | 14 ++++
+ Jolt/Physics/Body/Body.cpp                    |  4 +-
+ Jolt/Physics/Body/BodyManager.cpp             | 52 +++++++++++---
+ Jolt/Physics/Body/MotionProperties.cpp        | 17 +++--
+ Jolt/Physics/Character/CharacterBase.cpp      |  6 +-
+ Jolt/Physics/Character/CharacterVirtual.cpp   | 35 +++++----
+ Jolt/Physics/Constraints/ConeConstraint.cpp   |  2 +-
+ .../Physics/Constraints/ConstraintManager.cpp |  9 +--
+ .../ConstraintPart/AngleConstraintPart.h      |  2 +-
+ .../ConstraintPart/AxisConstraintPart.h       |  2 +-
+ .../ConstraintPart/DualAxisConstraintPart.h   |  2 +-
+ .../ConstraintPart/GearConstraintPart.h       |  2 +-
+ .../HingeRotationConstraintPart.h             |  2 +-
+ .../IndependentAxisConstraintPart.h           |  2 +-
+ .../ConstraintPart/PointConstraintPart.h      |  2 +-
+ .../RackAndPinionConstraintPart.h             |  2 +-
+ .../RotationEulerConstraintPart.h             |  2 +-
+ .../RotationQuatConstraintPart.h              |  2 +-
+ .../Constraints/ContactConstraintManager.cpp  | 71 +++++++++++++++++--
+ .../Constraints/DistanceConstraint.cpp        |  2 +-
+ Jolt/Physics/Constraints/HingeConstraint.cpp  |  4 +-
+ Jolt/Physics/Constraints/PathConstraint.cpp   | 14 ++--
+ Jolt/Physics/Constraints/PulleyConstraint.cpp |  4 +-
+ Jolt/Physics/Constraints/SixDOFConstraint.cpp |  8 +--
+ Jolt/Physics/Constraints/SliderConstraint.cpp |  4 +-
+ .../Constraints/SwingTwistConstraint.cpp      |  4 +-
+ Jolt/Physics/PhysicsSystem.cpp                |  6 +-
+ .../SoftBody/SoftBodyMotionProperties.cpp     | 22 +++---
+ Jolt/Physics/StateRecorder.h                  | 54 ++++++++++++++
+ .../Vehicle/TrackedVehicleController.cpp      |  8 +--
+ Jolt/Physics/Vehicle/VehicleConstraint.cpp    | 14 ++--
+ Jolt/Physics/Vehicle/VehicleEngine.cpp        |  2 +-
+ Jolt/Physics/Vehicle/VehicleTrack.cpp         |  2 +-
+ Jolt/Physics/Vehicle/VehicleTransmission.cpp  | 15 ++--
+ .../Vehicle/WheeledVehicleController.cpp      | 10 +--
+ 36 files changed, 308 insertions(+), 103 deletions(-)
+
+diff --git a/Jolt/Core/StreamIn.h b/Jolt/Core/StreamIn.h
+index a3b14bb..0722816 100644
+--- a/Jolt/Core/StreamIn.h
++++ b/Jolt/Core/StreamIn.h
+@@ -32,6 +32,14 @@ public:
+ 		ReadBytes(&outT, sizeof(outT));
+ 	}
+ 
++	/// Read a bool. Any byte but 0 is true, reading other values than 0 and 1 directly into a bool is undefined behavior.
++	void				Read(bool &ioValue)
++	{
++		uint8 value = ioValue? 1 : 0; // Initialize to previous value, this is used for validation in the StateRecorder class
++		ReadBytes(&value, sizeof(value));
++		ioValue = value != 0;
++	}
++
+ 	/// Read a vector of primitives from the binary stream
+ 	template <class T, class A, std::enable_if_t<std::is_trivially_copyable_v<T>, bool> = true>
+ 	void				Read(Array<T, A> &outT)
+diff --git a/Jolt/Math/IsFinite.h b/Jolt/Math/IsFinite.h
+index fd5d2e9..ee19c1a 100644
+--- a/Jolt/Math/IsFinite.h
++++ b/Jolt/Math/IsFinite.h
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include <Jolt/Geometry/AABox.h>
++#include <Jolt/Math/Vector.h>
+ 
+ JPH_NAMESPACE_BEGIN
+ 
+@@ -15,6 +16,7 @@ JPH_INLINE bool					IsFinite(const Float3 &inV)			{ return IsFinite(inV.x) && Is
+ JPH_INLINE bool					IsFinite(Vec3Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()); }
+ JPH_INLINE bool					IsFinite(DVec3Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()); }
+ JPH_INLINE bool					IsFinite(Vec4Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()) && IsFinite(inV.GetW()); }
++JPH_INLINE bool					IsFinite(const Vector<2> &inV)		{ return IsFinite(inV[0]) && IsFinite(inV[1]); }
+ JPH_INLINE bool					IsFinite(Mat44Arg inV)				{ return IsFinite(inV.GetColumn4(0)) && IsFinite(inV.GetColumn4(1)) && IsFinite(inV.GetColumn4(2)) && IsFinite(inV.GetColumn4(3)); }
+ 
+ /// Check that a bounding box read from a stream is finite and has max >= min
+@@ -28,6 +30,18 @@ JPH_INLINE bool					IsFiniteCoordinate(Vec3Arg inV)		{ return IsFinite(inV) && i
+ JPH_INLINE bool					IsFiniteCoordinate(const Float3 &inV) { return IsFiniteCoordinate(Vec3(inV)); }
+ JPH_INLINE bool					IsFiniteCoordinate(DVec3Arg inV)	{ return IsFinite(inV) && abs(inV.GetX()) <= cMaxRestoredCoordinate && abs(inV.GetY()) <= cMaxRestoredCoordinate && abs(inV.GetZ()) <= cMaxRestoredCoordinate; }
+ 
++/// Check that an axis read from a stream is a unit vector
++JPH_INLINE bool					IsFiniteAndNormalized(Vec3Arg inV)	{ return IsFinite(inV) && inV.IsNormalized(1.0e-4f); }
++
++/// Check that two axis read from a stream are perpendicular unit vectors
++JPH_INLINE bool					IsFiniteAndPerpendicular(Vec3Arg inV1, Vec3Arg inV2) { return IsFiniteAndNormalized(inV1) && IsFiniteAndNormalized(inV2) && abs(inV1.Dot(inV2)) < 1.0e-3f; }
++
++/// Check that a velocity, a force, an impulse or an acceleration is finite and small enough for its squared length to be finite too, as the simulation clamps by length
++JPH_INLINE bool					IsFiniteWhenSquared(float inV)		{ return IsFinite(inV) && abs(inV) <= cLargeFloat; }
++JPH_INLINE bool					IsFiniteWhenSquared(Vec3Arg inV)	{ return IsFinite(inV) && inV.Abs().ReduceMax() <= cLargeFloat; }
++JPH_INLINE bool					IsFiniteWhenSquared(const Float3 &inV) { return IsFiniteWhenSquared(Vec3(inV)); }
++JPH_INLINE bool					IsFiniteWhenSquared(const Vector<2> &inV) { return IsFiniteWhenSquared(inV[0]) && IsFiniteWhenSquared(inV[1]); }
++
+ /// Check that a rotation read from a stream is a unit quaternion
+ JPH_INLINE bool					IsFiniteAndNormalized(QuatArg inV)	{ return IsFinite(inV.GetXYZW()) && inV.IsNormalized(); }
+ 
+diff --git a/Jolt/Physics/Body/Body.cpp b/Jolt/Physics/Body/Body.cpp
+index 3cd11a3..567ab4b 100644
+--- a/Jolt/Physics/Body/Body.cpp
++++ b/Jolt/Physics/Body/Body.cpp
+@@ -310,8 +310,8 @@ void Body::SaveState(StateRecorder &inStream) const
+ 
+ void Body::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mPosition);
+-	inStream.Read(mRotation);
++	inStream.ReadPosition(mPosition);
++	inStream.ReadRotation(mRotation);
+ 
+ 	if (mMotionProperties != nullptr)
+ 	{
+diff --git a/Jolt/Physics/Body/BodyManager.cpp b/Jolt/Physics/Body/BodyManager.cpp
+index 1c93df2..cadedc1 100644
+--- a/Jolt/Physics/Body/BodyManager.cpp
++++ b/Jolt/Physics/Body/BodyManager.cpp
+@@ -733,9 +733,22 @@ void BodyManager::SaveState(StateRecorder &inStream, const StateRecorderFilter *
+ 	}
+ }
+ 
++/// A body that is not active has no velocity, see Body::ValidateMotion
++static void sRestoreRest(Body &ioBody, StateRecorder &inStream)
++{
++	MotionProperties *mp = ioBody.GetMotionPropertiesUnchecked();
++	if (mp != nullptr && !(mp->GetLinearVelocity().IsNearZero() && mp->GetAngularVelocity().IsNearZero()))
++	{
++		mp->SetLinearVelocity(Vec3::sZero());
++		mp->SetAngularVelocity(Vec3::sZero());
++		inStream.SetFoundInvalidState();
++	}
++}
++
+ bool BodyManager::RestoreState(StateRecorder &inStream)
+ {
+ 	BodyIDVector bodies_to_activate, bodies_to_deactivate;
++	bool success = true;
+ 
+ 	{
+ 		LockAllBodies();
+@@ -790,15 +803,16 @@ bool BodyManager::RestoreState(StateRecorder &inStream)
+ 			{
+ 				BodyID body_id;
+ 				inStream.Read(body_id);
+-				Body *b = TryGetBody(body_id);
+-				if (b == nullptr)
++				bool is_active = false;
++				inStream.Read(is_active);
++				Body *b = inStream.IsEOF() || inStream.IsFailed()? nullptr : TryGetBody(body_id);
++				if (b == nullptr // Restoring state for non-existing body
++					|| !b->IsInBroadPhase() // Only bodies in the broad phase are saved
++					|| (is_active && b->IsStatic())) // Static bodies can't be active
+ 				{
+-					JPH_ASSERT(false, "Restoring state for non-existing body");
+-					UnlockAllBodies();
+-					return false;
++					success = false;
++					break;
+ 				}
+-				bool is_active;
+-				inStream.Read(is_active);
+ 				if (is_active != b->IsActive())
+ 				{
+ 					if (is_active)
+@@ -807,6 +821,8 @@ bool BodyManager::RestoreState(StateRecorder &inStream)
+ 						bodies_to_deactivate.push_back(body_id);
+ 				}
+ 				b->RestoreState(inStream);
++				if (!is_active)
++					sRestoreRest(*b, inStream);
+ 			}
+ 		}
+ 
+@@ -819,17 +835,23 @@ bool BodyManager::RestoreState(StateRecorder &inStream)
+ 		for (BodyID body_id : bodies_to_activate)
+ 		{
+ 			Body *body = TryGetBody(body_id);
+-			AddBodyToActiveBodies(*body);
++			if (body->IsActive())
++				success = false; // Body was stored more than once
++			else
++				AddBodyToActiveBodies(*body);
+ 		}
+ 
+ 		for (BodyID body_id : bodies_to_deactivate)
+ 		{
+ 			Body *body = TryGetBody(body_id);
+-			RemoveBodyFromActiveBodies(*body);
++			if (body->IsActive())
++				RemoveBodyFromActiveBodies(*body);
++			else
++				success = false; // Body was stored more than once
+ 		}
+ 	}
+ 
+-	return true;
++	return success;
+ }
+ 
+ void BodyManager::SaveBodyState(const Body &inBody, StateRecorder &inStream) const
+@@ -846,6 +868,16 @@ void BodyManager::RestoreBodyState(Body &ioBody, StateRecorder &inStream)
+ 
+ 	ioBody.RestoreState(inStream);
+ 
++	if (!is_active)
++		sRestoreRest(ioBody, inStream);
++
++	if (is_active && (ioBody.IsStatic() || !ioBody.IsInBroadPhase()))
++	{
++		// This body can't be active
++		inStream.SetFoundInvalidState();
++		return;
++	}
++
+ 	if (is_active != ioBody.IsActive())
+ 	{
+ 		UniqueLock lock(mActiveBodiesMutex JPH_IF_ENABLE_ASSERTS(, this, EPhysicsLockTypes::ActiveBodiesList));
+diff --git a/Jolt/Physics/Body/MotionProperties.cpp b/Jolt/Physics/Body/MotionProperties.cpp
+index 96aba17..33eef6d 100644
+--- a/Jolt/Physics/Body/MotionProperties.cpp
++++ b/Jolt/Physics/Body/MotionProperties.cpp
+@@ -77,10 +77,19 @@ void MotionProperties::SaveState(StateRecorder &inStream) const
+ 
+ void MotionProperties::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mLinearVelocity);
+-	inStream.Read(mAngularVelocity);
+-	inStream.Read(mForce);
+-	inStream.Read(mTorque);
++	inStream.ReadVelocity(mLinearVelocity);
++	inStream.ReadVelocity(mAngularVelocity);
++	inStream.ReadVelocity(mForce);
++	inStream.ReadVelocity(mTorque);
++
++	// The accelerations that the forces cause need to be usable too
++	if (!IsFiniteWhenSquared(mInvMass * GetAccumulatedForce())
++		|| !IsFiniteWhenSquared(mInvInertiaDiagonal.ReduceMax() * GetAccumulatedTorque()))
++	{
++		ResetForce();
++		ResetTorque();
++		inStream.SetFoundInvalidState();
++	}
+ #ifdef JPH_DOUBLE_PRECISION
+ 	inStream.Read(mSleepTestOffset);
+ #endif // JPH_DOUBLE_PRECISION
+diff --git a/Jolt/Physics/Character/CharacterBase.cpp b/Jolt/Physics/Character/CharacterBase.cpp
+index d314250..166d977 100644
+--- a/Jolt/Physics/Character/CharacterBase.cpp
++++ b/Jolt/Physics/Character/CharacterBase.cpp
+@@ -49,9 +49,9 @@ void CharacterBase::RestoreState(StateRecorder &inStream)
+ 	inStream.Read(mGroundState);
+ 	inStream.Read(mGroundBodyID);
+ 	inStream.Read(mGroundBodySubShapeID);
+-	inStream.Read(mGroundPosition);
+-	inStream.Read(mGroundNormal);
+-	inStream.Read(mGroundVelocity);
++	inStream.ReadPosition(mGroundPosition);
++	inStream.ReadFinite(mGroundNormal);
++	inStream.ReadVelocity(mGroundVelocity);
+ 	mGroundUserData = 0; // Cannot restore user data
+ 	mGroundMaterial = PhysicsMaterial::sDefault; // Cannot restore material
+ }
+diff --git a/Jolt/Physics/Character/CharacterVirtual.cpp b/Jolt/Physics/Character/CharacterVirtual.cpp
+index a6b6ddd..95bd1a8 100644
+--- a/Jolt/Physics/Character/CharacterVirtual.cpp
++++ b/Jolt/Physics/Character/CharacterVirtual.cpp
+@@ -1926,12 +1926,12 @@ void CharacterContact::RestoreState(StateRecorder &inStream)
+ {
+ 	CharacterContactKey::RestoreState(inStream);
+ 
+-	inStream.Read(mPosition);
+-	inStream.Read(mLinearVelocity);
+-	inStream.Read(mContactNormal);
+-	inStream.Read(mSurfaceNormal);
+-	inStream.Read(mDistance);
+-	inStream.Read(mFraction);
++	inStream.ReadPosition(mPosition);
++	inStream.ReadVelocity(mLinearVelocity);
++	inStream.ReadFinite(mContactNormal);
++	inStream.ReadFinite(mSurfaceNormal);
++	inStream.ReadFinite(mDistance);
++	inStream.ReadFinite(mFraction);
+ 	inStream.Read(mMotionTypeB);
+ 	inStream.Read(mIsSensorB);
+ 	inStream.Read(mHadCollision);
+@@ -1967,10 +1967,10 @@ void CharacterVirtual::RestoreState(StateRecorder &inStream)
+ {
+ 	CharacterBase::RestoreState(inStream);
+ 
+-	inStream.Read(mPosition);
+-	inStream.Read(mRotation);
+-	inStream.Read(mLinearVelocity);
+-	inStream.Read(mLastDeltaTime);
++	inStream.ReadPosition(mPosition);
++	inStream.ReadRotation(mRotation);
++	inStream.ReadVelocity(mLinearVelocity);
++	inStream.ReadFinite(mLastDeltaTime);
+ 	inStream.Read(mMaxHitsExceeded);
+ 
+ 	// When validating remove contacts that don't have collision since we didn't save them
+@@ -1981,9 +1981,20 @@ void CharacterVirtual::RestoreState(StateRecorder &inStream)
+ 
+ 	uint32 num_contacts = (uint32)mActiveContacts.size();
+ 	inStream.Read(num_contacts);
++	size_t old_num_contacts = mActiveContacts.size(); // The existing contacts are used for validation
++	for (uint32 i = 0; i < num_contacts; ++i)
++	{
++		// Grow with the data that is read so that a corrupt number doesn't turn into an allocation of that size
++		if (i >= old_num_contacts)
++			mActiveContacts.emplace_back();
++		mActiveContacts[i].RestoreState(inStream);
++		if (inStream.IsEOF() || inStream.IsFailed())
++		{
++			num_contacts = i;
++			inStream.SetFoundInvalidState();
++		}
++	}
+ 	mActiveContacts.resize(num_contacts);
+-	for (CharacterContact &c : mActiveContacts)
+-		c.RestoreState(inStream);
+ }
+ 
+ CharacterVirtualSettings CharacterVirtual::GetCharacterVirtualSettings() const
+diff --git a/Jolt/Physics/Constraints/ConeConstraint.cpp b/Jolt/Physics/Constraints/ConeConstraint.cpp
+index 9889fa6..ad55f3a 100644
+--- a/Jolt/Physics/Constraints/ConeConstraint.cpp
++++ b/Jolt/Physics/Constraints/ConeConstraint.cpp
+@@ -211,7 +211,7 @@ void ConeConstraint::RestoreState(StateRecorder &inStream)
+ 
+ 	mPointConstraintPart.RestoreState(inStream);
+ 	mAngleConstraintPart.RestoreState(inStream);
+-	inStream.Read(mWorldSpaceRotationAxis);
++	inStream.ReadFinite(mWorldSpaceRotationAxis);
+ }
+ 
+ Ref<ConstraintSettings> ConeConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/Constraints/ConstraintManager.cpp b/Jolt/Physics/Constraints/ConstraintManager.cpp
+index 509bddb..eb013ec 100644
+--- a/Jolt/Physics/Constraints/ConstraintManager.cpp
++++ b/Jolt/Physics/Constraints/ConstraintManager.cpp
+@@ -272,13 +272,10 @@ bool ConstraintManager::RestoreState(StateRecorder &inStream)
+ 
+ 		for (uint32 idx = 0; idx < num_constraints; ++idx)
+ 		{
+-			uint32 constraint_index;
++			uint32 constraint_index = 0;
+ 			inStream.Read(constraint_index);
+-			if (mConstraints.size() <= constraint_index)
+-			{
+-				JPH_ASSERT(false, "Restoring state for non-existing constraint");
+-				return false;
+-			}
++			if (inStream.IsEOF() || inStream.IsFailed() || mConstraints.size() <= constraint_index)
++				return false; // Restoring state for non-existing constraint
+ 			mConstraints[constraint_index]->RestoreState(inStream);
+ 		}
+ 	}
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h
+index 77461f3..eafba6e 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/AngleConstraintPart.h
+@@ -269,7 +269,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/AxisConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/AxisConstraintPart.h
+index 5f113ff..255483a 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/AxisConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/AxisConstraintPart.h
+@@ -375,7 +375,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/DualAxisConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/DualAxisConstraintPart.h
+index c0ebe5a..2a8e5a9 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/DualAxisConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/DualAxisConstraintPart.h
+@@ -257,7 +257,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/GearConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/GearConstraintPart.h
+index 21627c8..251513e 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/GearConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/GearConstraintPart.h
+@@ -182,7 +182,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/HingeRotationConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/HingeRotationConstraintPart.h
+index 5f566f7..ce22f83 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/HingeRotationConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/HingeRotationConstraintPart.h
+@@ -204,7 +204,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/IndependentAxisConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/IndependentAxisConstraintPart.h
+index af835f6..98a9bce 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/IndependentAxisConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/IndependentAxisConstraintPart.h
+@@ -231,7 +231,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/PointConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/PointConstraintPart.h
+index f9e86b8..a647617 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/PointConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/PointConstraintPart.h
+@@ -224,7 +224,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/RackAndPinionConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/RackAndPinionConstraintPart.h
+index 0090a6d..682610e 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/RackAndPinionConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/RackAndPinionConstraintPart.h
+@@ -183,7 +183,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/RotationEulerConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/RotationEulerConstraintPart.h
+index 387c0d9..7a50615 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/RotationEulerConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/RotationEulerConstraintPart.h
+@@ -270,7 +270,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ConstraintPart/RotationQuatConstraintPart.h b/Jolt/Physics/Constraints/ConstraintPart/RotationQuatConstraintPart.h
+index a4675a5..d624a1a 100644
+--- a/Jolt/Physics/Constraints/ConstraintPart/RotationQuatConstraintPart.h
++++ b/Jolt/Physics/Constraints/ConstraintPart/RotationQuatConstraintPart.h
+@@ -232,7 +232,7 @@ public:
+ 	/// Restore state of this constraint part
+ 	void						RestoreState(StateRecorder &inStream)
+ 	{
+-		inStream.Read(mTotalLambda);
++		inStream.ReadVelocity(mTotalLambda);
+ 	}
+ 
+ private:
+diff --git a/Jolt/Physics/Constraints/ContactConstraintManager.cpp b/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+index 7bc0140..7521d06 100644
+--- a/Jolt/Physics/Constraints/ContactConstraintManager.cpp
++++ b/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+@@ -247,6 +247,14 @@ void ContactConstraintManager::CachedContactPoint::RestoreState(StateRecorder &i
+ 	inStream.Read(mPosition1);
+ 	inStream.Read(mPosition2);
+ 	inStream.Read(mNonPenetrationLambda);
++
++	// The memory of a new contact is not initialized, so there is no previous value to fall back to
++	if (!IsFiniteCoordinate(mPosition1) || !IsFiniteCoordinate(mPosition2) || !IsFiniteWhenSquared(mNonPenetrationLambda))
++	{
++		mPosition1 = mPosition2 = Float3(0, 0, 0);
++		mNonPenetrationLambda = 0.0f;
++		inStream.SetFoundInvalidState();
++	}
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////////////////
+@@ -265,6 +273,14 @@ void ContactConstraintManager::CachedManifold::RestoreState(StateRecorder &inStr
+ 	inStream.Read(mContactNormal);
+ 	inStream.Read(mFrictionLambda);
+ 	inStream.Read(mAngularFrictionLambda);
++
++	if (!IsFiniteAndNormalized(Vec3(mContactNormal)) || !IsFiniteWhenSquared(mFrictionLambda) || !IsFiniteWhenSquared(mAngularFrictionLambda))
++	{
++		mContactNormal = Float3(0, 1, 0);
++		mFrictionLambda = Vector<2>::sZero();
++		mAngularFrictionLambda = 0.0f;
++		inStream.SetFoundInvalidState();
++	}
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////////////////
+@@ -281,6 +297,12 @@ void ContactConstraintManager::CachedBodyPair::RestoreState(StateRecorder &inStr
+ {
+ 	inStream.Read(mDeltaPosition);
+ 	inStream.Read(mDeltaRotation);
++
++	if (!IsFinite(mDeltaPosition) || !IsFinite(mDeltaRotation))
++	{
++		mDeltaPosition = mDeltaRotation = Float3(0, 0, 0);
++		inStream.SetFoundInvalidState();
++	}
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////////////////
+@@ -557,7 +579,7 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 		inReadCache.GetAllBodyPairsSorted(all_bp);
+ 
+ 	// Read amount of body pairs
+-	uint32 num_body_pairs;
++	uint32 num_body_pairs = 0;
+ 	if (inStream.IsValidating())
+ 		num_body_pairs = uint32(all_bp.size());
+ 	inStream.Read(num_body_pairs);
+@@ -570,12 +592,23 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 		if (inStream.IsValidating() && i < all_bp.size())
+ 			body_pair_key = all_bp[i]->GetKey();
+ 		inStream.Read(body_pair_key);
++		if (inStream.IsEOF() || inStream.IsFailed())
++		{
++			success = false;
++			break;
++		}
+ 
+ 		// Check if we want to restore this contact
+ 		if (inFilter == nullptr || inFilter->ShouldRestoreContact(body_pair_key.mBodyA, body_pair_key.mBodyB))
+ 		{
+ 			// Create new entry for this body pair
+ 			uint64 body_pair_hash = body_pair_key.GetHash();
++			if (mCachedBodyPairs.Find(body_pair_key, body_pair_hash) != nullptr)
++			{
++				// Every body pair is stored once
++				success = false;
++				break;
++			}
+ 			BPKeyValue *bp_kv = Create(contact_allocator, body_pair_key, body_pair_hash);
+ 			if (bp_kv == nullptr)
+ 			{
+@@ -617,6 +650,15 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 					num_contact_points = all_m[j]->GetValue().mNumContactPoints;
+ 				inStream.Read(num_contact_points);
+ 
++				// Every manifold is stored once and has a limited number of points
++				if (inStream.IsEOF() || inStream.IsFailed()
++					|| num_contact_points > MaxContactPoints
++					|| mCachedManifolds.Find(sub_shape_key, sub_shape_key_hash) != nullptr)
++				{
++					success = false;
++					break;
++				}
++
+ 				// Read manifold
+ 				MKeyValue *m_kv = Create(contact_allocator, sub_shape_key, sub_shape_key_hash, num_contact_points);
+ 				if (m_kv == nullptr)
+@@ -640,6 +682,8 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 					cm.mContactPoints[k].RestoreState(inStream);
+ 			}
+ 			bp.mFirstCachedManifold = handle;
++			if (!success)
++				break;
+ 		}
+ 		else
+ 		{
+@@ -652,13 +696,20 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 			{
+ 				SubShapeIDPair sub_shape_key;
+ 				inStream.Read(sub_shape_key);
+-				uint16 num_contact_points;
++				uint16 num_contact_points = 0;
+ 				inStream.Read(num_contact_points);
++				if (inStream.IsEOF() || inStream.IsFailed() || num_contact_points > MaxContactPoints)
++				{
++					success = false;
++					break;
++				}
+ 				CachedManifold cm;
+ 				cm.RestoreState(inStream);
+ 				for (uint32 k = 0; k < num_contact_points; ++k)
+ 					cm.mContactPoints[0].RestoreState(inStream);
+ 			}
++			if (!success)
++				break;
+ 		}
+ 	}
+ 
+@@ -668,10 +719,11 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 		inReadCache.GetAllCCDManifoldsSorted(all_m);
+ 
+ 	// Read amount of CCD manifolds
+-	uint32 num_manifolds;
++	uint32 num_manifolds = 0;
+ 	if (inStream.IsValidating())
+ 		num_manifolds = uint32(all_m.size());
+-	inStream.Read(num_manifolds);
++	if (success) // Otherwise we don't know where in the stream we are
++		inStream.Read(num_manifolds);
+ 
+ 	for (uint32 j = 0; j < num_manifolds; ++j)
+ 	{
+@@ -680,12 +732,23 @@ bool ContactConstraintManager::ManifoldCache::RestoreState(const ManifoldCache &
+ 		if (inStream.IsValidating() && j < all_m.size())
+ 			sub_shape_key = all_m[j]->GetKey();
+ 		inStream.Read(sub_shape_key);
++		if (inStream.IsEOF() || inStream.IsFailed())
++		{
++			success = false;
++			break;
++		}
+ 
+ 		// Check if we want to restore this contact
+ 		if (inFilter == nullptr || inFilter->ShouldRestoreContact(sub_shape_key.GetBody1ID(), sub_shape_key.GetBody2ID()))
+ 		{
+ 			// Create CCD manifold
+ 			uint64 sub_shape_key_hash = sub_shape_key.GetHash();
++			if (mCachedManifolds.Find(sub_shape_key, sub_shape_key_hash) != nullptr)
++			{
++				// Every manifold is stored once
++				success = false;
++				break;
++			}
+ 			MKeyValue *m_kv = Create(contact_allocator, sub_shape_key, sub_shape_key_hash, 0);
+ 			if (m_kv == nullptr)
+ 			{
+diff --git a/Jolt/Physics/Constraints/DistanceConstraint.cpp b/Jolt/Physics/Constraints/DistanceConstraint.cpp
+index fee8aed..70fdf01 100644
+--- a/Jolt/Physics/Constraints/DistanceConstraint.cpp
++++ b/Jolt/Physics/Constraints/DistanceConstraint.cpp
+@@ -247,7 +247,7 @@ void DistanceConstraint::RestoreState(StateRecorder &inStream)
+ 	TwoBodyConstraint::RestoreState(inStream);
+ 
+ 	mAxisConstraint.RestoreState(inStream);
+-	inStream.Read(mWorldSpaceNormal);
++	inStream.ReadFinite(mWorldSpaceNormal);
+ }
+ 
+ Ref<ConstraintSettings> DistanceConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/Constraints/HingeConstraint.cpp b/Jolt/Physics/Constraints/HingeConstraint.cpp
+index 9977c7e..d143d8a 100644
+--- a/Jolt/Physics/Constraints/HingeConstraint.cpp
++++ b/Jolt/Physics/Constraints/HingeConstraint.cpp
+@@ -414,8 +414,8 @@ void HingeConstraint::RestoreState(StateRecorder &inStream)
+ 	mRotationLimitsConstraintPart.RestoreState(inStream);
+ 
+ 	inStream.Read(mMotorState);
+-	inStream.Read(mTargetAngularVelocity);
+-	inStream.Read(mTargetAngle);
++	inStream.ReadFinite(mTargetAngularVelocity);
++	inStream.ReadFinite(mTargetAngle);
+ }
+ 
+ 
+diff --git a/Jolt/Physics/Constraints/PathConstraint.cpp b/Jolt/Physics/Constraints/PathConstraint.cpp
+index 92bbc61..04cc217 100644
+--- a/Jolt/Physics/Constraints/PathConstraint.cpp
++++ b/Jolt/Physics/Constraints/PathConstraint.cpp
+@@ -443,12 +443,18 @@ void PathConstraint::RestoreState(StateRecorder &inStream)
+ 	mHingeConstraintPart.RestoreState(inStream);
+ 	mRotationConstraintPart.RestoreState(inStream);
+ 
+-	inStream.Read(mMaxFrictionForce);
++	inStream.ReadFinite(mMaxFrictionForce);
+ 	inStream.Read(mPositionMotorSettings);
+ 	inStream.Read(mPositionMotorState);
+-	inStream.Read(mTargetVelocity);
+-	inStream.Read(mTargetPathFraction);
+-	inStream.Read(mPathFraction);
++	inStream.ReadFinite(mTargetVelocity);
++	inStream.ReadFinite(mTargetPathFraction);
++	// The fraction determines which points of the path are used
++	float path_fraction = mPathFraction;
++	inStream.Read(path_fraction);
++	if (IsFinite(path_fraction) && mPath != nullptr && path_fraction >= 0.0f && path_fraction <= mPath->GetPathMaxFraction())
++		mPathFraction = path_fraction;
++	else
++		inStream.SetFoundInvalidState();
+ }
+ 
+ Ref<ConstraintSettings> PathConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/Constraints/PulleyConstraint.cpp b/Jolt/Physics/Constraints/PulleyConstraint.cpp
+index 9d15c1d..82b51ee 100644
+--- a/Jolt/Physics/Constraints/PulleyConstraint.cpp
++++ b/Jolt/Physics/Constraints/PulleyConstraint.cpp
+@@ -231,8 +231,8 @@ void PulleyConstraint::RestoreState(StateRecorder &inStream)
+ 	TwoBodyConstraint::RestoreState(inStream);
+ 
+ 	mIndependentAxisConstraintPart.RestoreState(inStream);
+-	inStream.Read(mWorldSpaceNormal1);
+-	inStream.Read(mWorldSpaceNormal2);
++	inStream.ReadFinite(mWorldSpaceNormal1);
++	inStream.ReadFinite(mWorldSpaceNormal2);
+ }
+ 
+ Ref<ConstraintSettings> PulleyConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/Constraints/SixDOFConstraint.cpp b/Jolt/Physics/Constraints/SixDOFConstraint.cpp
+index 89b2490..16c7aa9 100644
+--- a/Jolt/Physics/Constraints/SixDOFConstraint.cpp
++++ b/Jolt/Physics/Constraints/SixDOFConstraint.cpp
+@@ -889,10 +889,10 @@ void SixDOFConstraint::RestoreState(StateRecorder &inStream)
+ 		c.RestoreState(inStream);
+ 
+ 	inStream.Read(mMotorState);
+-	inStream.Read(mTargetVelocity);
+-	inStream.Read(mTargetAngularVelocity);
+-	inStream.Read(mTargetPosition);
+-	inStream.Read(mTargetOrientation);
++	inStream.ReadFinite(mTargetVelocity);
++	inStream.ReadFinite(mTargetAngularVelocity);
++	inStream.ReadFinite(mTargetPosition);
++	inStream.ReadRotation(mTargetOrientation);
+ 
+ 	CacheTranslationMotorActive();
+ 	CacheRotationMotorActive();
+diff --git a/Jolt/Physics/Constraints/SliderConstraint.cpp b/Jolt/Physics/Constraints/SliderConstraint.cpp
+index da1b410..59e224b 100644
+--- a/Jolt/Physics/Constraints/SliderConstraint.cpp
++++ b/Jolt/Physics/Constraints/SliderConstraint.cpp
+@@ -462,8 +462,8 @@ void SliderConstraint::RestoreState(StateRecorder &inStream)
+ 	mPositionLimitsConstraintPart.RestoreState(inStream);
+ 
+ 	inStream.Read(mMotorState);
+-	inStream.Read(mTargetVelocity);
+-	inStream.Read(mTargetPosition);
++	inStream.ReadFinite(mTargetVelocity);
++	inStream.ReadFinite(mTargetPosition);
+ }
+ 
+ Ref<ConstraintSettings> SliderConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/Constraints/SwingTwistConstraint.cpp b/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
+index bf57a92..bd66ad1 100644
+--- a/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
++++ b/Jolt/Physics/Constraints/SwingTwistConstraint.cpp
+@@ -517,8 +517,8 @@ void SwingTwistConstraint::RestoreState(StateRecorder &inStream)
+ 
+ 	inStream.Read(mSwingMotorState);
+ 	inStream.Read(mTwistMotorState);
+-	inStream.Read(mTargetAngularVelocity);
+-	inStream.Read(mTargetOrientation);
++	inStream.ReadFinite(mTargetAngularVelocity);
++	inStream.ReadRotation(mTargetOrientation);
+ }
+ 
+ Ref<ConstraintSettings> SwingTwistConstraint::GetConstraintSettings() const
+diff --git a/Jolt/Physics/PhysicsSystem.cpp b/Jolt/Physics/PhysicsSystem.cpp
+index 6cf2b07..34dd307 100644
+--- a/Jolt/Physics/PhysicsSystem.cpp
++++ b/Jolt/Physics/PhysicsSystem.cpp
+@@ -2892,8 +2892,8 @@ bool PhysicsSystem::RestoreState(StateRecorder &inStream, const StateRecorderFil
+ 
+ 	if (uint8(state) & uint8(EStateRecorderState::Global))
+ 	{
+-		inStream.Read(mPreviousStepDeltaTime);
+-		inStream.Read(mGravity);
++		inStream.ReadFinite(mPreviousStepDeltaTime);
++		inStream.ReadVelocity(mGravity);
+ 	}
+ 
+ 	if (uint8(state) & uint8(EStateRecorderState::Bodies))
+@@ -2925,7 +2925,7 @@ bool PhysicsSystem::RestoreState(StateRecorder &inStream, const StateRecorderFil
+ 			return false;
+ 	}
+ 
+-	return true;
++	return !inStream.FoundInvalidState();
+ }
+ 
+ void PhysicsSystem::SaveBodyState(const Body &inBody, StateRecorder &inStream) const
+diff --git a/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp b/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
+index cfb95e2..22fc717 100644
+--- a/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
++++ b/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
+@@ -1478,14 +1478,14 @@ void SoftBodyMotionProperties::RestoreState(StateRecorder &inStream)
+ 
+ 	for (Vertex &v : mVertices)
+ 	{
+-		inStream.Read(v.mPosition);
+-		inStream.Read(v.mVelocity);
++		inStream.ReadPosition(v.mPosition);
++		inStream.ReadVelocity(v.mVelocity);
+ 	}
+ 
+ 	for (RodState &r : mRodStates)
+ 	{
+-		inStream.Read(r.mRotation);
+-		inStream.Read(r.mAngularVelocity);
++		inStream.ReadRotation(r.mRotation);
++		inStream.ReadVelocity(r.mAngularVelocity);
+ 	}
+ 
+ 	for (SkinState &s : mSkinState)
+@@ -1495,10 +1495,16 @@ void SoftBodyMotionProperties::RestoreState(StateRecorder &inStream)
+ 		inStream.Read(s.mNormal);
+ 	}
+ 
+-	inStream.Read(mLocalBounds.mMin);
+-	inStream.Read(mLocalBounds.mMax);
+-	inStream.Read(mLocalPredictedBounds.mMin);
+-	inStream.Read(mLocalPredictedBounds.mMax);
++	inStream.ReadPosition(mLocalBounds.mMin);
++	inStream.ReadPosition(mLocalBounds.mMax);
++	inStream.ReadPosition(mLocalPredictedBounds.mMin);
++	inStream.ReadPosition(mLocalPredictedBounds.mMax);
++	for (AABox *box : { &mLocalBounds, &mLocalPredictedBounds })
++		if (!box->IsValid())
++		{
++			*box = AABox::sFromTwoPoints(box->mMin, box->mMax);
++			inStream.SetFoundInvalidState();
++		}
+ }
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/StateRecorder.h b/Jolt/Physics/StateRecorder.h
+index c3bd477..9638329 100644
+--- a/Jolt/Physics/StateRecorder.h
++++ b/Jolt/Physics/StateRecorder.h
+@@ -6,6 +6,7 @@
+ 
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
++#include <Jolt/Math/IsFinite.h>
+ 
+ JPH_NAMESPACE_BEGIN
+ 
+@@ -128,9 +129,62 @@ public:
+ 	void				SetIsLastPart(bool inIsLastPart)							{ mIsLastPart = inIsLastPart; }
+ 	bool				IsLastPart() const											{ return mIsLastPart; }
+ 
++	/// While restoring, a value that the simulation can't work with is not applied and is reported through this function. PhysicsSystem::RestoreState returns false in this case.
++	/// The simulation can still be used but it is in neither the old nor the recorded state.
++	void				SetFoundInvalidState()										{ mFoundInvalidState = true; }
++	bool				FoundInvalidState() const									{ return mFoundInvalidState; }
++
++	/// Read a value that has to be finite. If it isn't, ioValue keeps its value and the state is marked as invalid.
++	template <class T>
++	void				ReadFinite(T &ioValue)
++	{
++		T value = ioValue; // Initialize to previous value for validation
++		Read(value);
++		if (IsFinite(value))
++			ioValue = value;
++		else
++			SetFoundInvalidState();
++	}
++
++	/// Read a position. If it is one that the broad phase can't work with, ioValue keeps its value and the state is marked as invalid.
++	template <class T>
++	void				ReadPosition(T &ioValue)
++	{
++		T value = ioValue; // Initialize to previous value for validation
++		Read(value);
++		if (IsFiniteCoordinate(value))
++			ioValue = value;
++		else
++			SetFoundInvalidState();
++	}
++
++	/// Read a velocity, force, impulse or acceleration. If its squared length isn't finite, ioValue keeps its value and the state is marked as invalid.
++	template <class T>
++	void				ReadVelocity(T &ioValue)
++	{
++		T value = ioValue; // Initialize to previous value for validation
++		Read(value);
++		if (IsFiniteWhenSquared(value))
++			ioValue = value;
++		else
++			SetFoundInvalidState();
++	}
++
++	/// Read a rotation. If it isn't a unit quaternion, ioValue keeps its value and the state is marked as invalid.
++	void				ReadRotation(Quat &ioValue)
++	{
++		Quat value = ioValue; // Initialize to previous value for validation
++		Read(value);
++		if (IsFiniteAndNormalized(value))
++			ioValue = value;
++		else
++			SetFoundInvalidState();
++	}
++
+ private:
+ 	bool				mIsValidating = false;
+ 	bool				mIsLastPart = true;
++	bool				mFoundInvalidState = false;
+ };
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Vehicle/TrackedVehicleController.cpp b/Jolt/Physics/Vehicle/TrackedVehicleController.cpp
+index 69acaa6..ac6a01f 100644
+--- a/Jolt/Physics/Vehicle/TrackedVehicleController.cpp
++++ b/Jolt/Physics/Vehicle/TrackedVehicleController.cpp
+@@ -522,10 +522,10 @@ void TrackedVehicleController::SaveState(StateRecorder &inStream) const
+ 
+ void TrackedVehicleController::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mForwardInput);
+-	inStream.Read(mLeftRatio);
+-	inStream.Read(mRightRatio);
+-	inStream.Read(mBrakeInput);
++	inStream.ReadFinite(mForwardInput);
++	inStream.ReadFinite(mLeftRatio);
++	inStream.ReadFinite(mRightRatio);
++	inStream.ReadFinite(mBrakeInput);
+ 
+ 	mEngine.RestoreState(inStream);
+ 	mTransmission.RestoreState(inStream);
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.cpp b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+index cf961ec..cd51b21 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.cpp
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+@@ -678,13 +678,13 @@ void VehicleConstraint::RestoreState(StateRecorder &inStream)
+ 
+ 	for (Wheel *w : mWheels)
+ 	{
+-		inStream.Read(w->mAngularVelocity);
+-		inStream.Read(w->mAngle);
++		inStream.ReadFinite(w->mAngularVelocity);
++		inStream.ReadFinite(w->mAngle);
+ 		inStream.Read(w->mContactBodyID);
+-		inStream.Read(w->mContactPosition);
+-		inStream.Read(w->mContactNormal);
+-		inStream.Read(w->mContactLateral);
+-		inStream.Read(w->mSuspensionLength);
++		inStream.ReadFinite(w->mContactPosition);
++		inStream.ReadFinite(w->mContactNormal);
++		inStream.ReadFinite(w->mContactLateral);
++		inStream.ReadFinite(w->mSuspensionLength);
+ 		w->mContactBody = nullptr; // No longer valid
+ 
+ 		w->mSuspensionPart.RestoreState(inStream);
+@@ -693,7 +693,7 @@ void VehicleConstraint::RestoreState(StateRecorder &inStream)
+ 		w->mLateralPart.RestoreState(inStream);
+ 	}
+ 
+-	inStream.Read(mPitchRollRotationAxis);
++	inStream.ReadFinite(mPitchRollRotationAxis);
+ 	mPitchRollPart.RestoreState(inStream);
+ 	inStream.Read(mCurrentStep);
+ }
+diff --git a/Jolt/Physics/Vehicle/VehicleEngine.cpp b/Jolt/Physics/Vehicle/VehicleEngine.cpp
+index 214baea..91306ad 100644
+--- a/Jolt/Physics/Vehicle/VehicleEngine.cpp
++++ b/Jolt/Physics/Vehicle/VehicleEngine.cpp
+@@ -122,7 +122,7 @@ void VehicleEngine::SaveState(StateRecorder &inStream) const
+ 
+ void VehicleEngine::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mCurrentRPM);
++	inStream.ReadFinite(mCurrentRPM);
+ }
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Vehicle/VehicleTrack.cpp b/Jolt/Physics/Vehicle/VehicleTrack.cpp
+index 3bef2e8..13d86e7 100644
+--- a/Jolt/Physics/Vehicle/VehicleTrack.cpp
++++ b/Jolt/Physics/Vehicle/VehicleTrack.cpp
+@@ -46,7 +46,7 @@ void VehicleTrack::SaveState(StateRecorder &inStream) const
+ 
+ void VehicleTrack::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mAngularVelocity);
++	inStream.ReadFinite(mAngularVelocity);
+ }
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Vehicle/VehicleTransmission.cpp b/Jolt/Physics/Vehicle/VehicleTransmission.cpp
+index 43336a5..7c53e0d 100644
+--- a/Jolt/Physics/Vehicle/VehicleTransmission.cpp
++++ b/Jolt/Physics/Vehicle/VehicleTransmission.cpp
+@@ -149,11 +149,16 @@ void VehicleTransmission::SaveState(StateRecorder &inStream) const
+ 
+ void VehicleTransmission::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mCurrentGear);
+-	inStream.Read(mClutchFriction);
+-	inStream.Read(mGearSwitchTimeLeft);
+-	inStream.Read(mClutchReleaseTimeLeft);
+-	inStream.Read(mGearSwitchLatencyTimeLeft);
++	int current_gear = mCurrentGear; // Initialize to previous value for validation
++	inStream.Read(current_gear);
++	if (current_gear >= -int(mReverseGearRatios.size()) && current_gear <= int(mGearRatios.size()))
++		mCurrentGear = current_gear;
++	else
++		inStream.SetFoundInvalidState();
++	inStream.ReadFinite(mClutchFriction);
++	inStream.ReadFinite(mGearSwitchTimeLeft);
++	inStream.ReadFinite(mClutchReleaseTimeLeft);
++	inStream.ReadFinite(mGearSwitchLatencyTimeLeft);
+ }
+ 
+ JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+index 8f9448e..a619e0f 100644
+--- a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
++++ b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+@@ -838,11 +838,11 @@ void WheeledVehicleController::SaveState(StateRecorder &inStream) const
+ 
+ void WheeledVehicleController::RestoreState(StateRecorder &inStream)
+ {
+-	inStream.Read(mForwardInput);
+-	inStream.Read(mRightInput);
+-	inStream.Read(mBrakeInput);
+-	inStream.Read(mHandBrakeInput);
+-	inStream.Read(mPreviousDeltaTime);
++	inStream.ReadFinite(mForwardInput);
++	inStream.ReadFinite(mRightInput);
++	inStream.ReadFinite(mBrakeInput);
++	inStream.ReadFinite(mHandBrakeInput);
++	inStream.ReadFinite(mPreviousDeltaTime);
+ 
+ 	mEngine.RestoreState(inStream);
+ 	mTransmission.RestoreState(inStream);

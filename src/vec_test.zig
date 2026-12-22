@@ -1,7 +1,7 @@
 //! The gate under `src/vec.zig`: every operation zjolt computes in Zig,
 //! compared against the C entry point that reaches Jolt's own. Two
 //! implementations of one formula is an arrangement this package accepts only
-//! because of this file, and `tools/zig_native.txt` pairs them.
+//! because of this file, and `ci/coverage/zig_native.txt` pairs them.
 //!
 //! The tolerance is RELATIVE. Bit equality is not the bar and could not be:
 //! the C++ side may contract a multiply and an add into one FMA at the

@@ -76,7 +76,7 @@ pub const ConvexSupportAdapter = struct {
     /// `points` copied in; at least one point is required.
     pub fn initPolygon(points: []const math.Vec3) err.Error!ConvexSupportAdapter {
         var handle: *c.ConvexSupportAdapter = undefined;
-        try err.check(c.zjoltConvexSupportCreatePolygon(points.ptr, @intCast(points.len), &handle));
+        try err.check(c.zjoltConvexSupportCreatePolygon(points.ptr, try err.length(points.len), &handle));
         return .{ .handle = handle };
     }
 
@@ -632,7 +632,7 @@ pub const EPAConvexHullBuilder = struct {
     /// `c.epa_convex_hull_builder_max_points`.
     pub fn init(positions: []const math.Vec3) err.Error!EPAConvexHullBuilder {
         var handle: *c.EPAConvexHullBuilder = undefined;
-        try err.check(c.zjoltEPAConvexHullBuilderCreate(positions.ptr, @intCast(positions.len), &handle));
+        try err.check(c.zjoltEPAConvexHullBuilderCreate(positions.ptr, try err.length(positions.len), &handle));
         return .{ .handle = handle };
     }
 
@@ -692,7 +692,7 @@ pub const ConvexHullBuilder = struct {
     /// discarding interior points as it goes.
     pub fn init(positions: []const math.Vec3) err.Error!ConvexHullBuilder {
         var handle: *c.ConvexHullBuilder = undefined;
-        try err.check(c.zjoltConvexHullBuilderCreate(positions.ptr, @intCast(positions.len), &handle));
+        try err.check(c.zjoltConvexHullBuilderCreate(positions.ptr, try err.length(positions.len), &handle));
         return .{ .handle = handle };
     }
 
@@ -717,7 +717,8 @@ pub const ConvexHullBuilder = struct {
     /// Whether the hull has a face with exactly these vertices (counter
     /// clockwise, indices into the positions this builder was created with).
     pub fn containsFace(self: ConvexHullBuilder, indices: []const u32) bool {
-        return c.zjoltConvexHullBuilderContainsFace(self.handle, indices.ptr, @intCast(indices.len));
+        const count = std.math.cast(u32, indices.len) orelse return false;
+        return c.zjoltConvexHullBuilderContainsFace(self.handle, indices.ptr, count);
     }
 
     pub fn centerOfMassAndVolume(self: ConvexHullBuilder) err.Error!struct { center_of_mass: math.Vec3, volume: f32 } {
@@ -778,7 +779,7 @@ pub const ConvexHullBuilder = struct {
             self.handle,
             face_index,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &out_count,
         ));
         return buffer[0..out_count];
@@ -828,7 +829,7 @@ pub const ConvexHullBuilder2D = struct {
     /// Uses only the X and Y of each position, matching the upstream type.
     pub fn init(positions: []const math.Vec3) err.Error!ConvexHullBuilder2D {
         var handle: *c.ConvexHullBuilder2D = undefined;
-        try err.check(c.zjoltConvexHullBuilder2DCreate(positions.ptr, @intCast(positions.len), &handle));
+        try err.check(c.zjoltConvexHullBuilder2DCreate(positions.ptr, try err.length(positions.len), &handle));
         return .{ .handle = handle };
     }
 
@@ -861,7 +862,7 @@ pub const ConvexHullBuilder2D = struct {
             max_vertices,
             tolerance,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &out_count,
             &result,
         ));
@@ -897,11 +898,11 @@ pub fn clipPolyVsPlane(
     var out_count: u32 = undefined;
     try err.check(c.zjoltClipPolyVsPlane(
         polygon.ptr,
-        @intCast(polygon.len),
+        try err.length(polygon.len),
         &plane_origin,
         &plane_normal,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &out_count,
     ));
     return buffer[0..out_count];
@@ -918,12 +919,12 @@ pub fn clipPolyVsPoly(
     var out_count: u32 = undefined;
     try err.check(c.zjoltClipPolyVsPoly(
         polygon.ptr,
-        @intCast(polygon.len),
+        try err.length(polygon.len),
         clipping_polygon.ptr,
-        @intCast(clipping_polygon.len),
+        try err.length(clipping_polygon.len),
         &clipping_polygon_normal,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &out_count,
     ));
     return buffer[0..out_count];
@@ -942,12 +943,12 @@ pub fn clipPolyVsEdge(
     var out_count: u32 = undefined;
     try err.check(c.zjoltClipPolyVsEdge(
         polygon.ptr,
-        @intCast(polygon.len),
+        try err.length(polygon.len),
         &edge_vertex1,
         &edge_vertex2,
         &clipping_edge_normal,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &out_count,
     ));
     return buffer[0..out_count];
@@ -963,10 +964,10 @@ pub fn clipPolyVsAABox(
     var out_count: u32 = undefined;
     try err.check(c.zjoltClipPolyVsAABox(
         polygon.ptr,
-        @intCast(polygon.len),
+        try err.length(polygon.len),
         &box,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &out_count,
     ));
     return buffer[0..out_count];
@@ -999,13 +1000,13 @@ pub fn indexify(
     var num_triangles: u32 = undefined;
     try err.check(c.zjoltIndexify(
         triangles.ptr,
-        @intCast(triangles.len),
+        try err.length(triangles.len),
         vertex_weld_distance,
         out_vertices.ptr,
-        @intCast(out_vertices.len),
+        err.capacity(out_vertices.len),
         &num_vertices,
         out_triangles.ptr,
-        @intCast(out_triangles.len),
+        err.capacity(out_triangles.len),
         &num_triangles,
     ));
     return .{ .vertices = out_vertices[0..num_vertices], .triangles = out_triangles[0..num_triangles] };
@@ -1021,11 +1022,11 @@ pub fn deindexify(
     var out_count: u32 = undefined;
     try err.check(c.zjoltDeindexify(
         vertices.ptr,
-        @intCast(vertices.len),
+        try err.length(vertices.len),
         triangles.ptr,
-        @intCast(triangles.len),
+        try err.length(triangles.len),
         out_triangles.ptr,
-        @intCast(out_triangles.len),
+        err.capacity(out_triangles.len),
         &out_count,
     ));
     return out_triangles[0..out_count];

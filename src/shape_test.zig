@@ -4,7 +4,7 @@
 //! return code.
 //!
 //! Reuses `integration_test.zig`'s layer map and floor fixture rather than
-//! building its own — see `BINDING.md`.
+//! building its own — see `docs/design.md`.
 
 const std = @import("std");
 const zjolt = @import("zjolt.zig");
@@ -134,7 +134,6 @@ test "a mutable compound whose child moves reports a changed bounding box" {
     const child_shape = try zjolt.Shape.initBox(zjolt.vec3(0.2, 0.2, 0.2), .{});
     defer child_shape.release();
 
-    // Two children, the floor MutableCompound.init enforces.
     var compound = try zjolt.MutableCompound.init(&.{
         zjolt.compoundChild(child_shape, .{ .position = zjolt.vec3(-1, 0, 0) }),
         zjolt.compoundChild(child_shape, .{ .position = zjolt.vec3(1, 0, 0) }),

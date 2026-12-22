@@ -104,14 +104,11 @@ const Counts = struct {
 // `ownedEntryPoints` is the one statement of which declarations a sweep
 // visits; each sweep adds only its own predicate on top of it.
 //
-// Each sweep is one function PER MODULE behind a thin driver, rather than one
-// function looping over `c.modules`. An `inline for` unrolls into the function
-// containing it, so the single-loop shape put a probe for every entry point in
-// the ABI into one function body, and a compiler's peak memory is superlinear
-// in the size of a single function: the null sweep alone cost about ten times
-// more to compile that way, enough that a Debug build of this test binary
-// stopped fitting in an ordinary machine. Nothing here enforces the shape --
-// the Debug steps of .github/workflows/ci.yml do, by running on one.
+// Each sweep is one function per module behind a thin driver. An `inline for`
+// unrolls into the function containing it, and a compiler's peak memory is
+// superlinear in the size of one function: a single loop over `c.modules` cost
+// the null sweep about ten times more to compile, more than an ordinary
+// machine holds in Debug.
 //=============================================================================
 
 /// Every entry point `m` is responsible for: each declaration in it with a C

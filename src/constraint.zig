@@ -124,7 +124,7 @@ pub const Path = struct {
         var handle: *c.PathConstraintPath = undefined;
         try err.check(c.zjoltPathConstraintPathCreateHermite(
             points.ptr,
-            @intCast(points.len),
+            try err.length(points.len),
             is_looping,
             &handle,
         ));
@@ -1609,7 +1609,7 @@ pub fn list(
     try err.check(c.zjoltPhysicsSystemGetConstraints(
         system.handle,
         foreign.elements(*c.Constraint, buffer).ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &written,
     ));
     return buffer[0..written];

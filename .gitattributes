@@ -5,6 +5,9 @@
 # a line ending as a change, and no checkout writes CRLF into a file a test reads.
 * text=auto eol=lf
 
+# The files the package holds as bytes, read exactly as they are.
+patches/** binary
+
 # Two changes that add lines under one group of CHANGELOG.md both keep them, with no
 # conflict to resolve; `bay release` orders the section.
 CHANGELOG.md merge=union

@@ -151,7 +151,8 @@ ZJOLT_API ZJoltResult zjoltSceneSaveObjectStream(const ZJoltScene *scene,
 /// Reads a scene written by zjoltSceneSaveObjectStream or a vanilla-Jolt
 /// C++ host. Release with zjoltSceneRelease. ZJOLT_RESULT_BAD_FORMAT if
 /// Jolt's reader refuses the stream. A rigid body in the result has no
-/// shape.
+/// shape. An authoring format: what it says is trusted, unlike
+/// zjoltSceneRestore's input.
 ZJOLT_API ZJoltResult zjoltSceneRestoreObjectStream(const ZJoltStream *stream,
                                                     ZJoltScene **out);
 

@@ -272,6 +272,18 @@ pub extern fn zjoltCastShapeVsShapeAll(shape1: *const Shape, scale1: ?*const Vec
 /// `zjoltPruneContactPoints` reduces toward -- JPH::ContactPoints::Capacity.
 pub const contact_points_capacity: u32 = 64;
 
+pub const ContactSettings = extern struct {
+    combined_friction: f32,
+    combined_restitution: f32,
+    inv_mass_scale1: f32,
+    inv_inertia_scale1: f32,
+    inv_mass_scale2: f32,
+    inv_inertia_scale2: f32,
+    is_sensor: bool,
+    relative_linear_surface_velocity: Vec3,
+    relative_angular_surface_velocity: Vec3,
+};
+
 pub const CollisionEstimationManifold = extern struct {
     base_offset: RVec3,
     world_space_normal: Vec3,
@@ -286,15 +298,12 @@ pub const CollisionEstimationResult = extern struct {
     linear_velocity2: Vec3,
     angular_velocity2: Vec3,
     friction_point: Vec3,
-    tangent1: Vec3,
-    tangent2: Vec3,
-    friction_impulse1: f32,
-    friction_impulse2: f32,
+    friction_impulse: Vec3,
     angular_friction_impulse: f32,
     num_contact_impulses: u32,
     contact_impulses: [64]f32,
 };
 
-pub extern fn zjoltEstimateCollisionResponse(system: *const PhysicsSystem, body1: BodyId, body2: BodyId, manifold: *const CollisionEstimationManifold, combined_friction: f32, combined_restitution: f32, min_velocity_for_restitution: f32, num_iterations: u32, out_result: *CollisionEstimationResult) Result;
+pub extern fn zjoltEstimateCollisionResponse(system: *const PhysicsSystem, body1: BodyId, body2: BodyId, manifold: *const CollisionEstimationManifold, settings: *const ContactSettings, min_velocity_for_restitution: f32, num_iterations: u32, out_result: *CollisionEstimationResult) Result;
 
 pub extern fn zjoltPruneContactPoints(penetration_axis: *const Vec3, points_on_1: [*]Vec3, points_on_2: [*]Vec3, count: *u32) Result;

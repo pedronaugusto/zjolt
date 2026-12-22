@@ -3,7 +3,7 @@
 //! target pose by its motors, or is released while still in the world.
 //!
 //! Reuses `integration_test.zig`'s layer map and floor fixture rather than
-//! building its own — see `BINDING.md`.
+//! building its own — see `docs/design.md`.
 //!
 //! `RagdollSettings.createRagdoll` hands back a `Ragdoll`, not the body ids
 //! it spawned, so every test below recovers them the same way: read every

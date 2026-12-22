@@ -6,7 +6,7 @@
 // anything else in the library — a hinge with backwards limits, a motor
 // enabled before its settings are valid — and each is an abort in an
 // asserts-on build, at a stack naming the solver, not the bad call. The
-// rule here is BINDING.md's: never forward a call that would abort.
+// rule here is docs/design.md's: never forward a call that would abort.
 //
 // The rest is the shape of the boundary: descriptors are flat plain
 // data; the Jolt `*Settings` object is built on the stack from one, used

@@ -3,7 +3,7 @@
 //! until now, almost no behavioural coverage.
 //!
 //! Reuses `integration_test.zig`'s `World` fixture and `Layers` rather than
-//! building its own — see `BINDING.md`. `integration_test.zig` already covers
+//! building its own — see `docs/design.md`. `integration_test.zig` already covers
 //! the basic ray cast, the closest-vs-all agreement for rays, the streaming
 //! `castRayEach` forms, and the back-face `settings` sweep at BOTH the system
 //! and `TransformedShape` level; none of that is repeated here.
@@ -469,6 +469,21 @@ test "collideShapeEachWithBody announces each body immediately before its own hi
 // Predicting a contact's response
 //=============================================================================
 
+/// Frictionless, both bodies at their own mass, on a surface that is still.
+fn contactSettings(restitution: f32) zjolt.ContactSettings {
+    return .{
+        .combined_friction = 0,
+        .combined_restitution = restitution,
+        .inv_mass_scale1 = 1,
+        .inv_inertia_scale1 = 1,
+        .inv_mass_scale2 = 1,
+        .inv_inertia_scale2 = 1,
+        .is_sensor = false,
+        .relative_linear_surface_velocity = zjolt.vec3_zero,
+        .relative_angular_surface_velocity = zjolt.vec3_zero,
+    };
+}
+
 test "estimateCollisionResponse predicts an exact elastic bounce off an immovable body" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
@@ -524,8 +539,7 @@ test "estimateCollisionResponse predicts an exact elastic bounce off an immovabl
             .points_on_1 = &points_1,
             .points_on_2 = &points_2,
         },
-        0.0,
-        1.0,
+        contactSettings(1),
         0.0,
         10,
     );
@@ -536,8 +550,7 @@ test "estimateCollisionResponse predicts an exact elastic bounce off an immovabl
     try std.testing.expectApproxEqAbs(@as(f32, 0), bounced.angular_velocity1.x, 1.0e-4);
 
     // No friction was asked for.
-    try std.testing.expectEqual(@as(f32, 0), bounced.friction_impulse1);
-    try std.testing.expectEqual(@as(f32, 0), bounced.friction_impulse2);
+    try std.testing.expectEqual(zjolt.vec3_zero, bounced.friction_impulse);
 
     // The moving body's momentum changed by mass * (5 - (-5)) = 20 kg m/s,
     // carried entirely by the one contact point since it is the only one.
@@ -556,8 +569,7 @@ test "estimateCollisionResponse predicts an exact elastic bounce off an immovabl
             .points_on_1 = &points_1,
             .points_on_2 = &points_2,
         },
-        0.0,
-        0.0,
+        contactSettings(0),
         0.0,
         10,
     );
@@ -575,8 +587,7 @@ test "estimateCollisionResponse predicts an exact elastic bounce off an immovabl
                 .points_on_1 = &points_1,
                 .points_on_2 = &points_2,
             },
-            0.0,
-            1.0,
+            contactSettings(1),
             0.0,
             10,
         ),

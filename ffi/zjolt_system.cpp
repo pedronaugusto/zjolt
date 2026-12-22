@@ -118,21 +118,6 @@ void ToCContactSettings(const JPH::ContactSettings &in,
       zjolt::ToC(in.mRelativeAngularSurfaceVelocity);
 }
 
-void ToJoltContactSettings(const ZJoltContactSettings &in,
-                           JPH::ContactSettings &out) {
-  out.mCombinedFriction = in.combined_friction;
-  out.mCombinedRestitution = in.combined_restitution;
-  out.mInvMassScale1 = in.inv_mass_scale1;
-  out.mInvInertiaScale1 = in.inv_inertia_scale1;
-  out.mInvMassScale2 = in.inv_mass_scale2;
-  out.mInvInertiaScale2 = in.inv_inertia_scale2;
-  out.mIsSensor = in.is_sensor;
-  out.mRelativeLinearSurfaceVelocity =
-      zjolt::ToJolt(in.relative_linear_surface_velocity);
-  out.mRelativeAngularSurfaceVelocity =
-      zjolt::ToJolt(in.relative_angular_surface_velocity);
-}
-
 /// Shared tail of zjoltPhysicsSystemGetBodies / GetActiveBodies: copies a
 /// Jolt id vector into the caller's array under the two-call protocol.
 ZJoltResult CopyBodyIds(const JPH::BodyIDVector &ids, ZJoltBodyId *out_ids,
@@ -211,7 +196,7 @@ void ZJoltContactListenerAdapter::OnContactAdded(
   ZJoltContactSettings settings;
   ToCContactSettings(ioSettings, &settings);
   listener_.on_contact_added(listener_.user, &info, &settings);
-  ToJoltContactSettings(settings, ioSettings);
+  zjolt::ToJoltContactSettings(settings, ioSettings);
 }
 
 void ZJoltContactListenerAdapter::OnContactPersisted(
@@ -227,7 +212,7 @@ void ZJoltContactListenerAdapter::OnContactPersisted(
   ZJoltContactSettings settings;
   ToCContactSettings(ioSettings, &settings);
   listener_.on_contact_persisted(listener_.user, &info, &settings);
-  ToJoltContactSettings(settings, ioSettings);
+  zjolt::ToJoltContactSettings(settings, ioSettings);
 }
 
 void ZJoltContactListenerAdapter::OnContactRemoved(
@@ -423,7 +408,6 @@ void ToCSettings(const JPH::PhysicsSettings &in, ZJoltPhysicsSettings *out) {
   out->min_velocity_for_restitution = in.mMinVelocityForRestitution;
   out->time_before_sleep = in.mTimeBeforeSleep;
   out->point_velocity_sleep_threshold = in.mPointVelocitySleepThreshold;
-  out->deterministic_simulation = in.mDeterministicSimulation;
   out->constraint_warm_start = in.mConstraintWarmStart;
   out->use_body_pair_contact_cache = in.mUseBodyPairContactCache;
   out->use_manifold_reduction = in.mUseManifoldReduction;
@@ -458,7 +442,6 @@ void ToJoltSettings(const ZJoltPhysicsSettings &in, JPH::PhysicsSettings &out) {
   out.mMinVelocityForRestitution = in.min_velocity_for_restitution;
   out.mTimeBeforeSleep = in.time_before_sleep;
   out.mPointVelocitySleepThreshold = in.point_velocity_sleep_threshold;
-  out.mDeterministicSimulation = in.deterministic_simulation;
   out.mConstraintWarmStart = in.constraint_warm_start;
   out.mUseBodyPairContactCache = in.use_body_pair_contact_cache;
   out.mUseManifoldReduction = in.use_manifold_reduction;
@@ -1381,7 +1364,7 @@ void zjoltPhysicsSystemGetActiveBodiesUnsafe(const ZJoltPhysicsSystem *system,
 void zjoltPhysicsSettingsInit(ZJoltPhysicsSettings *settings) {
   if (settings == nullptr) return;
   // Read out of a default-constructed PhysicsSettings rather than transcribed,
-  // so a re-vendor that retunes one of these carries it across silently and
+  // so a new pin that retunes one of these carries it across silently and
   // correctly instead of leaving a stale number here.
   ToCSettings(JPH::PhysicsSettings(), settings);
 }

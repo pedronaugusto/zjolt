@@ -99,22 +99,6 @@ typedef struct ZJoltContactInfo {
   ZJoltContactManifold manifold;
 } ZJoltContactInfo;
 
-/// Response properties a listener may adjust for one contact.
-typedef struct ZJoltContactSettings {
-  float combined_friction;
-  float combined_restitution;
-  /// 0 = infinite mass, 1 = as-is, 2 = half mass.
-  float inv_mass_scale1;
-  float inv_inertia_scale1;
-  float inv_mass_scale2;
-  float inv_inertia_scale2;
-  /// Treat as a sensor contact: reported, but with no collision response.
-  bool is_sensor;
-  /// Surface velocity of body 2 relative to body 1 — a conveyor belt.
-  ZJoltVec3 relative_linear_surface_velocity;
-  ZJoltVec3 relative_angular_surface_velocity;
-} ZJoltContactSettings;
-
 /// What a validate callback is shown: the pair and the deepest point
 /// found so far, before any manifold has been built.
 ///
@@ -174,16 +158,13 @@ typedef struct ZJoltBodyActivationListener {
 //===----------------------------------------------------------------------===//
 // The step's scratch allocator
 //
-// Jolt asks for a TempAllocator at every step. This library's default is a
-// fixed block (temp_allocator_size)
-// falling back to malloc; supply ZJoltTempAllocator for a frame arena or a hard
-// ceiling instead.
+// Jolt asks for a TempAllocator at every step. The default is a fixed block
+// (temp_allocator_size) falling back to malloc; supply ZJoltTempAllocator for
+// a frame arena or a hard ceiling instead.
 //
-// Two places take one, mirroring Jolt: ZJoltPhysicsSystemDesc::temp_allocator
-// sets the system's own, and
+// ZJoltPhysicsSystemDesc::temp_allocator sets the system's own, and
 // zjoltPhysicsSystemStep takes one for that step alone. NULL there means the
-// system's; a non-NULL one is
-// borrowed, not adopted, and does not appear in
+// system's; a non-NULL one is borrowed, not adopted, and does not appear in
 // zjoltPhysicsSystemGetTempAllocatorStats.
 //===----------------------------------------------------------------------===//
 
@@ -476,22 +457,17 @@ ZJOLT_API void zjoltSimCollideDefault(
     ZJoltSimCollideCollector *collector);
 
 //===----------------------------------------------------------------------===//
-// The collector's early out -- how a ZJoltSimCollideFn narrows the search
+// The collector's early out: how a ZJoltSimCollideFn narrows the search
 //
-// Every collector carries one float, and Jolt's collision routines read it to
-// skip work that cannot beat
-// what is already collected. For the collide-shape collector a
-// ZJoltSimCollideFn is given, that float is
-// MINUS the penetration depth: smaller is deeper and better, FLT_MAX accepts
-// anything, and -FLT_MAX means
-// nothing can improve on what is held
-// (JPH::CollisionCollectorTraitsCollideShape).
+// Every collector carries one float that Jolt's collision routines read to
+// skip work that cannot beat what is already collected. For a collide-shape
+// collector it is MINUS the penetration depth: smaller is deeper, FLT_MAX
+// accepts anything, and -FLT_MAX means nothing can improve on what is held.
 //
-// Seeding it before zjoltSimCollideDefault is how a hook says "I already have a
-// contact this deep" and has
-// Jolt's own pass skip everything shallower. zjoltSimCollideAddHit does not
-// move it: a collector decides
-// for itself what a hit is worth, and the ones Jolt installs here already do.
+// Seeding it before zjoltSimCollideDefault says "I already have a contact this
+// deep", and Jolt's own pass skips everything shallower.
+// zjoltSimCollideAddHit does not move it: a collector decides for itself what
+// a hit is worth.
 //===----------------------------------------------------------------------===//
 
 /// The collector's current early-out value. FLT_MAX -- accept anything -- if
@@ -694,10 +670,6 @@ typedef struct ZJoltPhysicsSettings {
   /// and the two bounding-box face centres furthest from it — and all three
   /// must be slower than this. Must not be negative.
   float point_velocity_sleep_threshold;
-  /// Turning this off makes the simulation faster and its results no longer
-  /// reproducible. zjoltPhysicsSystemSaveState, and any replay built on it,
-  /// assume it is on.
-  bool deterministic_simulation;
   /// Warm start contacts and constraints from the previous step's impulses.
   bool constraint_warm_start;
   /// Skip the narrow phase for a body pair whose relative transform has not
@@ -721,7 +693,7 @@ typedef struct ZJoltPhysicsSettings {
 /// Fills `settings` with Jolt's own defaults.
 ///
 /// They are read out of a default-constructed PhysicsSettings rather than
-/// transcribed, so they cannot drift from the vendored library.
+/// transcribed, so they cannot drift from the library compiled in.
 ZJOLT_API void zjoltPhysicsSettingsInit(ZJoltPhysicsSettings *settings);
 
 /// Leaves `out` all-zero if `system` is NULL, which is not a valid settings

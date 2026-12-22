@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Mon, 21 Dec 2026 22:50:36 +0000
+Subject: [PATCH 1/8] StreamIn: a corrupt length no longer decides how much is
+ allocated
+
+Read of a string or an array resized to the length in the stream before reading
+a byte, so 4 corrupt bytes could allocate 4 GB. Elements are now read in blocks
+and the container grows with what the stream delivers.
+---
+ Jolt/Core/StreamIn.h | 77 +++++++++++++++++++++++++++-----------------
+ 1 file changed, 47 insertions(+), 30 deletions(-)
+
+diff --git a/Jolt/Core/StreamIn.h b/Jolt/Core/StreamIn.h
+index accb5aa..a3b14bb 100644
+--- a/Jolt/Core/StreamIn.h
++++ b/Jolt/Core/StreamIn.h
+@@ -36,56 +36,38 @@ public:
+ 	template <class T, class A, std::enable_if_t<std::is_trivially_copyable_v<T>, bool> = true>
+ 	void				Read(Array<T, A> &outT)
+ 	{
+-		uint32 len = uint32(outT.size()); // Initialize to previous array size, this is used for validation in the StateRecorder class
+-		Read(len);
+-		if (!IsEOF() && !IsFailed())
+-		{
+-			outT.resize(len);
++		ReadElements(outT, [this](Array<T, A> &ioT, size_t inBegin, size_t inEnd) {
+ 			if constexpr (std::is_same_v<T, Vec3> || std::is_same_v<T, DVec3> || std::is_same_v<T, DMat44>)
+ 			{
+ 				// These types have unused components that we don't want to read
+-				for (typename Array<T, A>::size_type i = 0; i < len; ++i)
+-					Read(outT[i]);
++				for (size_t i = inBegin; i < inEnd; ++i)
++					Read(ioT[typename Array<T, A>::size_type(i)]);
+ 			}
+ 			else
+ 			{
+ 				// Read all elements at once
+-				ReadBytes(outT.data(), len * sizeof(T));
++				ReadBytes(ioT.data() + inBegin, (inEnd - inBegin) * sizeof(T));
+ 			}
+-		}
+-		else
+-			outT.clear();
++		});
+ 	}
+ 
+ 	/// Read a string from the binary stream (reads the number of characters and then the characters)
+ 	template <class Type, class Traits, class Allocator>
+ 	void				Read(std::basic_string<Type, Traits, Allocator> &outString)
+ 	{
+-		uint32 len = 0;
+-		Read(len);
+-		if (!IsEOF() && !IsFailed())
+-		{
+-			outString.resize(len);
+-			ReadBytes(outString.data(), len * sizeof(Type));
+-		}
+-		else
+-			outString.clear();
++		ReadElements(outString, [this](std::basic_string<Type, Traits, Allocator> &ioString, size_t inBegin, size_t inEnd) {
++			ReadBytes(ioString.data() + inBegin, (inEnd - inBegin) * sizeof(Type));
++		});
+ 	}
+ 
+ 	/// Read a vector of primitives from the binary stream using a custom function to read the elements
+ 	template <class T, class A, typename F>
+ 	void				Read(Array<T, A> &outT, const F &inReadElement)
+ 	{
+-		uint32 len = uint32(outT.size()); // Initialize to previous array size, this is used for validation in the StateRecorder class
+-		Read(len);
+-		if (!IsEOF() && !IsFailed())
+-		{
+-			outT.resize(len);
+-			for (typename Array<T, A>::size_type i = 0; i < len; ++i)
+-				inReadElement(*this, outT[i]);
+-		}
+-		else
+-			outT.clear();
++		ReadElements(outT, [this, &inReadElement](Array<T, A> &ioT, size_t inBegin, size_t inEnd) {
++			for (size_t i = inBegin; i < inEnd; ++i)
++				inReadElement(*this, ioT[typename Array<T, A>::size_type(i)]);
++		});
+ 	}
+ 
+ 	/// Read a Vec3 (don't read W)
+@@ -115,6 +97,41 @@ public:
+ 
+ 		outVec = DMat44(x, y, z, t);
+ 	}
++
++private:
++	/// Read the length of a container and then its elements.
++	/// The container grows with the data that is actually read (at most doubling every time), so that a corrupt length doesn't turn into an allocation of that size.
++	/// inReadRange is called as inReadRange(container, begin, end) to read elements [begin, end).
++	template <class Container, typename F>
++	void				ReadElements(Container &outContainer, const F &inReadRange)
++	{
++		using size_type = typename Container::size_type;
++
++		uint32 len = uint32(outContainer.size()); // Initialize to previous size, this is used for validation in the StateRecorder class
++		Read(len);
++		if (IsEOF() || IsFailed())
++		{
++			outContainer.clear();
++			return;
++		}
++
++		constexpr size_t cFirstBatch = 65536 / sizeof(typename Container::value_type) + 1;
++		for (size_t begin = 0, end; begin < len; begin = end)
++		{
++			end = begin < cFirstBatch? cFirstBatch : 2 * begin;
++			if (end > len)
++				end = len;
++			if (outContainer.size() < end)
++				outContainer.resize(size_type(end));
++			inReadRange(outContainer, begin, end);
++			if (IsEOF() || IsFailed())
++			{
++				outContainer.clear();
++				return;
++			}
++		}
++		outContainer.resize(size_type(len));
++	}
+ };
+ 
+ JPH_NAMESPACE_END

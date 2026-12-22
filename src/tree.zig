@@ -52,9 +52,9 @@ pub const TriangleSplitter = struct {
         var handle: *c.TriangleSplitter = undefined;
         try err.check(c.zjoltTriangleSplitterCreateBinning(
             triangles.vertices.ptr,
-            @intCast(triangles.vertices.len),
+            try err.length(triangles.vertices.len),
             triangles.indices.ptr,
-            @intCast(triangles.indices.len / 3),
+            try err.length(triangles.indices.len / 3),
             if (triangles.triangle_materials) |m| m.ptr else null,
             if (triangles.triangle_user_data) |d| d.ptr else null,
             opts.min_num_bins,
@@ -71,9 +71,9 @@ pub const TriangleSplitter = struct {
         var handle: *c.TriangleSplitter = undefined;
         try err.check(c.zjoltTriangleSplitterCreateMean(
             triangles.vertices.ptr,
-            @intCast(triangles.vertices.len),
+            try err.length(triangles.vertices.len),
             triangles.indices.ptr,
-            @intCast(triangles.indices.len / 3),
+            try err.length(triangles.indices.len / 3),
             if (triangles.triangle_materials) |m| m.ptr else null,
             if (triangles.triangle_user_data) |d| d.ptr else null,
             &handle,
@@ -337,7 +337,7 @@ pub const IslandBuilder = struct {
         try err.check(system_c.zjoltIslandBuilderFinalize(
             self.handle,
             if (active_bodies.len != 0) active_bodies.ptr else null,
-            @intCast(active_bodies.len),
+            try err.length(active_bodies.len),
             num_contacts,
             temp_allocator,
         ));
@@ -358,7 +358,7 @@ pub const IslandBuilder = struct {
             self.handle,
             island_index,
             if (out) |o| o.ptr else null,
-            if (out) |o| @intCast(o.len) else 0,
+            if (out) |o| try err.length(o.len) else 0,
             &count,
         ));
         return count;
@@ -373,7 +373,7 @@ pub const IslandBuilder = struct {
             self.handle,
             island_index,
             if (out) |o| o.ptr else null,
-            if (out) |o| @intCast(o.len) else 0,
+            if (out) |o| try err.length(o.len) else 0,
             &count,
         ));
         return count;
@@ -388,7 +388,7 @@ pub const IslandBuilder = struct {
             self.handle,
             island_index,
             if (out) |o| o.ptr else null,
-            if (out) |o| @intCast(o.len) else 0,
+            if (out) |o| try err.length(o.len) else 0,
             &count,
         ));
         return count;

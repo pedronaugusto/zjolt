@@ -1,17 +1,16 @@
 //===----------------------------------------------------------------------===//
 // zjolt — the C boundary on its own.
 //
-// This file is plain C11 and links against nothing but the installed header.
-// It exists to prove two things that a Zig-side test cannot:
+// Plain C11, linking against nothing but the installed header. It proves what
+// a Zig-side test cannot:
 //
-//   * ffi/zjolt.h is a real C contract, not a private detail of the Zig
-//     wrapper. Everything the wrapper reaches for is reachable from C, with no
-//     C++ and no Zig anywhere in the picture.
-//   * the allocator seam is genuinely in use. Every allocation is counted, and
-//     the run fails if a single byte is still outstanding at the end.
+//   * ffi/zjolt.h is a real C contract: everything the wrapper reaches for is
+//     reachable from C, with no C++ and no Zig in the picture.
+//   * the allocator seam is in use. Every allocation is counted, and the run
+//     fails if a single byte is still outstanding at the end.
 //
-// It walks the whole v0.1 slice: shapes, save and restore, a world, bodies,
-// listeners, a step, queries, bulk read-back, a character and a soft body.
+// It walks shapes, save and restore, a world, bodies, listeners, a step,
+// queries, bulk read-back, a character and a soft body.
 //===----------------------------------------------------------------------===//
 
 #include <math.h>
@@ -1719,12 +1718,10 @@ int main(void) {
         "a character with no inner body has nothing to give a shape to");
 
   //-------------------------------------------------------------------------
-  // Materials, and the shapes that carry more than one
-  //
-  // Driven from C on purpose. The ABI cross-check compares pointee types only
-  // by size and alignment, so a `const ZJoltPhysicsMaterial *const *` declared
-  // on the Zig side as an array of something else the same width passes it
-  // and produces a wrong answer only here.
+  // Materials, and the shapes that carry more than one. The ABI guard on the
+  // Zig side compares pointees by size and alignment, so a
+  // `const ZJoltPhysicsMaterial *const *` declared there as something else the
+  // same width is wrong only here.
   //-------------------------------------------------------------------------
 
   ZJoltColor gravel_color = {160, 150, 140, 255};
@@ -1834,12 +1831,9 @@ int main(void) {
   zjoltPhysicsMaterialRelease(gravel);
 
   //-------------------------------------------------------------------------
-  // A soft body, driven the way a host drives one
-  //
-  // The ABI guard on the Zig side compares pointee types by size and alignment
-  // only, so a `float *` declared as a pointer to a 32-bit integer passes it.
-  // This is what does not: every per-instance soft-body call with a pointer in
-  // it, reached through the header itself.
+  // A soft body, driven the way a host drives one: every per-instance call
+  // with a pointer in it, through the header itself, since the ABI guard on
+  // the Zig side compares pointees by size and alignment only.
   //-------------------------------------------------------------------------
 
   {
@@ -2043,14 +2037,10 @@ int main(void) {
   }
 
   //-------------------------------------------------------------------------
-  // Hair, on Jolt's CPU compute backend
-  //
-  // Same scenario as the Zig suite: a groom of two strands of different
+  // Hair, on Jolt's CPU compute backend: a groom of two strands of different
   // lengths on a one-triangle scalp, stepped, read back four quantities at a
-  // time, baked and restored. Every readback here hands the header an array
-  // whose element type the ABI guard can only compare by size — a float3 and a
-  // three-int struct are the same eight bytes to it — so this is the side that
-  // says the layouts agree.
+  // time, baked and restored. Every readback hands the header an array whose
+  // element type the ABI guard can only compare by size.
   //-------------------------------------------------------------------------
 
   if (zjoltComputeIsCpuSupported()) {
@@ -2286,13 +2276,10 @@ int main(void) {
   }
 
   //-------------------------------------------------------------------------
-  // Constraint frames and limit impulses
-  //
-  // The same scenarios the Zig suite runs, driven through the header. Two of
-  // these shapes are exactly what the ABI cross-check cannot see: a
-  // ZJoltMat44 out-parameter, whose sixteen floats it compares only by total
-  // size, and the PAIR getters, which take two independently nullable
-  // `float *` and would pass its check declared as almost anything.
+  // Constraint frames and limit impulses. The ABI guard sees a ZJoltMat44
+  // out-parameter only as a total size, and the pair getters, with their two
+  // independently nullable `float *`, would pass it declared as almost
+  // anything.
   //-------------------------------------------------------------------------
 
   {
@@ -2579,12 +2566,9 @@ int main(void) {
   }
 
   //-------------------------------------------------------------------------
-  // Ragdolls and skeleton mapping
-  //
-  // A two-joint ragdoll, and a mapper pushing its pose onto a three-joint
-  // render skeleton. The pose types are where the [*c] residue would show:
-  // every one of these takes an array of a flat struct, and a Zig-side
-  // declaration that got a pointee wrong would still pass the ABI guard.
+  // Ragdolls and skeleton mapping: a two-joint ragdoll, and a mapper pushing
+  // its pose onto a three-joint render skeleton. Every pose call takes an
+  // array of a flat struct, whose pointee the ABI guard compares only by size.
   //-------------------------------------------------------------------------
 
   {
@@ -2801,13 +2785,9 @@ int main(void) {
 
   //-------------------------------------------------------------------------
   // A soft body's second half: rods, materials, the manifold, and the update
-  // that does not go through the system
-  //
-  // Every one of these carries a pointer or a struct the Zig ABI guard only
-  // measures. The contact listener in particular is a slot of its own — a
-  // soft body's collisions never reach ZJoltContactListener — and the sensor
-  // list below does not merely go unheard without one installed, it is not
-  // gathered at all.
+  // that does not go through the system. The contact listener is a slot of its
+  // own, since a soft body's collisions never reach ZJoltContactListener, and
+  // without one installed the sensor list below is not gathered at all.
   //-------------------------------------------------------------------------
 
   {
@@ -3202,13 +3182,9 @@ int main(void) {
   }
 
   //-------------------------------------------------------------------------
-  // A vehicle, driven from plain C
-  //
-  // The Zig suite covers the same ground; this is here for what only C can
-  // show — that every one of these entry points is reachable through the
-  // header alone, with the pointer types the header actually declares. The
-  // ABI guard on the Zig side compares pointees only by size and alignment,
-  // so a float * declared as an int32_t * passes it and fails here.
+  // A vehicle, driven from plain C: every one of these entry points is
+  // reachable through the header alone, with the pointer types the header
+  // declares, which the ABI guard compares only by size and alignment.
   //-------------------------------------------------------------------------
 
   {

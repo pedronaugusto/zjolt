@@ -9,7 +9,7 @@
 //! live body C++ gets, not a bare id.
 //!
 //! Reuses `integration_test.zig`'s layer map rather than building its own —
-//! see `BINDING.md` — but not its `World` fixture, since that hardcodes the
+//! see `docs/design.md` — but not its `World` fixture, since that hardcodes the
 //! single-threaded job system these tests replace.
 
 const std = @import("std");

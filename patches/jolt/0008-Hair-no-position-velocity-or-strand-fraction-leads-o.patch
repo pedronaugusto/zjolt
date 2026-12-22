@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Tue, 22 Dec 2026 02:03:54 +0000
+Subject: [PATCH 8/8] Hair: no position, velocity or strand fraction leads
+ outside a buffer
+
+The CPU version of the hair shaders works on values that a GPU defines and C++
+does not. A NaN position converted to an integer, a velocity past the range of
+the fixed point grid and an atomic add that overflowed were undefined
+behavior, and a vertex with a strand fraction of 1 that isn't the last of its
+strand read mBendComplianceMultiplier past its 4 values.
+---
+ Jolt/Compute/CPU/HLSLToCPP.h         | 5 +++--
+ Jolt/Shaders/HairCommon.h            | 3 ++-
+ Jolt/Shaders/HairGridAccumulate.hlsl | 4 ++++
+ Jolt/Shaders/HairUpdateStrands.hlsl  | 2 +-
+ 4 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/Jolt/Compute/CPU/HLSLToCPP.h b/Jolt/Compute/CPU/HLSLToCPP.h
+index babb720..6acb86d 100644
+--- a/Jolt/Compute/CPU/HLSLToCPP.h
++++ b/Jolt/Compute/CPU/HLSLToCPP.h
+@@ -492,12 +492,13 @@ constexpr T				clamp(const T &inValue, const T &inMinValue, const T &inMaxValue)
+ 	return min(max(inValue, inMinValue), inMaxValue);
+ }
+ 
+-// Atomic add
++// Atomic add of integers, wraps on overflow like the HLSL function does
+ template <class T>
+ T						JPH_AtomicAdd(T &ioT, const T &inValue)
+ {
+ 	std::atomic<T> *value = reinterpret_cast<std::atomic<T> *>(&ioT);
+-	return value->fetch_add(inValue) + inValue;
++	using Unsigned = std::make_unsigned_t<T>;
++	return T(Unsigned(value->fetch_add(inValue)) + Unsigned(inValue));
+ }
+ 
+ // Bitcast float4 to int4
+diff --git a/Jolt/Shaders/HairCommon.h b/Jolt/Shaders/HairCommon.h
+index 1995b57..4095011 100644
+--- a/Jolt/Shaders/HairCommon.h
++++ b/Jolt/Shaders/HairCommon.h
+@@ -45,7 +45,8 @@ float GradientSamplerSample(float4 inSampler, float inStrandFraction)
+ void GridPositionToIndexAndFraction(float3 inPosition, JPH_OUT(uint3) outIndex, JPH_OUT(float3) outFraction)
+ {
+ 	// Get position in grid space
+-	float3 grid_pos = min(max(inPosition - cGridOffset, float3(0, 0, 0)) * cGridScale, cGridSizeMin1);
++	// Note that the order of the operands makes the CPU version turn a NaN into a position inside the grid
++	float3 grid_pos = max(float3(0, 0, 0), min(cGridSizeMin1, (inPosition - cGridOffset) * cGridScale));
+ 	outIndex = min(uint3(grid_pos), cGridSizeMin2);
+ 	outFraction = grid_pos - float3(outIndex);
+ }
+diff --git a/Jolt/Shaders/HairGridAccumulate.hlsl b/Jolt/Shaders/HairGridAccumulate.hlsl
+index c9aaa73..00b43c7 100644
+--- a/Jolt/Shaders/HairGridAccumulate.hlsl
++++ b/Jolt/Shaders/HairGridAccumulate.hlsl
+@@ -33,6 +33,10 @@ JPH_SHADER_FUNCTION_END
+ 	// Get velocity
+ 	float4 velocity_and_density = float4(gVelocities[vtx].mVelocity, 1) * cFloatToFixed;
+ 
++	// A velocity that doesn't fit an int is limited. The order of the operands makes the CPU version limit a NaN too.
++	const float max_fixed = 1.0e9f;
++	velocity_and_density = max(float4(-max_fixed, -max_fixed, -max_fixed, -max_fixed), min(float4(max_fixed, max_fixed, max_fixed, max_fixed), velocity_and_density));
++
+ 	// Calculate contribution of density and velocity for each cell
+ 	uint3 stride = cGridStride;
+ 	uint adr_000 = GridIndexToBufferIndex(index);
+diff --git a/Jolt/Shaders/HairUpdateStrands.hlsl b/Jolt/Shaders/HairUpdateStrands.hlsl
+index 12caa8c..9b17879 100644
+--- a/Jolt/Shaders/HairUpdateStrands.hlsl
++++ b/Jolt/Shaders/HairUpdateStrands.hlsl
+@@ -44,7 +44,7 @@ void ApplyBendTwist(JPH_IN_OUT(JPH_HairPosition) ioV0, JPH_IN_OUT(JPH_HairPositi
+ 
+ 	// Calculate multiplier for the bend compliance based on strand fraction
+ 	float fraction = inStrandFraction1 * 3.0f;
+-	uint idx = uint(fraction);
++	uint idx = min(uint(fraction), uint(2)); // A vertex at the end of the strand uses the last interval
+ 	fraction = fraction - float(idx);
+ 	float multiplier = inMaterial.mBendComplianceMultiplier[idx] * (1.0f - fraction) + inMaterial.mBendComplianceMultiplier[idx + 1] * fraction;
+ 

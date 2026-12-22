@@ -445,6 +445,18 @@ test "a skinned cloth follows the joint matrices it is handed each frame" {
         try std.testing.expectApproxEqAbs(bind.position.z + 1.0, state.position.z, 0.02);
     }
 
+    // What the skinning asked for, apart from what the solver made of it.
+    var skinned_vertices: [patch.len]softbody_file.SkinnedVertex = undefined;
+    const pose = try softbody_file.getSkinnedVertices(system, cloth, &skinned_vertices);
+    try std.testing.expectEqual(patch.len, pose.vertices.len);
+    for (patch, pose.vertices) |bind, vertex| {
+        try std.testing.expectApproxEqAbs(bind.position.z + 1.0, vertex.position.z, 1.0e-4);
+        try std.testing.expectApproxEqAbs(vertex.position.z, vertex.previous_position.z, 1.0e-4);
+        const length = vertex.normal.x * vertex.normal.x + vertex.normal.y * vertex.normal.y + vertex.normal.z * vertex.normal.z;
+        try std.testing.expectApproxEqAbs(@as(f32, 1), length, 1.0e-4);
+    }
+    try std.testing.expectError(error.BufferTooSmall, softbody_file.getSkinnedVertices(system, cloth, skinned_vertices[0..1]));
+
     // Gravity was on the whole time and did not win: that is the skin
     // constraints doing the work, not an absence of forces.
     try std.testing.expect(try getEnableSkinConstraints(system, cloth));

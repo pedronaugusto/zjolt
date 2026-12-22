@@ -132,24 +132,16 @@ void Delete(T *object) {
 //===----------------------------------------------------------------------===//
 // Live-handle accounting
 //
-// zjoltDeinit restores Jolt's allocator, and a handle freed after that is freed
-// through an allocator it
-// was never allocated from. Counting what the host still owns is what lets
-// deinit refuse instead.
+// zjoltDeinit restores Jolt's allocator, and a handle freed after that would
+// go to an allocator it never came from. Counting what the host still owns is
+// what lets deinit refuse instead. The unit is one thing the host must hand
+// back: a reference-counted object counts once per reference this ABI gave the
+// host, since Jolt's own count also holds what a body or a compound took.
+// Handles zjolt counts itself (ZJoltRagdoll, ZJoltSkeletonMapper) move on
+// create and on the release that destroys them.
 //
-// The unit is ONE THING THE HOST MUST HAND BACK: a reference-counted object
-// counts once per reference this
-// ABI gave the host, not once per object, because Jolt's own count also holds
-// what a body or a compound
-// shape took and that is not the host's to release. Handles zjolt
-// reference-counts itself (ZJoltRagdoll,
-// ZJoltSkeletonMapper) move on create and on the release that destroys them --
-// zero means the same thing.
-//
-// HostRetain and HostRelease below are the ONLY places a Jolt refcount moves on
-// the host's behalf, and
-// ci/check-refcounts.sh fails the build on a bare AddRef or Release anywhere
-// else in ffi/.
+// HostRetain and HostRelease below are the only places a Jolt refcount moves
+// on the host's behalf; ci/refcounts.zig fails the gate on any other.
 //===----------------------------------------------------------------------===//
 
 void HandleCreated();
@@ -705,7 +697,9 @@ class ConstStreamIn final : public JPH::StreamIn {
 // The save/load container
 //
 // Shared framing (magic tag per pair, version, config id, Jolt version,
-// length, CRC-32), validated before Jolt reads a byte. Not adversarial-safe.
+// length, CRC-32), validated before Jolt reads a byte. It catches the wrong file and a
+// damaged one; what a payload says is checked after it was read, by the
+// IsRestoredStateValid functions patches/jolt adds.
 //===----------------------------------------------------------------------===//
 
 /// Little-endian on every host, because the bytes are a file format rather
@@ -733,16 +727,43 @@ inline uint64_t ReadLE64(const uint8_t *in) {
          (static_cast<uint64_t>(ReadLE32(in + 4)) << 32);
 }
 
-/// CRC-32, the usual reflected polynomial, computed without a table. A blob is
-/// written once and read once; the table is not worth the cache line.
-inline uint32_t Crc32(const uint8_t *data, size_t size) {
-  uint32_t crc = 0xffffffffu;
-  for (size_t i = 0; i < size; ++i) {
-    crc ^= data[i];
-    for (int bit = 0; bit < 8; ++bit) {
-      const uint32_t mask = -(crc & 1u);
-      crc = (crc >> 1) ^ (0xedb88320u & mask);
+/// CRC-32, the usual reflected polynomial, eight bytes at a time: a rollback
+/// checks a world's whole state on every save and every restore. Table `n`
+/// gives what a byte followed by `n` zero bytes adds.
+struct Crc32Tables {
+  uint32_t of[8][256] = {};
+
+  constexpr Crc32Tables() {
+    for (uint32_t byte = 0; byte < 256; ++byte) {
+      uint32_t crc = byte;
+      for (int bit = 0; bit < 8; ++bit) {
+        crc = (crc >> 1) ^ ((crc & 1u) != 0 ? 0xedb88320u : 0u);
+      }
+      of[0][byte] = crc;
     }
+    for (int table = 1; table < 8; ++table) {
+      for (int byte = 0; byte < 256; ++byte) {
+        const uint32_t before = of[table - 1][byte];
+        of[table][byte] = (before >> 8) ^ of[0][before & 0xffu];
+      }
+    }
+  }
+};
+inline constexpr Crc32Tables kCrc32;
+
+inline uint32_t Crc32(const uint8_t *data, size_t size) {
+  const auto &of = kCrc32.of;
+  uint32_t crc = 0xffffffffu;
+  for (; size >= 8; data += 8, size -= 8) {
+    const uint32_t low = crc ^ ReadLE32(data);
+    const uint32_t high = ReadLE32(data + 4);
+    crc = of[7][low & 0xffu] ^ of[6][(low >> 8) & 0xffu] ^
+          of[5][(low >> 16) & 0xffu] ^ of[4][low >> 24] ^
+          of[3][high & 0xffu] ^ of[2][(high >> 8) & 0xffu] ^
+          of[1][(high >> 16) & 0xffu] ^ of[0][high >> 24];
+  }
+  for (; size != 0; ++data, --size) {
+    crc = (crc >> 8) ^ of[0][(crc ^ *data) & 0xffu];
   }
   return ~crc;
 }
@@ -1001,8 +1022,7 @@ inline ZJoltStream StreamOverMemory(MemoryCursor *cursor) {
 
 /// The small fixed prefix a *Stream save writes ahead of Jolt's own
 /// payload: magic tag (4), ZJOLT_CONFIG_ID (4), Jolt version stamp (4) —
-/// guards against a mismatched build misreading the payload, not against
-/// a crafted one. No length or CRC-32: a single-pass stream cannot
+/// guards against a mismatched build misreading the payload. No length or CRC-32: a single-pass stream cannot
 /// compute either without buffering the whole payload first.
 constexpr size_t kStreamHeaderSize = 12;
 
@@ -1338,6 +1358,21 @@ inline void BodyDescDefaults(ZJoltBodyDesc *desc) {
   desc->num_position_steps_override =
       static_cast<uint32_t>(defaults.mNumPositionStepsOverride);
   desc->inertia_multiplier = defaults.mInertiaMultiplier;
+}
+
+inline void ToJoltContactSettings(const ZJoltContactSettings &in,
+                                  JPH::ContactSettings &out) {
+  out.mCombinedFriction = in.combined_friction;
+  out.mCombinedRestitution = in.combined_restitution;
+  out.mInvMassScale1 = in.inv_mass_scale1;
+  out.mInvInertiaScale1 = in.inv_inertia_scale1;
+  out.mInvMassScale2 = in.inv_mass_scale2;
+  out.mInvInertiaScale2 = in.inv_inertia_scale2;
+  out.mIsSensor = in.is_sensor;
+  out.mRelativeLinearSurfaceVelocity =
+      ToJolt(in.relative_linear_surface_velocity);
+  out.mRelativeAngularSurfaceVelocity =
+      ToJolt(in.relative_angular_surface_velocity);
 }
 
 /// A body desc onto Jolt's settings, shape included. `no_shape` is the whole

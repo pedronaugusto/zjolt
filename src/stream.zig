@@ -102,7 +102,7 @@ pub const BufferReader = struct {
             @memset(data[taken..], 0);
             self.eof = true;
         }
-        self.read_pos += data.len;
+        self.read_pos += taken;
     }
 
     pub fn isEof(self: *BufferReader) bool {
@@ -160,7 +160,7 @@ pub const RewindableBuffer = struct {
             @memset(data[taken..], 0);
             self.eof = true;
         }
-        self.read_pos += data.len;
+        self.read_pos += taken;
     }
 
     pub fn isEof(self: *RewindableBuffer) bool {

@@ -1,0 +1,63 @@
+# area, name, verdict and evidence, tab separated: see ci/coverage.zig.
+Physics/SoftBody	ApplyCollisionConstraintsAndUpdateVelocities	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyDihedralBendConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyEdgeConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyLRAConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyPressure	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyRodBendTwistConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyRodStretchShearConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplySkinConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ApplyVolumeConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	CalculateBendConstraintConstants	BOUND	zjoltSoftBodySharedSettingsCreateConstraints
+Physics/SoftBody	CalculateLRALengths	BOUND	zjoltSoftBodySharedSettingsCreateConstraints
+Physics/SoftBody	DetermineCollidingShapes	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	DetermineCollisionPlanes	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	DetermineSensorCollisions	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	DihedralBend	BOUND	zjoltSoftBodySharedSettingsCreateConstraints ZJOLT_SOFT_BODY_BEND_TYPE_DIHEDRAL
+Physics/SoftBody	DihedralBendConstraints	BOUND	zjoltSoftBodySharedSettingsCreateConstraints ZJOLT_SOFT_BODY_BEND_TYPE_DIHEDRAL
+Physics/SoftBody	DihedralBendRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	EdgeRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	GetLocalContactPoint	BOUND	ZJoltSoftBodyVertexContact zjoltSoftBodyManifoldGetVertexContacts
+Physics/SoftBody	GetMinVertexIndex	ZIG	src/softbody.zig:minVertexIndex
+Physics/SoftBody	GetNumSensorContacts	BOUND	zjoltSoftBodyManifoldGetSensorContacts
+Physics/SoftBody	GetRodAngularVelocity	BOUND	ZJoltSoftBodyRodState zjoltSoftBodyGetRodStates
+Physics/SoftBody	GetRodRotation	BOUND	ZJoltSoftBodyRodState zjoltSoftBodyGetRodStates
+Physics/SoftBody	GetSensorContactBodyID	BOUND	zjoltSoftBodyManifoldGetSensorContacts
+Physics/SoftBody	GetSkinnedVertexNormals	BOUND	zjoltSoftBodyGetSkinnedVertices
+Physics/SoftBody	GetSkinnedVertexPositions	BOUND	zjoltSoftBodyGetSkinnedVertices
+Physics/SoftBody	GetSkinnedVertexPreviousPositions	BOUND	zjoltSoftBodyGetSkinnedVertices
+Physics/SoftBody	GetSkinnedVertexTransform	BOUND	zjoltSoftBodyGetSkinnedVertices
+Physics/SoftBody	GetSubShapeIDBitsRecursive	BOUND	zjoltShapeGetSubShapeIDBits
+Physics/SoftBody	GetVolumeTimesSix	BOUND	zjoltSoftBodyGetVolume
+Physics/SoftBody	InitializeUpdateContext	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	IntegratePositions	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	IsDegenerate	ZIG	src/math.zig:IndexedTriangle.isDegenerate
+Physics/SoftBody	IsRestoredStateValid	BOUND	zjoltSoftBodySharedSettingsRestoreBinaryState
+Physics/SoftBody	LRAMaxDistanceMultiplier	BOUND	ZJoltSoftBodyVertexAttributes
+Physics/SoftBody	LRARemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	LRAType	BOUND	ZJoltSoftBodyVertexAttributes ZJoltSoftBodyLraType
+Physics/SoftBody	MarkCCDContact	BOUND	zjoltSoftBodyVertexMarkCcdContact
+Physics/SoftBody	NormalizeWeights	ZIG	src/softbody.zig:normalizeSkinWeights
+Physics/SoftBody	OnSoftBodyContactAdded	EXTENSION	zjolt ZJoltSoftBodyContactListener ZJoltSoftBodyOnContactAddedFn zjoltSoftBodySetContactListener
+Physics/SoftBody	OnSoftBodyContactValidate	EXTENSION	ZJoltSoftBodyContactListener ZJoltSoftBodyOnContactValidateFn ZJoltSoftBodyValidateResult ZJoltSoftBodyContactSettings
+Physics/SoftBody	ParallelApplyConstraints	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ParallelDetermineCollisionPlanes	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ParallelDetermineSensorCollisions	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ParallelUpdate	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ProcessGroup	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	RequestContactCallback	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	ResetCollision	ZIG	src/softbody.zig:resetVertexCollision
+Physics/SoftBody	RestLength	BOUND	ZJoltSoftBodyEdge zjoltSoftBodySharedSettingsCalculateEdgeLengths
+Physics/SoftBody	RodBendTwistConstraintRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	RodStretchShearConstraintRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	SaveWithChildren	BOUND	zjoltSceneSave
+Physics/SoftBody	SixRestVolume	BOUND	ZJoltSoftBodyVolumeConstraint zjoltSoftBodySharedSettingsCalculateVolumeConstraintVolumes
+Physics/SoftBody	SkinWeight	BOUND	ZJoltSoftBodySkinWeight zjoltSoftBodySharedSettingsAddSkinnedConstraints
+Physics/SoftBody	SkinnedRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap
+Physics/SoftBody	SoftBodyCreationSettings	BOUND	ZJoltSoftBodyDesc zjoltSoftBodyCreate
+Physics/SoftBody	SoftBodyShape	BOUND	ZJOLT_SHAPE_SUB_TYPE_SOFT_BODY
+Physics/SoftBody	StartFirstIteration	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	StartNextIteration	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	UpdateRigidBodyVelocities	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	UpdateSoftBodyState	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
+Physics/SoftBody	VolumeRemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap

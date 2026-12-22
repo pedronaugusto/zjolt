@@ -1,0 +1,7 @@
+# area, name, verdict and evidence, tab separated: see ci/coverage.zig.
+Jolt (root headers)	GetConfigurationString	BOUND	zjoltAbiLayout ZJoltAbiLayout zjoltVersion zjoltJoltVersion
+Jolt (root headers)	RegisterTypes	BOUND	zjoltInit zjoltInitWithConfig
+Jolt (root headers)	RegisterTypesInternal	BOUND	zjoltInitWithConfig ZJOLT_CONFIG_ID
+Jolt (root headers)	UnregisterTypes	BOUND	zjoltDeinit
+Jolt (root headers)	VerifyJoltVersionID	BOUND	zjoltInitWithConfig ZJOLT_CONFIG_ID ZJOLT_RESULT_CONFIG_MISMATCH zjoltConfigId
+Jolt (root headers)	VerifyJoltVersionIDInternal	BOUND	zjoltInitWithConfig ZJOLT_RESULT_CONFIG_MISMATCH

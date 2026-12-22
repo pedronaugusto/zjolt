@@ -20,12 +20,10 @@ const stream_mod = @import("stream.zig");
 const options = @import("zjolt_options");
 
 /// Whether Jolt's own profiler is compiled in — what every `profiler*` and
-/// `Measurement` entry point here needs. `-Dprofile` and
-/// `-Dtrack_broadphase_stats` each ask for it; `-Dexternal_profile` selects a
-/// different, mutually exclusive state of `Jolt/Core/Profiler.h` and wins over
-/// both. Everything gated on this returns `error.Unsupported` when it is false.
-pub const profiler_enabled =
-    (options.profile or options.track_broadphase_stats) and !options.external_profile;
+/// `Measurement` entry point here needs. `-Dprofile` asks for
+/// it; `-Dexternal_profile` selects a different, mutually exclusive state of
+/// `Jolt/Core/Profiler.h` and wins over it. Everything gated on this returns `error.Unsupported` when it is false.
+pub const profiler_enabled = options.profile and !options.external_profile;
 
 pub const RttiInfo = c.RttiInfo;
 pub const ReflectBaseClass = c.ReflectBaseClass;

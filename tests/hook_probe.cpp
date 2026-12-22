@@ -3,14 +3,11 @@
 // hooks in.
 //
 // The C ABI does not report which trace or assert-failure function is
-// currently installed, and it should not: those are Jolt's globals, not
-// zjolt's state, and a host has no call to read them. A test does. "A call
-// that reported failure left the process exactly as it found it" is a claim
-// about those two pointers and about nothing else the ABI can be asked, so
-// without this the claim cannot be checked at all — the only path that
-// reaches the trace hook through the ABI needs a library that came up.
+// installed, and it should not: those are Jolt's globals. A test needs them,
+// since "a call that reported failure left the process exactly as it found it"
+// is a claim about those two pointers.
 //
-// Compiled into the Zig test binary only. Not part of the library, not an
+// Compiled into the Zig test binary only: not part of the library, not an
 // installed header, and nothing outside src/*_test.zig may call it.
 //===----------------------------------------------------------------------===//
 

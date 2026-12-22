@@ -460,7 +460,8 @@ ZJOLT_API ZJoltResult zjoltShapeDrawShrunkShape(
 // A ZJoltDebugRecorder serialises every draw call into a stream instead of
 // buffering the current frame, so a
 // session replays after the fact. zjoltDebugRecorderGetData uses
-// zjoltShapeSave's container framing; not adversarial-safe.
+// zjoltShapeSave's container framing. Jolt's
+// playback trusts the commands behind it: play back only your own recordings.
 //===----------------------------------------------------------------------===//
 
 typedef struct ZJoltDebugRecorder ZJoltDebugRecorder;

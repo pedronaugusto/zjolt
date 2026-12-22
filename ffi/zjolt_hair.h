@@ -652,8 +652,8 @@ ZJOLT_API ZJoltResult zjoltHairSkinScalpVertices(
 //===----------------------------------------------------------------------===//
 // Baking a groom: zjoltHairCreate's expensive work (strand split, scalp
 // matching, Bishop frames, voxelisation) does not depend on the compute
-// backend, so a cook can do it once and ship the result — treat the result
-// as something your own cook wrote, not untrusted input.
+// backend, so a cook can do it once and ship the result. Everything read back
+// is checked before it is used.
 //===----------------------------------------------------------------------===//
 
 /// Writes the built groom into `buffer`. Two-call protocol: `buffer` NULL

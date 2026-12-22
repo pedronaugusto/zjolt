@@ -1,17 +1,15 @@
 //===----------------------------------------------------------------------===//
 // zjolt — compile-time layout assertions and the runtime build report.
 //
-// These static_asserts guard the one direction nothing else can see: this
-// package against the vendored Jolt it was compiled with. A Jolt upgrade
-// that renumbers an enumerator, changes a scalar's width, or moves a
-// constant would keep compiling (conversions switch on Jolt's own names)
-// and silently start meaning something different — these fail the build.
+// These static_asserts hold this package against the Jolt it is compiled
+// with: an upgrade that renumbers an enumerator, changes a scalar's width or
+// moves a constant would keep compiling, since conversions switch on Jolt's
+// own names, and would silently mean something else.
 //
 // The other direction, the C header against a consumer's own declarations,
-// is not checked here: Zig consumers @cImport the header and compare by
-// reflection instead (src/abi_test.zig). What remains for a consumer that
-// cannot do that is zjoltAbiLayout() — config id, build flags, two scalar
-// widths — enough to refuse a mismatched library.
+// is src/abi_test.zig's. A consumer that cannot do that has zjoltAbiLayout():
+// config id, build flags, two scalar widths, enough to refuse a mismatched
+// library.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"

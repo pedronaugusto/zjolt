@@ -179,7 +179,7 @@ pub const SkeletonPose = struct {
             self.handle,
             rotations.ptr,
             translations.ptr,
-            @intCast(rotations.len),
+            try err.length(rotations.len),
         ));
     }
 
@@ -196,7 +196,7 @@ pub const SkeletonPose = struct {
             self.handle,
             out_rotations.ptr,
             out_translations.ptr,
-            @intCast(out_rotations.len),
+            err.capacity(out_rotations.len),
             &count,
         ));
     }
@@ -220,7 +220,7 @@ pub const SkeletonPose = struct {
         try err.check(c.zjoltSkeletonPoseGetJointMatrices(
             self.handle,
             out.ptr,
-            @intCast(out.len / 16),
+            err.capacity(out.len / 16),
             &count,
         ));
         return out[0 .. 16 * count];
@@ -234,7 +234,7 @@ pub const SkeletonPose = struct {
         try err.check(c.zjoltSkeletonPoseSetJointMatrices(
             self.handle,
             matrices.ptr,
-            @intCast(matrices.len / 16),
+            try err.length(matrices.len / 16),
         ));
     }
 
@@ -547,7 +547,7 @@ pub const SkeletonMapper = struct {
             self.handle,
             neutral2.handle,
             locked.ptr,
-            @intCast(locked.len),
+            try err.length(locked.len),
         ));
     }
 
@@ -732,7 +732,8 @@ pub const RagdollSettings = struct {
     /// vanilla Jolt through `ObjectStreamOut::sWriteObject<RagdollSettings>`
     /// — either form, sniffed from the stream. Not run through `build`,
     /// but already carries the described skeleton and parts the same way
-    /// `build` would have; no part has a shape. @see the section comment above.
+    /// `build` would have; no part has a shape. What the stream says is trusted.
+    /// @see the section comment above.
     pub fn restoreObjectStream(stream: stream_mod.Stream) err.Error!RagdollSettings {
         var handle: *c.RagdollSettings = undefined;
         try err.check(c.zjoltRagdollSettingsRestoreObjectStream(&stream, &handle));
@@ -766,7 +767,7 @@ pub const RagdollSettings = struct {
             self.handle,
             new_skeleton.handle,
             c_parts.ptr,
-            @intCast(c_parts.len),
+            try err.length(c_parts.len),
         ));
     }
 
@@ -913,7 +914,7 @@ pub const RagdollSettings = struct {
         try err.check(c.zjoltRagdollSettingsGetBodyIndexToConstraintIndex(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return err.filled(out, count);
@@ -952,7 +953,7 @@ pub const RagdollSettings = struct {
         try err.check(c.zjoltRagdollSettingsGetConstraintIndexToBodyIdxPair(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return err.filled(out, count);
@@ -1041,7 +1042,7 @@ pub const Ragdoll = struct {
         try err.check(c.zjoltRagdollGetBodyIds(
             self.handle,
             out.ptr,
-            @intCast(out.len),
+            err.capacity(out.len),
             &count,
         ));
         return err.filled(out, count);

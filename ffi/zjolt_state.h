@@ -4,8 +4,9 @@
 // Captures what a step changes: position, rotation, velocity, sleep,
 // contact cache. Restore requires matching bodies, system, and
 // configuration, or fails. Buffer format matches zjoltShapeSave's
-// container; it catches a wrong, truncated, or damaged file, not a
-// crafted payload with a matching checksum.
+// container. Values the simulation cannot use are refused as
+// ZJOLT_RESULT_BAD_FORMAT; the system may then hold part of the state, so
+// restore a good one before the next step.
 
 #ifndef ZJOLT_STATE_H_
 #define ZJOLT_STATE_H_

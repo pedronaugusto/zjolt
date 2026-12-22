@@ -94,7 +94,7 @@ extern "C" {
 /// Version of the zjolt binding, packed as (major<<16)|(minor<<8)|patch.
 ZJOLT_API uint32_t zjoltVersion(void);
 
-/// Version of the vendored Jolt Physics library, same packing.
+/// Version of the compiled Jolt Physics library, same packing.
 ZJOLT_API uint32_t zjoltJoltVersion(void);
 
 /// The library's own ZJOLT_CONFIG_ID. A consumer whose header disagrees is
@@ -297,7 +297,7 @@ typedef struct ZJoltInitDesc {
   /// NULL leaves Jolt's default, which triggers a debugger breakpoint — the
   /// right behaviour for a game, and fatal in a build without a debugger
   /// attached. Every assertion zjolt found to be reachable through this ABI
-  /// has been turned into a returned error instead; see UPSTREAM.md.
+  /// has been turned into a returned error instead; see docs/design.md.
   ZJoltAssertFailedFn assert_failed;
   /// Passed back to `trace` and `assert_failed`. Must outlive zjoltDeinit.
   void *hooks_user;
@@ -331,7 +331,7 @@ ZJOLT_API bool zjoltIsInitialized(void);
 /// refuses while it is non-zero. A reference-counted object counts once per
 /// reference this ABI handed out, not once per object: Jolt's own count also
 /// holds the references a body or a compound shape took, and those are not
-/// the host's to release. ci/check-refcounts.sh holds the arithmetic to one
+/// the host's to release. ci/refcounts.zig holds the arithmetic to one
 /// home and to both ends of every AddRef/Release pair.
 ZJOLT_API uint32_t zjoltLiveHandleCount(void);
 

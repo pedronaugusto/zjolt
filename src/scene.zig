@@ -220,12 +220,12 @@ pub const Scene = struct {
     // Turning one into a world
     //=========================================================================
 
-    /// Creates every body and soft body in this scene in `system`, adds
-    /// them activated, then creates and adds every constraint. The
-    /// scene is unchanged and reusable; bodies share its shapes.
-    /// `error.OutOfMemory` mid-way is NOT clean: bodies created before
-    /// it stay in the system and no constraint is created at all — give
-    /// `system` a `max_bodies` well past `bodyCount` + `softBodyCount`.
+    /// Creates and adds every body, soft body and constraint of this scene,
+    /// activated. The scene stays usable; bodies share its shapes and ask
+    /// `system`'s layer functions about the layers saved with them.
+    /// `error.OutOfMemory` mid-way is NOT clean: bodies created before it
+    /// stay in the system, with no constraint. Give `system` a `max_bodies`
+    /// well past `bodyCount` + `softBodyCount`.
     pub fn createBodies(self: Scene, system: system_mod.PhysicsSystem) err.Error!void {
         try err.check(c.zjoltSceneCreateBodies(self.handle, system.handle));
     }
@@ -243,7 +243,7 @@ pub const Scene = struct {
     //=========================================================================
     // Serialisation
     //
-    // Same container as `Shape.save`/`State.save` (checksummed, versioned) — same caveat: rejects a bad file, not a defence against a crafted payload with a matching checksum.
+    // Same container as `Shape.save`/`State.save` (checksummed, versioned); what a payload describes is checked as well, so the bytes may come from anywhere.
     // NOT written: rigid-body/constraint `user_data` (comes back 0, unlike a SOFT body's); collision group FILTERS (re-attach via `BodyInterface.setCollisionGroup` after instantiating).
     //=========================================================================
 
@@ -323,11 +323,11 @@ pub const Scene = struct {
     }
 
     /// Reads a scene written by `saveObjectStream`, or by a C++ host of vanilla
-    /// Jolt — either form, sniffed the way Jolt's own reader does.
+    /// Jolt, in either form. An authoring format: what it says is trusted,
+    /// unlike what `restore` reads.
     ///
-    /// `error.BadFormat` when Jolt's own reader refuses the stream; unlike
-    /// `restore`, `lastError` carries no detail — the object stream reports
-    /// only success or failure, not why.
+    /// `error.BadFormat` when Jolt's own reader refuses the stream; it reports
+    /// only success or failure, so `lastError` carries no detail.
     pub fn restoreObjectStream(stream: stream_mod.Stream) err.Error!Scene {
         var handle: *c.Scene = undefined;
         try err.check(c.zjoltSceneRestoreObjectStream(&stream, &handle));

@@ -31,7 +31,7 @@ pub const Real = if (options.double_precision) f64 else f32;
 // decomposition, a shortest-arc choice, a transcendental, a narrowing rule —
 // stays a call, because agreeing with Jolt is the whole point of it.
 // `src/vec_test.zig` proves every formula here against the entry point that
-// reaches Jolt, and `tools/zig_native.txt` records the pairing.
+// reaches Jolt, and `ci/coverage/zig_native.txt` records the pairing.
 //=============================================================================
 
 /// HALF the length tolerance `zjoltQuatRotateVector` applies (`1.0e-5`), and

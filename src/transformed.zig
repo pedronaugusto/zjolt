@@ -390,7 +390,7 @@ pub const TransformedShape = struct {
             optionalPtr(RayCastSettings, &settings),
             filter,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -433,7 +433,7 @@ pub const TransformedShape = struct {
             &point,
             filter,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -504,7 +504,7 @@ pub const TransformedShape = struct {
             optionalPtr(CollideShapeSettings, &overlap.settings),
             filter,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -605,7 +605,7 @@ pub const TransformedShape = struct {
             optionalPtr(ShapeCastSettings, &cast.settings),
             filter,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -633,7 +633,7 @@ pub const TriangleWalk = struct {
         out_vertices: []math.Vec3,
         out_materials: ?[]?PhysicsMaterial,
     ) err.Error![]math.Vec3 {
-        var max_triangles: u32 = @intCast(out_vertices.len / 3);
+        var max_triangles: u32 = err.capacity(out_vertices.len / 3);
 
         var raw_materials: [256]?*const c.PhysicsMaterial = undefined;
         var materials_ptr: ?[*]?*const c.PhysicsMaterial = null;
@@ -645,7 +645,7 @@ pub const TriangleWalk = struct {
             // allows a call to return fewer triangles than requested with more
             // still to come, and this is exactly that.
             if (max_triangles > raw_materials.len)
-                max_triangles = @intCast(raw_materials.len);
+                max_triangles = try err.length(raw_materials.len);
             materials_ptr = &raw_materials;
         }
 

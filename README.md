@@ -3,7 +3,7 @@
 [![CI](https://github.com/pedronaugusto/zjolt/actions/workflows/ci.yml/badge.svg)](https://github.com/pedronaugusto/zjolt/actions/workflows/ci.yml)
 
 Zig bindings for [Jolt Physics](https://github.com/jrouwe/JoltPhysics),
-vendored at 5.6.0. Every Jolt subsystem is bound — shapes, bodies, the step,
+built from Jolt 5.7.0. Every Jolt subsystem is bound — shapes, bodies, the step,
 queries, constraints, characters, vehicles, ragdolls, soft bodies and hair —
 through a C ABI (`ffi/zjolt.h`) that a C or C++ host can link on its own, and
 a Zig wrapper over it.
@@ -73,9 +73,8 @@ Or link the C library, from Zig or from a C or C++ host:
 exe.root_module.linkLibrary(zjolt_dep.artifact("zjolt"));
 ```
 
-Jolt is vendored in
-`libs/JoltPhysics` and compiled from source: nothing else to fetch, no system
-package to find. [UPSTREAM.md](UPSTREAM.md) has the pinned commit.
+Jolt is a dependency pinned by hash in `build.zig.zon`, patched by the series
+in `patches/jolt` and compiled from source: there is no system package to find.
 
 ## The API
 
@@ -96,12 +95,12 @@ already hold the body lock.
 The Zig wrapper drops the prefix and the type, because the receiver supplies
 both: `system.bodies().getLinearVelocity(body)`. Anything it does not wrap is
 reachable through `zjolt.c`, one namespace per header — `zjolt.c.body`,
-`zjolt.c.constraint`, `zjolt.c.query`. [BINDING.md](BINDING.md) is the recipe
-new surface follows, and records the decisions that stay settled.
+`zjolt.c.constraint`, `zjolt.c.query`. [docs/design.md](docs/design.md) has
+the rules new surface follows.
 
 ## Scope
 
-The scope is Jolt 5.6.0. **1459 C entry points** across **25 headers** cover:
+The scope is Jolt 5.7.0:
 
 | Subsystem | Bound |
 |---|---|
@@ -125,30 +124,10 @@ The scope is Jolt 5.6.0. **1459 C entry points** across **25 headers** cover:
 | Constraint parts | All fourteen, ported to Zig rather than bound, so a custom constraint's inner loop makes no foreign call. |
 | Deterministic maths | Jolt's own trigonometry, matrix inversion and half-float conversions, bit-for-bit, for a build that has to agree with a C++ one. |
 
-Every entry point has a Zig caller: `tools/zig_surface_exceptions.txt` is
-empty, and `ci/check-coverage.sh` fails both when an entry point loses its Zig
-caller and when an excuse is written for one that has a caller after all.
-**13 entry points are native rather than wrapped** — a quaternion product, a
-matrix transform, a lerp — because a cross-TU call cannot be inlined. Each has
-a line in `tools/zig_native.txt` naming the declaration that computes it and
-the test that compares the two answers.
-
-Every public Jolt name in `libs/JoltPhysics/Jolt` carries a verdict and none
-is a gap. The claimed areas hold **2682 public Jolt names** — every method,
-every free function, and every public data member of a `*Settings` type.
-**1367 are spelled out by an entry point** of a matching name. The other
-**1315 carry a recorded verdict** in `tools/verdicts_*.txt`, one line each
-naming what makes the name reachable: **600 `BOUND`**, **195 `EXTENSION`**,
-**214 `INTERNAL`**, **190 `LANGUAGE`**, **116 `ZIG`** and **0 `GAP`**.
-`ci/check-coverage.sh` fails the build on a gap;
-[docs/coverage.md](docs/coverage.md) defines the other five verdicts.
-
-Matching is by name, not by behaviour, and `BOUND` means the effect is
-reachable through the entry points the line names, not that the upstream
-symbol itself crosses the ABI:
-`BodyInterface::ActivateBodiesInAABox` is `BOUND` because
-`zjoltBodyActivateInBox` does the same thing under another name, not because
-it is callable.
+Every public name in Jolt's headers either has an entry point of a matching
+name or a line in `ci/coverage/` saying what makes it reachable, and every
+entry point has a Zig caller; `bay dev check-coverage` fails otherwise.
+[docs/design.md](docs/design.md) says what that does and does not prove.
 
 Not bound: Jolt's DX12, Vulkan and Metal compute backends, which need those
 SDKs and are not compiled — a host with a device implements
@@ -178,8 +157,7 @@ What a caller has to know. The reasoning is in
   batch. Bit masks arrive as Zig types: `update_error` is a
   `packed struct(u32)`, degrees of freedom are `.allowed_dofs = .plane_2d`.
 - **Preconditions return instead of aborting.** Failure is a returned value
-  throughout: **777 entry points return a `ZJoltResult`** and
-  **385 return `void`**, the rest a value of their own, and `zjolt.lastError`
+  throughout, and `zjolt.lastError`
   carries the detail Jolt reports as a string. Jolt itself asserts where a
   library for a service would return, and several of those assertions sit on
   paths an ordinary caller reaches. Each one this ABI can reach is a returned
@@ -189,26 +167,29 @@ What a caller has to know. The reasoning is in
   rather than the process. One is left alone, because the judgement is
   upstream's: `PhysicsSystem::Update` asserts its error mask is empty one line
   before returning it.
-- **A saved shape carries its own container.** Jolt's shape restore indexes a
-  table with a type read from the stream before checking that read, so
-  `zjoltShapeRestore` wraps the payload in a 32-byte header — magic tag,
-  container version, config id, Jolt version, length, CRC-32 — and validates
-  it first. It is not a defence against a crafted payload whose checksum
-  matches.
-- **The header and the Zig externs are compared by reflection.** A test
-  `@cImport`s `zjolt.h` and pairs every struct field by name with its offset,
-  every function's parameters, every enumerator and every constant, comparing
-  size, alignment, signedness and int-versus-float.
-  13 kinds of deliberate drift are verified to fail it, and
-  20 mutations for the other guards do the same — 33 mutations in all. `zjoltAbiLayout()` and `ZJOLT_CONFIG_ID` catch
-  a library and a caller compiled with different options. See
-  [docs/abi.md](docs/abi.md).
+- **Saved bytes are checked, not trusted.** A saved shape, scene, state or
+  groom can come from anywhere: restoring it gives something the simulation
+  can use, or `error.BadFormat`. The check is in the patches to Jolt and is
+  fuzzed. A refused world state can leave the world part way; restore a good
+  one before the next step.
+- **Rollback is exact.** Restoring a saved state and stepping the same inputs
+  again gives the same bytes, on one thread or several. The save must hold all
+  of the state, characters included; a test replays every frame of a match and
+  compares whole snapshots. Across platforms that also takes
+  `-Dcross_platform_deterministic`.
+- **Ids are distinct types.** A sub-shape, a character, a collision group and a
+  joint index each have their own type, so one cannot be passed for another.
+- **The header and the Zig externs are compared by reflection.** A test pairs
+  every struct field by name with its offset, every function's parameters,
+  every enumerator and every constant. `zjoltAbiLayout()` and
+  `ZJOLT_CONFIG_ID` catch a library and a caller compiled with different
+  options.
 
 ## Allocators
 
 `init(.{ .allocator = gpa })` routes every Jolt allocation through a
 `std.mem.Allocator`. It is process-wide, because
-[Jolt's own allocator is](https://github.com/jrouwe/JoltPhysics/blob/v5.6.0/Jolt/Core/Memory.h)
+[Jolt's own allocator is](https://github.com/jrouwe/JoltPhysics/blob/v5.7.0/Jolt/Core/Memory.h)
 — five global function pointers — and a per-system parameter would be one this
 package could not honour. A C host passes `malloc`/`free` in a few lines, as
 `tests/c_smoke.c` does.
@@ -289,10 +270,8 @@ the Microsoft C++ standard library, on a Windows host.
 
 Issues and pull requests are welcome. Four things to know first:
 
-- **`libs/JoltPhysics` is vendored verbatim and must not be edited.** Changes
-  there are lost at the next re-vendor. If upstream needs fixing, fix it
-  upstream; if zjolt needs to work around upstream, do it in `ffi/` and record
-  it in [UPSTREAM.md](UPSTREAM.md).
+- **A fix to Jolt is a patch in `patches/jolt`**, one concern each, written so
+  that it can be offered upstream.
 - **Run `bay ci` before pushing.**
 - **Comments state a contract, not a narrative**, and `bay dev
   check-comments` fails a pull request over either half of that. A block above one declaration
@@ -305,6 +284,5 @@ Issues and pull requests are welcome. Four things to know first:
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE), which covers this package's own code. Vendored
-Jolt Physics is MIT, copyright Jorrit Rouwe and contributors; its licence text
-ships with the package at `libs/JoltPhysics/LICENSE`.
+MIT, see [LICENSE](LICENSE), which covers this package's own code. Jolt Physics
+is MIT, copyright Jorrit Rouwe and contributors.

@@ -1,0 +1,1237 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Mon, 21 Dec 2026 22:53:07 +0000
+Subject: [PATCH 2/8] Shape: refuse to restore a shape that can't be used
+
+Shape::IsRestoredStateValid checks a shape before its children and materials are
+connected: sizes are finite and positive, indices and node trees stay inside
+their arrays, a shape can't contain itself, and the nesting depth, the bounds
+and the bits of the sub shape ID are limited. sRestoreWithChildren gives an
+error where it read out of bounds, looped or overflowed the stack.
+---
+ Jolt/Jolt.cmake                               |  1 +
+ Jolt/Math/IsFinite.h                          | 34 +++++++
+ Jolt/Physics/Collision/Shape/BoxShape.cpp     |  7 ++
+ Jolt/Physics/Collision/Shape/BoxShape.h       |  3 +
+ Jolt/Physics/Collision/Shape/CapsuleShape.cpp |  7 ++
+ Jolt/Physics/Collision/Shape/CapsuleShape.h   |  3 +
+ .../Physics/Collision/Shape/CompoundShape.cpp | 22 +++++
+ Jolt/Physics/Collision/Shape/CompoundShape.h  |  3 +
+ .../Collision/Shape/ConvexHullShape.cpp       | 38 +++++++
+ .../Physics/Collision/Shape/ConvexHullShape.h |  3 +
+ Jolt/Physics/Collision/Shape/ConvexShape.cpp  |  7 ++
+ Jolt/Physics/Collision/Shape/ConvexShape.h    |  3 +
+ .../Physics/Collision/Shape/CylinderShape.cpp |  7 ++
+ Jolt/Physics/Collision/Shape/CylinderShape.h  |  3 +
+ .../Collision/Shape/DecoratedShape.cpp        |  5 +
+ Jolt/Physics/Collision/Shape/DecoratedShape.h |  3 +
+ .../Collision/Shape/HeightFieldShape.cpp      | 60 ++++++++++-
+ .../Collision/Shape/HeightFieldShape.h        |  6 ++
+ Jolt/Physics/Collision/Shape/MeshShape.cpp    | 99 +++++++++++++++++++
+ Jolt/Physics/Collision/Shape/MeshShape.h      |  3 +
+ .../Shape/OffsetCenterOfMassShape.cpp         |  6 ++
+ .../Collision/Shape/OffsetCenterOfMassShape.h |  3 +
+ Jolt/Physics/Collision/Shape/PlaneShape.cpp   |  8 ++
+ Jolt/Physics/Collision/Shape/PlaneShape.h     |  3 +
+ .../Shape/RotatedTranslatedShape.cpp          |  7 ++
+ .../Collision/Shape/RotatedTranslatedShape.h  |  3 +
+ Jolt/Physics/Collision/Shape/ScaledShape.cpp  |  7 ++
+ Jolt/Physics/Collision/Shape/ScaledShape.h    |  3 +
+ Jolt/Physics/Collision/Shape/Shape.cpp        | 75 ++++++++++++--
+ Jolt/Physics/Collision/Shape/Shape.h          |  9 ++
+ Jolt/Physics/Collision/Shape/SphereShape.cpp  |  7 ++
+ Jolt/Physics/Collision/Shape/SphereShape.h    |  3 +
+ .../Collision/Shape/StaticCompoundShape.cpp   | 41 ++++++++
+ .../Collision/Shape/StaticCompoundShape.h     |  3 +
+ .../Collision/Shape/TaperedCapsuleShape.cpp   | 13 +++
+ .../Collision/Shape/TaperedCapsuleShape.h     |  3 +
+ .../Collision/Shape/TaperedCylinderShape.cpp  |  9 ++
+ .../Collision/Shape/TaperedCylinderShape.h    |  3 +
+ .../Physics/Collision/Shape/TriangleShape.cpp |  7 ++
+ Jolt/Physics/Collision/Shape/TriangleShape.h  |  3 +
+ 40 files changed, 522 insertions(+), 11 deletions(-)
+ create mode 100644 Jolt/Math/IsFinite.h
+
+diff --git a/Jolt/Jolt.cmake b/Jolt/Jolt.cmake
+index fe18b56..4e0cca3 100644
+--- a/Jolt/Jolt.cmake
++++ b/Jolt/Jolt.cmake
+@@ -136,6 +136,7 @@ set(JOLT_PHYSICS_SRC_FILES
+ 	${JOLT_PHYSICS_ROOT}/Math/Float4.h
+ 	${JOLT_PHYSICS_ROOT}/Math/GaussianElimination.h
+ 	${JOLT_PHYSICS_ROOT}/Math/HalfFloat.h
++	${JOLT_PHYSICS_ROOT}/Math/IsFinite.h
+ 	${JOLT_PHYSICS_ROOT}/Math/Mat44.h
+ 	${JOLT_PHYSICS_ROOT}/Math/Mat44.inl
+ 	${JOLT_PHYSICS_ROOT}/Math/Math.h
+diff --git a/Jolt/Math/IsFinite.h b/Jolt/Math/IsFinite.h
+new file mode 100644
+index 0000000..fd5d2e9
+--- /dev/null
++++ b/Jolt/Math/IsFinite.h
+@@ -0,0 +1,34 @@
++// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
++// SPDX-FileCopyrightText: 2026 Jorrit Rouwe
++// SPDX-License-Identifier: MIT
++
++#pragma once
++
++#include <Jolt/Geometry/AABox.h>
++
++JPH_NAMESPACE_BEGIN
++
++/// Check that a value read from a stream is neither infinite nor NaN. Looks at the bits so that the answer doesn't depend on fast math settings.
++JPH_INLINE bool					IsFinite(float inV)					{ return (BitCast<uint32>(inV) & 0x7f800000U) != 0x7f800000U; }
++JPH_INLINE bool					IsFinite(double inV)				{ return (BitCast<uint64>(inV) & 0x7ff0000000000000ULL) != 0x7ff0000000000000ULL; }
++JPH_INLINE bool					IsFinite(const Float3 &inV)			{ return IsFinite(inV.x) && IsFinite(inV.y) && IsFinite(inV.z); }
++JPH_INLINE bool					IsFinite(Vec3Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()); }
++JPH_INLINE bool					IsFinite(DVec3Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()); }
++JPH_INLINE bool					IsFinite(Vec4Arg inV)				{ return IsFinite(inV.GetX()) && IsFinite(inV.GetY()) && IsFinite(inV.GetZ()) && IsFinite(inV.GetW()); }
++JPH_INLINE bool					IsFinite(Mat44Arg inV)				{ return IsFinite(inV.GetColumn4(0)) && IsFinite(inV.GetColumn4(1)) && IsFinite(inV.GetColumn4(2)) && IsFinite(inV.GetColumn4(3)); }
++
++/// Check that a bounding box read from a stream is finite and has max >= min
++JPH_INLINE bool					IsFiniteAndValid(const AABox &inV)	{ return IsFinite(inV.mMin) && IsFinite(inV.mMax) && inV.IsValid(); }
++
++/// The broad phase works with bounds up to cLargeFloat. A position and the bounds of the shape at that position are limited to this so that their sum fits.
++constexpr float					cMaxRestoredCoordinate = 1.0e12f;
++
++/// Check that a position or an offset read from a stream is finite and small enough for the broad phase
++JPH_INLINE bool					IsFiniteCoordinate(Vec3Arg inV)		{ return IsFinite(inV) && inV.Abs().ReduceMax() <= cMaxRestoredCoordinate; }
++JPH_INLINE bool					IsFiniteCoordinate(const Float3 &inV) { return IsFiniteCoordinate(Vec3(inV)); }
++JPH_INLINE bool					IsFiniteCoordinate(DVec3Arg inV)	{ return IsFinite(inV) && abs(inV.GetX()) <= cMaxRestoredCoordinate && abs(inV.GetY()) <= cMaxRestoredCoordinate && abs(inV.GetZ()) <= cMaxRestoredCoordinate; }
++
++/// Check that a rotation read from a stream is a unit quaternion
++JPH_INLINE bool					IsFiniteAndNormalized(QuatArg inV)	{ return IsFinite(inV.GetXYZW()) && inV.IsNormalized(); }
++
++JPH_NAMESPACE_END
+diff --git a/Jolt/Physics/Collision/Shape/BoxShape.cpp b/Jolt/Physics/Collision/Shape/BoxShape.cpp
+index 2375bc3..196ecb6 100644
+--- a/Jolt/Physics/Collision/Shape/BoxShape.cpp
++++ b/Jolt/Physics/Collision/Shape/BoxShape.cpp
+@@ -12,6 +12,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/RayAABox.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -308,6 +309,12 @@ void BoxShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mConvexRadius);
+ }
+ 
++bool BoxShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFiniteCoordinate(mHalfExtent) && IsFinite(mConvexRadius) && mConvexRadius >= 0.0f && mHalfExtent.ReduceMin() >= mConvexRadius;
++}
++
+ void BoxShape::sRegister()
+ {
+ 	ShapeFunctions &f = ShapeFunctions::sGet(EShapeSubType::Box);
+diff --git a/Jolt/Physics/Collision/Shape/BoxShape.h b/Jolt/Physics/Collision/Shape/BoxShape.h
+index 01c9d27..e150b97 100644
+--- a/Jolt/Physics/Collision/Shape/BoxShape.h
++++ b/Jolt/Physics/Collision/Shape/BoxShape.h
+@@ -100,6 +100,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/CapsuleShape.cpp b/Jolt/Physics/Collision/Shape/CapsuleShape.cpp
+index 48a6cba..f467077 100644
+--- a/Jolt/Physics/Collision/Shape/CapsuleShape.cpp
++++ b/Jolt/Physics/Collision/Shape/CapsuleShape.cpp
+@@ -13,6 +13,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/RayCapsule.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -416,6 +417,12 @@ void CapsuleShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mHalfHeightOfCylinder);
+ }
+ 
++bool CapsuleShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mRadius) && mRadius > 0.0f && IsFinite(mHalfHeightOfCylinder) && mHalfHeightOfCylinder > 0.0f;
++}
++
+ bool CapsuleShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	return ConvexShape::IsValidScale(inScale) && ScaleHelpers::IsUniformScale(inScale.Abs());
+diff --git a/Jolt/Physics/Collision/Shape/CapsuleShape.h b/Jolt/Physics/Collision/Shape/CapsuleShape.h
+index 1645ca8..e02f170 100644
+--- a/Jolt/Physics/Collision/Shape/CapsuleShape.h
++++ b/Jolt/Physics/Collision/Shape/CapsuleShape.h
+@@ -114,6 +114,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/CompoundShape.cpp b/Jolt/Physics/Collision/Shape/CompoundShape.cpp
+index 5f27309..20d31a0 100644
+--- a/Jolt/Physics/Collision/Shape/CompoundShape.cpp
++++ b/Jolt/Physics/Collision/Shape/CompoundShape.cpp
+@@ -9,6 +9,7 @@
+ #include <Jolt/Physics/Collision/ShapeCast.h>
+ #include <Jolt/Physics/Collision/CastResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/Profiler.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -351,6 +352,27 @@ void CompoundShape::RestoreBinaryState(StreamIn &inStream)
+ 	});
+ }
+ 
++bool CompoundShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	if (inSubShapes.size() != mSubShapes.size()
++		|| !inMaterials.empty()
++		|| !IsFiniteCoordinate(mCenterOfMass)
++		|| !IsFiniteAndValid(mLocalBounds)
++		|| !IsFinite(mInnerRadius))
++		return false;
++
++	for (const ShapeRefC &shape : inSubShapes)
++		if (shape == nullptr)
++			return false;
++
++	// The rotation is stored without its W component
++	for (const SubShape &sub_shape : mSubShapes)
++		if (!IsFiniteCoordinate(sub_shape.mPositionCOM) || !IsFinite(sub_shape.mRotation) || Vec3(sub_shape.mRotation).LengthSq() > 1.0001f)
++			return false;
++
++	return true;
++}
++
+ void CompoundShape::SaveSubShapeState(ShapeList &outSubShapes) const
+ {
+ 	outSubShapes.clear();
+diff --git a/Jolt/Physics/Collision/Shape/CompoundShape.h b/Jolt/Physics/Collision/Shape/CompoundShape.h
+index 25b8c90..912119b 100644
+--- a/Jolt/Physics/Collision/Shape/CompoundShape.h
++++ b/Jolt/Physics/Collision/Shape/CompoundShape.h
+@@ -311,6 +311,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp b/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp
+index 3b23f01..487b980 100644
+--- a/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp
++++ b/Jolt/Physics/Collision/Shape/ConvexHullShape.cpp
+@@ -12,6 +12,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/ConvexHullBuilder.h>
+ #include <Jolt/Geometry/ClosestPoint.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+@@ -1324,6 +1325,43 @@ void ConvexHullShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mInnerRadius);
+ }
+ 
++bool ConvexHullShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	if (!ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		|| mPoints.empty() || mPoints.size() > cMaxPointsInHull
++		|| mFaces.empty() || mPlanes.size() != mFaces.size()
++		|| !IsFiniteCoordinate(mCenterOfMass) || !IsFinite(mInertia) || !IsFiniteAndValid(mLocalBounds)
++		|| !IsFinite(mConvexRadius) || mConvexRadius < 0.0f
++		|| !IsFinite(mVolume) || !IsFinite(mInnerRadius))
++		return false;
++
++	for (const Point &point : mPoints)
++		if (!IsFiniteCoordinate(point.mPosition)
++			|| point.mFirstFace < 0
++			|| point.mNumFaces < 1
++			|| size_t(point.mFirstFace) + size_t(point.mNumFaces) > mFaceIdx.size()
++			|| point.mNumFacesForShrinking < 1 || point.mNumFacesForShrinking > min(point.mNumFaces, 3))
++			return false;
++
++	for (const Face &face : mFaces)
++		if (face.mNumVertices < 3 || size_t(face.mFirstVertex) + size_t(face.mNumVertices) > mVertexIdx.size())
++			return false;
++
++	for (const Plane &plane : mPlanes)
++		if (!IsFinite(plane.GetNormal()) || !plane.GetNormal().IsNormalized(1.0e-4f) || !IsFinite(plane.GetConstant()))
++			return false;
++
++	for (uint8 vertex : mVertexIdx)
++		if (vertex >= mPoints.size())
++			return false;
++
++	for (uint16 face : mFaceIdx)
++		if (face >= mFaces.size())
++			return false;
++
++	return true;
++}
++
+ Shape::Stats ConvexHullShape::GetStats() const
+ {
+ 	// Count number of triangles
+diff --git a/Jolt/Physics/Collision/Shape/ConvexHullShape.h b/Jolt/Physics/Collision/Shape/ConvexHullShape.h
+index 321ad64..c6ba87a 100644
+--- a/Jolt/Physics/Collision/Shape/ConvexHullShape.h
++++ b/Jolt/Physics/Collision/Shape/ConvexHullShape.h
+@@ -148,6 +148,9 @@ public:
+ 	inline static bool		sDrawFaceOutlines = false;
+ #endif // JPH_DEBUG_RENDERER
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/ConvexShape.cpp b/Jolt/Physics/Collision/Shape/ConvexShape.cpp
+index 803ec0e..a57e3c6 100644
+--- a/Jolt/Physics/Collision/Shape/ConvexShape.cpp
++++ b/Jolt/Physics/Collision/Shape/ConvexShape.cpp
+@@ -17,6 +17,7 @@
+ #include <Jolt/Physics/Collision/CollisionDispatch.h>
+ #include <Jolt/Physics/Collision/NarrowPhaseStats.h>
+ #include <Jolt/Physics/PhysicsSettings.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+ #include <Jolt/Geometry/EPAPenetrationDepth.h>
+@@ -541,6 +542,12 @@ void ConvexShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mDensity);
+ }
+ 
++bool ConvexShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	// The material can be null
++	return inSubShapes.empty() && inMaterials.size() == 1 && IsFinite(mDensity);
++}
++
+ void ConvexShape::SaveMaterialState(PhysicsMaterialList &outMaterials) const
+ {
+ 	outMaterials.clear();
+diff --git a/Jolt/Physics/Collision/Shape/ConvexShape.h b/Jolt/Physics/Collision/Shape/ConvexShape.h
+index a4eab87..e961e0e 100644
+--- a/Jolt/Physics/Collision/Shape/ConvexShape.h
++++ b/Jolt/Physics/Collision/Shape/ConvexShape.h
+@@ -127,6 +127,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/CylinderShape.cpp b/Jolt/Physics/Collision/Shape/CylinderShape.cpp
+index 3b208b2..dd79122 100644
+--- a/Jolt/Physics/Collision/Shape/CylinderShape.cpp
++++ b/Jolt/Physics/Collision/Shape/CylinderShape.cpp
+@@ -12,6 +12,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/RayCylinder.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -396,6 +397,12 @@ void CylinderShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mConvexRadius);
+ }
+ 
++bool CylinderShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mHalfHeight) && IsFinite(mRadius) && IsFinite(mConvexRadius) && mConvexRadius >= 0.0f && mHalfHeight >= mConvexRadius && mRadius >= mConvexRadius;
++}
++
+ bool CylinderShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	return ConvexShape::IsValidScale(inScale) && ScaleHelpers::IsUniformScaleXZ(inScale.Abs());
+diff --git a/Jolt/Physics/Collision/Shape/CylinderShape.h b/Jolt/Physics/Collision/Shape/CylinderShape.h
+index 302c975..f8e26f5 100644
+--- a/Jolt/Physics/Collision/Shape/CylinderShape.h
++++ b/Jolt/Physics/Collision/Shape/CylinderShape.h
+@@ -110,6 +110,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/DecoratedShape.cpp b/Jolt/Physics/Collision/Shape/DecoratedShape.cpp
+index 339f783..b34f3c6 100644
+--- a/Jolt/Physics/Collision/Shape/DecoratedShape.cpp
++++ b/Jolt/Physics/Collision/Shape/DecoratedShape.cpp
+@@ -71,6 +71,11 @@ void DecoratedShape::RestoreSubShapeState(const ShapeRefC *inSubShapes, uint inN
+ 	mInnerShape = inSubShapes[0];
+ }
+ 
++bool DecoratedShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return inSubShapes.size() == 1 && inSubShapes[0] != nullptr && inMaterials.empty();
++}
++
+ Shape::Stats DecoratedShape::GetStatsRecursive(VisitedShapes &ioVisitedShapes) const
+ {
+ 	// Get own stats
+diff --git a/Jolt/Physics/Collision/Shape/DecoratedShape.h b/Jolt/Physics/Collision/Shape/DecoratedShape.h
+index 5ab8748..d54afb0 100644
+--- a/Jolt/Physics/Collision/Shape/DecoratedShape.h
++++ b/Jolt/Physics/Collision/Shape/DecoratedShape.h
+@@ -73,6 +73,9 @@ public:
+ 	// See Shape::MakeScaleValid
+ 	virtual Vec3					MakeScaleValid(Vec3Arg inScale) const override			{ return mInnerShape->MakeScaleValid(inScale); }
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	RefConst<Shape>					mInnerShape;
+ };
+diff --git a/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp b/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp
+index 0cc6d75..1c28973 100644
+--- a/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp
++++ b/Jolt/Physics/Collision/Shape/HeightFieldShape.cpp
+@@ -22,6 +22,7 @@
+ #include <Jolt/Physics/Collision/CollisionDispatch.h>
+ #include <Jolt/Physics/Collision/SortReverseAndStore.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVerticesVsTriangles.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/Profiler.h>
+ #include <Jolt/Core/StringTools.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -419,6 +420,17 @@ void HeightFieldShape::CacheValues()
+ 	mSampleMask = uint16((uint32(1) << mBitsPerSample) - 1);
+ }
+ 
++bool HeightFieldShape::IsLayoutValid() const
++{
++	return mBlockSize >= 2 && mBlockSize <= 8
++		&& mBitsPerSample >= 1 && mBitsPerSample <= HeightFieldShapeConstants::cMaxBitsPerSample
++		&& mNumBitsPerMaterialIndex <= 8
++		&& mSampleCount % mBlockSize == 0
++		&& GetNumBlocks() >= 2 && GetNumBlocks() <= (1 << HeightFieldShapeConstants::cNumBitsXY)
++		&& uint64(mSampleCount) * mSampleCount * mBitsPerSample <= 0xffffffffU // The position of a sample is stored in bits
++		&& GetSubShapeIDBitsRecursive() <= SubShapeID::MaxBits;
++}
++
+ void HeightFieldShape::AllocateBuffers()
+ {
+ 	uint num_blocks = GetNumBlocks();
+@@ -480,6 +492,13 @@ HeightFieldShape::HeightFieldShape(const HeightFieldShapeSettings &inSettings, S
+ 		return;
+ 	}
+ 
++	// Check that the position of a sample in bits doesn't overflow
++	if (uint64(mSampleCount) * mSampleCount * mBitsPerSample > 0xffffffffU)
++	{
++		outResult.SetError("HeightFieldShape: Sample count times bits per sample too high!");
++		return;
++	}
++
+ 	// Check if we're not exceeding the amount of sub shape id bits
+ 	if (GetSubShapeIDBitsRecursive() > SubShapeID::MaxBits)
+ 	{
+@@ -2698,6 +2717,10 @@ void HeightFieldShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mMaterialIndices);
+ 	inStream.Read(mNumBitsPerMaterialIndex);
+ 
++	// The layout determines how much we will read, IsRestoredStateValid will report the error
++	if (!IsLayoutValid())
++		return;
++
+ 	// We don't have the exact number of reserved materials anymore, but ensure that our array is big enough
+ 	// TODO: Next time when we bump the binary serialization format of this class we should store the capacity and allocate the right amount, for now we accept a little bit of waste
+ 	mMaterials.reserve(PhysicsMaterialList::size_type(1) << mNumBitsPerMaterialIndex);
+@@ -2706,13 +2729,48 @@ void HeightFieldShape::RestoreBinaryState(StreamIn &inStream)
+ 
+ 	bool has_heights = false;
+ 	inStream.Read(has_heights);
+-	if (has_heights)
++	if (has_heights && !inStream.IsEOF() && !inStream.IsFailed())
+ 	{
+ 		AllocateBuffers();
+ 		inStream.ReadBytes(mRangeBlocks, mRangeBlocksSize * sizeof(RangeBlock) + mHeightSamplesSize + mActiveEdgesSize);
+ 	}
+ }
+ 
++bool HeightFieldShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	// RestoreBinaryState doesn't read past a layout that can't have been created
++	if (!IsLayoutValid()
++		|| !inSubShapes.empty()
++		|| !IsFinite(mOffset) || !IsFinite(mScale)
++		|| (mMinSample != HeightFieldShapeConstants::cNoCollisionValue16 && mMinSample > mMaxSample))
++		return false;
++
++	// The materials can't be null
++	if (inMaterials.size() > 256)
++		return false;
++	for (const PhysicsMaterialRefC &material : inMaterials)
++		if (material == nullptr)
++			return false;
++
++	// Check that all material indices are valid
++	if (inMaterials.size() > 1)
++	{
++		uint num_quads = Square(mSampleCount - 1);
++		if (mNumBitsPerMaterialIndex == 0 || mMaterialIndices.size() != size_t((uint64(num_quads) * mNumBitsPerMaterialIndex + 7) >> 3) + 1)
++			return false;
++		uint mask = (1 << mNumBitsPerMaterialIndex) - 1;
++		for (uint i = 0; i < num_quads; ++i)
++		{
++			uint bit_pos = i * mNumBitsPerMaterialIndex;
++			const uint8 *indices = mMaterialIndices.data() + (bit_pos >> 3);
++			if ((((uint(indices[0]) + (uint(indices[1]) << 8)) >> (bit_pos & 0b111)) & mask) >= inMaterials.size())
++				return false;
++		}
++	}
++
++	return true;
++}
++
+ void HeightFieldShape::SaveMaterialState(PhysicsMaterialList &outMaterials) const
+ {
+ 	outMaterials = mMaterials;
+diff --git a/Jolt/Physics/Collision/Shape/HeightFieldShape.h b/Jolt/Physics/Collision/Shape/HeightFieldShape.h
+index c9bdc60..65f75bd 100644
+--- a/Jolt/Physics/Collision/Shape/HeightFieldShape.h
++++ b/Jolt/Physics/Collision/Shape/HeightFieldShape.h
+@@ -274,6 +274,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+@@ -285,6 +288,9 @@ private:
+ 	/// Calculate commonly used values and store them in the shape
+ 	void							CacheValues();
+ 
++	/// Check that mSampleCount, mBlockSize, mBitsPerSample and mNumBitsPerMaterialIndex describe a height field that could have been created
++	bool							IsLayoutValid() const;
++
+ 	/// Allocate the mRangeBlocks, mHeightSamples and mActiveEdges buffers as a single data block
+ 	void							AllocateBuffers();
+ 
+diff --git a/Jolt/Physics/Collision/Shape/MeshShape.cpp b/Jolt/Physics/Collision/Shape/MeshShape.cpp
+index 3c95a61..e68347a 100644
+--- a/Jolt/Physics/Collision/Shape/MeshShape.cpp
++++ b/Jolt/Physics/Collision/Shape/MeshShape.cpp
+@@ -21,6 +21,7 @@
+ #include <Jolt/Physics/Collision/CollisionDispatch.h>
+ #include <Jolt/Physics/Collision/SortReverseAndStore.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVerticesVsTriangles.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StringTools.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -1225,6 +1226,104 @@ void MeshShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(static_cast<ByteBufferVector &>(mTree)); // Make sure we use the Array<> overload
+ }
+ 
++bool MeshShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	if (!inSubShapes.empty() || inMaterials.size() > (1 << FLAGS_MATERIAL_BITS))
++		return false;
++
++	// The materials can't be null
++	for (const PhysicsMaterialRefC &material : inMaterials)
++		if (material == nullptr)
++			return false;
++
++	// Check the headers
++	constexpr size_t cHeadersSize = NodeCodec::HeaderSize + TriangleCodec::TriangleHeaderSize;
++	if (mTree.size() < cHeadersSize)
++		return false;
++	const NodeCodec::Header *header = sGetNodeHeader(mTree);
++	const TriangleCodec::TriangleHeader *triangle_header = sGetTriangleHeader(mTree);
++	if (!IsFiniteAndValid(AABox(Vec3::sLoadFloat3Unsafe(header->mRootBoundsMin), Vec3::sLoadFloat3Unsafe(header->mRootBoundsMax)))
++		|| header->mBlockIDBits > NodeCodec::OFFSET_BITS
++		|| header->mBlockIDBits + NumTriangleBits > SubShapeID::MaxBits
++		|| !IsFinite(triangle_header->mOffset)
++		|| !IsFinite(triangle_header->mScale))
++		return false;
++
++	// Visit the nodes in the way WalkTree does. Every node has one parent and must be reached while there is still place on the stack to push its children.
++	const uint8 *buffer = &mTree[0];
++	const size_t max_nodes = (mTree.size() - cHeadersSize) / sizeof(TriangleCodec::TriangleBlockHeader);
++	struct Entry
++	{
++		uint32	mProperties;
++		int		mTop;
++	};
++	Array<Entry> stack;
++	stack.push_back({ header->mRootProperties, 0 });
++	size_t num_visited = 0;
++	while (!stack.empty())
++	{
++		Entry entry = stack.back();
++		stack.pop_back();
++
++		uint32 tri_count = entry.mProperties >> NodeCodec::TRIANGLE_COUNT_SHIFT;
++		if (tri_count == NodeCodec::TRIANGLE_COUNT_MASK)
++			continue; // Padding
++
++		if (++num_visited > max_nodes)
++			return false;
++
++		uint32 block_id = entry.mProperties & NodeCodec::OFFSET_MASK;
++		size_t offset = size_t(block_id) << NodeCodec::OFFSET_NON_SIGNIFICANT_BITS;
++		if (offset < cHeadersSize || offset > mTree.size())
++			return false;
++		size_t available = mTree.size() - offset;
++
++		if (tri_count == 0)
++		{
++			if (available < sizeof(NodeCodec::Node) || entry.mTop + 4 >= NodeCodec::StackSize)
++				return false;
++			for (uint32 properties : reinterpret_cast<const NodeCodec::Node *>(buffer + offset)->mNodeProperties)
++				stack.push_back({ properties, entry.mTop + 3 });
++			continue;
++		}
++
++		// Check that the ID of this block can be stored in a sub shape ID
++		if (tri_count > MaxTrianglesPerLeaf || (uint64(block_id) >> header->mBlockIDBits) != 0)
++			return false;
++
++		// Check that the triangles are inside the buffer
++		size_t num_blocks = (tri_count + 3) >> 2;
++		if (available < sizeof(TriangleCodec::TriangleBlockHeader) + num_blocks * sizeof(TriangleCodec::TriangleBlock))
++			return false;
++		const TriangleCodec::TriangleBlockHeader *block_header = reinterpret_cast<const TriangleCodec::TriangleBlockHeader *>(buffer + offset);
++
++		// Check that the user data is inside the buffer
++		size_t user_data_blocks = block_header->mFlags >> TriangleCodec::OFFSET_TO_VERTICES_BITS;
++		if (user_data_blocks != 0
++			&& available < sizeof(TriangleCodec::TriangleBlockHeader) + user_data_blocks * sizeof(TriangleCodec::TriangleBlock) + tri_count * sizeof(uint32))
++			return false;
++
++		// Check that the vertices of all triangles (including the ones that pad the last block) are inside the buffer
++		size_t vertices = size_t(block_header->mFlags & TriangleCodec::OFFSET_TO_VERTICES_MASK) << TriangleCodec::OFFSET_NON_SIGNIFICANT_BITS;
++		const TriangleCodec::TriangleBlock *blocks = block_header->GetTriangleBlock();
++		uint32 max_index = 0;
++		for (size_t b = 0; b < num_blocks; ++b)
++			for (const uint8 (&indices)[4] : blocks[b].mIndices)
++				for (uint8 index : indices)
++					max_index = max(max_index, uint32(index));
++		if (available < vertices + (size_t(max_index) + 1) * sizeof(TriangleCodec::VertexData))
++			return false;
++
++		// Check the materials
++		if (!inMaterials.empty())
++			for (uint32 t = 0; t < tri_count; ++t)
++				if (size_t(blocks[t >> 2].mFlags[t & 0b11] & FLAGS_MATERIAL_MASK) >= inMaterials.size())
++					return false;
++	}
++
++	return true;
++}
++
+ void MeshShape::SaveMaterialState(PhysicsMaterialList &outMaterials) const
+ {
+ 	outMaterials = mMaterials;
+diff --git a/Jolt/Physics/Collision/Shape/MeshShape.h b/Jolt/Physics/Collision/Shape/MeshShape.h
+index dc24b7a..23c7282 100644
+--- a/Jolt/Physics/Collision/Shape/MeshShape.h
++++ b/Jolt/Physics/Collision/Shape/MeshShape.h
+@@ -170,6 +170,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp b/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp
+index 8996b46..7fa3075 100644
+--- a/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp
++++ b/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.cpp
+@@ -9,6 +9,7 @@
+ #include <Jolt/Physics/Collision/RayCast.h>
+ #include <Jolt/Physics/Collision/ShapeCast.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+@@ -199,6 +200,11 @@ void OffsetCenterOfMassShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mOffset);
+ }
+ 
++bool OffsetCenterOfMassShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return DecoratedShape::IsRestoredStateValid(inSubShapes, inMaterials) && IsFiniteCoordinate(mOffset);
++}
++
+ void OffsetCenterOfMassShape::sRegister()
+ {
+ 	ShapeFunctions &f = ShapeFunctions::sGet(EShapeSubType::OffsetCenterOfMass);
+diff --git a/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h b/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h
+index 7ba6a5a..5c3e9b5 100644
+--- a/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h
++++ b/Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h
+@@ -123,6 +123,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/PlaneShape.cpp b/Jolt/Physics/Collision/Shape/PlaneShape.cpp
+index 331c3b7..413e473 100644
+--- a/Jolt/Physics/Collision/Shape/PlaneShape.cpp
++++ b/Jolt/Physics/Collision/Shape/PlaneShape.cpp
+@@ -15,6 +15,7 @@
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/Profiler.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -499,6 +500,13 @@ void PlaneShape::RestoreBinaryState(StreamIn &inStream)
+ 	CalculateLocalBounds();
+ }
+ 
++bool PlaneShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return inSubShapes.empty() && inMaterials.size() == 1 // The material can be null
++		&& IsFinite(mPlane.GetNormal()) && mPlane.GetNormal().IsNormalized(1.0e-4f) && IsFinite(mPlane.GetConstant())
++		&& IsFinite(mHalfExtent) && mHalfExtent > 0.0f && IsFiniteAndValid(mLocalBounds);
++}
++
+ void PlaneShape::SaveMaterialState(PhysicsMaterialList &outMaterials) const
+ {
+ 	outMaterials = { mMaterial };
+diff --git a/Jolt/Physics/Collision/Shape/PlaneShape.h b/Jolt/Physics/Collision/Shape/PlaneShape.h
+index 4f65da3..1473f4a 100644
+--- a/Jolt/Physics/Collision/Shape/PlaneShape.h
++++ b/Jolt/Physics/Collision/Shape/PlaneShape.h
+@@ -121,6 +121,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp b/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp
+index 66b8bea..cc4d7ed 100644
+--- a/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp
++++ b/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.cpp
+@@ -9,6 +9,7 @@
+ #include <Jolt/Physics/Collision/RayCast.h>
+ #include <Jolt/Physics/Collision/ShapeCast.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+@@ -280,6 +281,12 @@ void RotatedTranslatedShape::RestoreBinaryState(StreamIn &inStream)
+ 	mIsRotationIdentity = mRotation.IsClose(Quat::sIdentity());
+ }
+ 
++bool RotatedTranslatedShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return DecoratedShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFiniteCoordinate(mCenterOfMass) && IsFiniteAndNormalized(mRotation);
++}
++
+ bool RotatedTranslatedShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	if (!Shape::IsValidScale(inScale))
+diff --git a/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h b/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h
+index 2978a95..d2b5b86 100644
+--- a/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h
++++ b/Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h
+@@ -140,6 +140,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/ScaledShape.cpp b/Jolt/Physics/Collision/Shape/ScaledShape.cpp
+index 1511813..a15976b 100644
+--- a/Jolt/Physics/Collision/Shape/ScaledShape.cpp
++++ b/Jolt/Physics/Collision/Shape/ScaledShape.cpp
+@@ -11,6 +11,7 @@
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollisionDispatch.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+ 
+@@ -172,6 +173,12 @@ void ScaledShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mScale);
+ }
+ 
++bool ScaledShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return DecoratedShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mScale) && !ScaleHelpers::IsZeroScale(mScale) && inSubShapes[0]->IsValidScale(mScale);
++}
++
+ float ScaledShape::GetVolume() const
+ {
+ 	return abs(mScale.GetX() * mScale.GetY() * mScale.GetZ()) * mInnerShape->GetVolume();
+diff --git a/Jolt/Physics/Collision/Shape/ScaledShape.h b/Jolt/Physics/Collision/Shape/ScaledShape.h
+index 6da92b6..2398720 100644
+--- a/Jolt/Physics/Collision/Shape/ScaledShape.h
++++ b/Jolt/Physics/Collision/Shape/ScaledShape.h
+@@ -128,6 +128,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/Shape.cpp b/Jolt/Physics/Collision/Shape/Shape.cpp
+index b646b32..a60621a 100644
+--- a/Jolt/Physics/Collision/Shape/Shape.cpp
++++ b/Jolt/Physics/Collision/Shape/Shape.cpp
+@@ -14,6 +14,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Core/StreamUtils.h>
+ #include <Jolt/Core/UnorderedSet.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ 
+ JPH_NAMESPACE_BEGIN
+@@ -93,6 +94,13 @@ Shape::ShapeResult Shape::sRestoreFromBinaryState(StreamIn &inStream)
+ 		return result;
+ 	}
+ 
++	// Check that this is a type that can be constructed
++	if (uint(shape_sub_type) >= NumSubShapeTypes || ShapeFunctions::sGet(shape_sub_type).mConstruct == nullptr)
++	{
++		result.SetError("Invalid shape type");
++		return result;
++	}
++
+ 	// Construct and read the data of the shape
+ 	Ref<Shape> shape = ShapeFunctions::sGet(shape_sub_type).mConstruct();
+ 	shape->RestoreBinaryState(inStream);
+@@ -143,9 +151,9 @@ void Shape::SaveWithChildren(StreamOut &inStream, ShapeToIDMap &ioShapeMap, Mate
+ 	}
+ }
+ 
+-Shape::ShapeResult Shape::sRestoreWithChildren(StreamIn &inStream, IDToShapeMap &ioShapeMap, IDToMaterialMap &ioMaterialMap)
++static Shape::ShapeResult sRestoreWithChildrenRecursive(StreamIn &inStream, Shape::IDToShapeMap &ioShapeMap, Shape::IDToMaterialMap &ioMaterialMap, uint inDepth)
+ {
+-	ShapeResult result;
++	Shape::ShapeResult result;
+ 
+ 	// Read ID of this shape
+ 	uint32 shape_id;
+@@ -166,16 +174,36 @@ Shape::ShapeResult Shape::sRestoreWithChildren(StreamIn &inStream, IDToShapeMap
+ 	// Check if we already read this shape
+ 	if (shape_id < ioShapeMap.size())
+ 	{
++		if (ioShapeMap[shape_id] == nullptr)
++		{
++			// The entry is only filled in when the shape is complete
++			result.SetError("Shape is nested in itself");
++			return result;
++		}
+ 		result.Set(ioShapeMap[shape_id]);
+ 		return result;
+ 	}
+ 
++	// New shapes are numbered in the order in which they are stored
++	if (shape_id != ioShapeMap.size())
++	{
++		result.SetError("Invalid shape id");
++		return result;
++	}
++
++	if (inDepth >= Shape::cMaxRestoreDepth)
++	{
++		result.SetError("Shapes are nested too deep");
++		return result;
++	}
++
+ 	// Read the shape
+-	result = sRestoreFromBinaryState(inStream);
++	result = Shape::sRestoreFromBinaryState(inStream);
+ 	if (result.HasError())
+ 		return result;
+-	JPH_ASSERT(ioShapeMap.size() == shape_id); // Assert that this is the next ID in the map
+-	ioShapeMap.push_back(result.Get());
++	Ref<Shape> shape = result.Get();
++	result.Clear();
++	ioShapeMap.push_back(nullptr); // Reserve the ID
+ 
+ 	// Read the sub shapes
+ 	uint32 len;
+@@ -186,16 +214,13 @@ Shape::ShapeResult Shape::sRestoreWithChildren(StreamIn &inStream, IDToShapeMap
+ 		return result;
+ 	}
+ 	ShapeList sub_shapes;
+-	sub_shapes.reserve(len);
+ 	for (size_t i = 0; i < len; ++i)
+ 	{
+-		ShapeResult sub_shape_result = sRestoreWithChildren(inStream, ioShapeMap, ioMaterialMap);
++		Shape::ShapeResult sub_shape_result = sRestoreWithChildrenRecursive(inStream, ioShapeMap, ioMaterialMap, inDepth + 1);
+ 		if (sub_shape_result.HasError())
+ 			return sub_shape_result;
+ 		sub_shapes.push_back(sub_shape_result.Get());
+ 	}
+-	result.Get()->RestoreSubShapeState(sub_shapes.data(), (uint)sub_shapes.size());
+-
+ 	// Read the materials
+ 	Result mlresult = StreamUtils::RestoreObjectArray<PhysicsMaterialList>(inStream, ioMaterialMap);
+ 	if (mlresult.HasError())
+@@ -204,11 +229,41 @@ Shape::ShapeResult Shape::sRestoreWithChildren(StreamIn &inStream, IDToShapeMap
+ 		return result;
+ 	}
+ 	const PhysicsMaterialList &materials = mlresult.Get();
+-	result.Get()->RestoreMaterialState(materials.data(), (uint)materials.size());
+ 
++	// Check that everything that was read fits together before connecting it
++	if (!shape->IsRestoredStateValid(sub_shapes, materials))
++	{
++		result.SetError("Invalid shape data");
++		return result;
++	}
++	shape->RestoreSubShapeState(sub_shapes.data(), (uint)sub_shapes.size());
++	shape->RestoreMaterialState(materials.data(), (uint)materials.size());
++
++	// Check that the size of the shape is something that the broad phase can work with
++	AABox bounds = shape->GetLocalBounds();
++	if (!IsFiniteCoordinate(shape->GetCenterOfMass()) || !IsFiniteCoordinate(bounds.mMin) || !IsFiniteCoordinate(bounds.mMax))
++	{
++		result.SetError("Shape is too big");
++		return result;
++	}
++
++	// Check if the hierarchy can be addressed by a sub shape ID
++	if (shape->GetSubShapeIDBitsRecursive() > SubShapeID::MaxBits)
++	{
++		result.SetError("Shape hierarchy is too deep and exceeds the amount of available sub shape ID bits");
++		return result;
++	}
++
++	ioShapeMap[shape_id] = shape;
++	result.Set(shape);
+ 	return result;
+ }
+ 
++Shape::ShapeResult Shape::sRestoreWithChildren(StreamIn &inStream, IDToShapeMap &ioShapeMap, IDToMaterialMap &ioMaterialMap)
++{
++	return sRestoreWithChildrenRecursive(inStream, ioShapeMap, ioMaterialMap, 0);
++}
++
+ Shape::Stats Shape::GetStatsRecursive(VisitedShapes &ioVisitedShapes) const
+ {
+ 	Stats stats = GetStats();
+diff --git a/Jolt/Physics/Collision/Shape/Shape.h b/Jolt/Physics/Collision/Shape/Shape.h
+index 3832306..af58f93 100644
+--- a/Jolt/Physics/Collision/Shape/Shape.h
++++ b/Jolt/Physics/Collision/Shape/Shape.h
+@@ -389,6 +389,11 @@ public:
+ 	/// Restore the shape references after calling sRestoreFromBinaryState. Note that the exact same shapes need to be provided in the same order as returned by SaveSubShapeState.
+ 	virtual void					RestoreSubShapeState([[maybe_unused]] const ShapeRefC *inSubShapes, [[maybe_unused]] uint inNumShapes) { JPH_ASSERT(inNumShapes == 0); }
+ 
++	/// Check the state read by sRestoreFromBinaryState against the sub shapes and materials that are about to be passed to RestoreSubShapeState and RestoreMaterialState.
++	/// Returns false if using the shape would read outside of its own data or would break an assumption that is otherwise established when creating the shape from its settings.
++	/// sRestoreWithChildren calls this for you. A shape that has sub shapes or materials must override this function.
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const { return inSubShapes.empty() && inMaterials.empty(); }
++
+ 	using ShapeToIDMap = StreamUtils::ObjectToIDMap<Shape>;
+ 	using IDToShapeMap = StreamUtils::IDToObjectMap<Shape>;
+ 	using MaterialToIDMap = StreamUtils::ObjectToIDMap<PhysicsMaterial>;
+@@ -398,8 +403,12 @@ public:
+ 	void							SaveWithChildren(StreamOut &inStream, ShapeToIDMap &ioShapeMap, MaterialToIDMap &ioMaterialMap) const;
+ 
+ 	/// Restore a shape, all its children and materials. Pass in an empty map in ioShapeMap / ioMaterialMap or reuse the same map while reading multiple shapes from the same stream in order to restore duplicates.
++	/// The stream doesn't need to be trusted: if it doesn't describe a usable shape this returns an error.
+ 	static ShapeResult				sRestoreWithChildren(StreamIn &inStream, IDToShapeMap &ioShapeMap, IDToMaterialMap &ioMaterialMap);
+ 
++	/// Maximum number of shapes that can be nested in each other in a stream read by sRestoreWithChildren
++	static constexpr uint			cMaxRestoreDepth = 256;
++
+ 	///@}
+ 
+ 	/// Class that holds information about the shape that can be used for logging / data collection purposes
+diff --git a/Jolt/Physics/Collision/Shape/SphereShape.cpp b/Jolt/Physics/Collision/Shape/SphereShape.cpp
+index bae5f68..3ebd364 100644
+--- a/Jolt/Physics/Collision/Shape/SphereShape.cpp
++++ b/Jolt/Physics/Collision/Shape/SphereShape.cpp
+@@ -12,6 +12,7 @@
+ #include <Jolt/Physics/Collision/CollidePointResult.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/RaySphere.h>
+ #include <Jolt/Geometry/Plane.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -325,6 +326,12 @@ void SphereShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mRadius);
+ }
+ 
++bool SphereShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mRadius) && mRadius > 0.0f;
++}
++
+ bool SphereShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	return ConvexShape::IsValidScale(inScale) && ScaleHelpers::IsUniformScale(inScale.Abs());
+diff --git a/Jolt/Physics/Collision/Shape/SphereShape.h b/Jolt/Physics/Collision/Shape/SphereShape.h
+index 3e432b6..ee9c195 100644
+--- a/Jolt/Physics/Collision/Shape/SphereShape.h
++++ b/Jolt/Physics/Collision/Shape/SphereShape.h
+@@ -107,6 +107,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp b/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp
+index 88db168..87fa642 100644
+--- a/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp
++++ b/Jolt/Physics/Collision/Shape/StaticCompoundShape.cpp
+@@ -7,6 +7,7 @@
+ #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+ #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+ #include <Jolt/Physics/Collision/Shape/CompoundShapeVisitors.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/Profiler.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+@@ -657,6 +658,46 @@ void StaticCompoundShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mNodes);
+ }
+ 
++bool StaticCompoundShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	if (!CompoundShape::IsRestoredStateValid(inSubShapes, inMaterials) || mNodes.empty())
++		return false;
++
++	// Visit the nodes in the way WalkTree does. Every node has one parent and must be reached while there is still place on the stack to push its children.
++	struct Entry
++	{
++		uint32	mNode;
++		int		mTop;
++	};
++	Array<Entry> stack;
++	stack.push_back({ 0, 0 });
++	size_t num_visited = 0;
++	while (!stack.empty())
++	{
++		Entry entry = stack.back();
++		stack.pop_back();
++		if (++num_visited > mNodes.size() || entry.mTop + 4 >= cStackSize)
++			return false;
++
++		for (uint32 properties : mNodes[entry.mNode].mNodeProperties)
++		{
++			if (properties == INVALID_NODE)
++				continue;
++			if ((properties & IS_SUBSHAPE) != 0)
++			{
++				if ((properties ^ IS_SUBSHAPE) >= mSubShapes.size())
++					return false;
++			}
++			else if (properties < mNodes.size())
++				stack.push_back({ properties, entry.mTop + 3 });
++			else
++				return false;
++		}
++	}
++
++	return true;
++}
++
+ void StaticCompoundShape::sRegister()
+ {
+ 	ShapeFunctions &f = ShapeFunctions::sGet(EShapeSubType::StaticCompound);
+diff --git a/Jolt/Physics/Collision/Shape/StaticCompoundShape.h b/Jolt/Physics/Collision/Shape/StaticCompoundShape.h
+index 509b33a..6b2ab24 100644
+--- a/Jolt/Physics/Collision/Shape/StaticCompoundShape.h
++++ b/Jolt/Physics/Collision/Shape/StaticCompoundShape.h
+@@ -64,6 +64,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void						sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void					RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp b/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp
+index 640deb6..9622e5d 100644
+--- a/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp
++++ b/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.cpp
+@@ -11,6 +11,7 @@
+ #include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/RayCapsule.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
+ #include <Jolt/Core/StreamIn.h>
+@@ -438,6 +439,18 @@ void TaperedCapsuleShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mTanAlpha);
+ }
+ 
++bool TaperedCapsuleShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mCenterOfMass)
++		&& IsFinite(mTopRadius) && mTopRadius > 0.0f
++		&& IsFinite(mBottomRadius) && mBottomRadius > 0.0f
++		&& IsFinite(mTopCenter) && IsFinite(mBottomCenter) && mTopCenter > mBottomCenter
++		&& mConvexRadius == min(mTopRadius, mBottomRadius)
++		&& IsFinite(mSinAlpha) && abs(mSinAlpha) <= 1.0f
++		&& IsFinite(mTanAlpha);
++}
++
+ bool TaperedCapsuleShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	return ConvexShape::IsValidScale(inScale) && ScaleHelpers::IsUniformScale(inScale.Abs());
+diff --git a/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h b/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h
+index 2b8fdf2..5842ee4 100644
+--- a/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h
++++ b/Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h
+@@ -108,6 +108,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp b/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp
+index 50a706e..9928d54 100644
+--- a/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp
++++ b/Jolt/Physics/Collision/Shape/TaperedCylinderShape.cpp
+@@ -11,6 +11,7 @@
+ #include <Jolt/Physics/Collision/TransformedShape.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
+ #include <Jolt/ObjectStream/TypeDeclarations.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
+ #ifdef JPH_DEBUG_RENDERER
+@@ -659,6 +660,14 @@ void TaperedCylinderShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mConvexRadius);
+ }
+ 
++bool TaperedCylinderShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFinite(mTop) && IsFinite(mBottom) && mTop > mBottom
++		&& IsFinite(mTopRadius) && IsFinite(mBottomRadius) && IsFinite(mConvexRadius)
++		&& mConvexRadius >= 0.0f && mTopRadius >= mConvexRadius && mBottomRadius >= mConvexRadius && max(mTopRadius, mBottomRadius) > 0.0f;
++}
++
+ float TaperedCylinderShape::GetVolume() const
+ {
+ 	// Volume of a tapered cylinder is: integrate(%pi*(b+x*(t-b)/h)^2,x,0,h) where t is the top radius, b is the bottom radius and h is the height
+diff --git a/Jolt/Physics/Collision/Shape/TaperedCylinderShape.h b/Jolt/Physics/Collision/Shape/TaperedCylinderShape.h
+index 0807a46..5d4dc50 100644
+--- a/Jolt/Physics/Collision/Shape/TaperedCylinderShape.h
++++ b/Jolt/Physics/Collision/Shape/TaperedCylinderShape.h
+@@ -109,6 +109,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;
+diff --git a/Jolt/Physics/Collision/Shape/TriangleShape.cpp b/Jolt/Physics/Collision/Shape/TriangleShape.cpp
+index ae82a4c..edd3a3c 100644
+--- a/Jolt/Physics/Collision/Shape/TriangleShape.cpp
++++ b/Jolt/Physics/Collision/Shape/TriangleShape.cpp
+@@ -18,6 +18,7 @@
+ #include <Jolt/Physics/Collision/CollideSphereVsTriangles.h>
+ #include <Jolt/Physics/Collision/CollisionDispatch.h>
+ #include <Jolt/Physics/Collision/CollideSoftBodyVerticesVsTriangles.h>
++#include <Jolt/Math/IsFinite.h>
+ #include <Jolt/Geometry/ConvexSupport.h>
+ #include <Jolt/Geometry/RayTriangle.h>
+ #include <Jolt/Geometry/ClosestPoint.h>
+@@ -388,6 +389,12 @@ void TriangleShape::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mConvexRadius);
+ }
+ 
++bool TriangleShape::IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const
++{
++	return ConvexShape::IsRestoredStateValid(inSubShapes, inMaterials)
++		&& IsFiniteCoordinate(mV1) && IsFiniteCoordinate(mV2) && IsFiniteCoordinate(mV3) && IsFinite(mConvexRadius) && mConvexRadius >= 0.0f;
++}
++
+ bool TriangleShape::IsValidScale(Vec3Arg inScale) const
+ {
+ 	return ConvexShape::IsValidScale(inScale) && (mConvexRadius == 0.0f || ScaleHelpers::IsUniformScale(inScale.Abs()));
+diff --git a/Jolt/Physics/Collision/Shape/TriangleShape.h b/Jolt/Physics/Collision/Shape/TriangleShape.h
+index b56ccc1..bef284f 100644
+--- a/Jolt/Physics/Collision/Shape/TriangleShape.h
++++ b/Jolt/Physics/Collision/Shape/TriangleShape.h
+@@ -116,6 +116,9 @@ public:
+ 	// Register shape functions with the registry
+ 	static void				sRegister();
+ 
++	// See Shape::IsRestoredStateValid
++	virtual bool			IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const override;
++
+ protected:
+ 	// See: Shape::RestoreBinaryState
+ 	virtual void			RestoreBinaryState(StreamIn &inStream) override;

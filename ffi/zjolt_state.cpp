@@ -1,18 +1,15 @@
 //===----------------------------------------------------------------------===//
 // zjolt — saving and restoring the state of a simulation.
 //
-// Jolt's own StateRecorderImpl is a std::stringstream, dragging in
-// <sstream> and copying the payload twice. Instead every save/restore
-// runs through zjolt_internal.h's HostStream, forwarding a
-// StateRecorder's virtuals to a ZJoltStream's four function pointers —
-// one implementation for both the buffer and host-stream forms.
+// Every save and restore runs through zjolt_internal.h's HostStream, which
+// forwards a StateRecorder's virtuals to a ZJoltStream: one implementation for
+// the buffer and the host-stream forms, where Jolt's StateRecorderImpl is a
+// std::stringstream that copies the payload twice.
 //
-// The same container zjoltShapeSave uses wraps Jolt's payload, plus a
-// body-set digest: Jolt's own reaction to a world that changed shape
-// underneath a restore is an abort with asserts on, so the container
-// records the digest and a restore compares it first. The stream forms keep
-// only that one check (cheap without a resident blob) — see ZJoltStream in
-// zjolt_core.h.
+// The container zjoltShapeSave uses wraps Jolt's payload, plus a digest of the
+// body set, compared before a restore: Jolt aborts, with asserts on, on a
+// world that changed underneath one. The stream forms keep only the digest;
+// see ZJoltStream in zjolt_core.h.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"
@@ -444,6 +441,10 @@ ZJoltResult zjoltPhysicsSystemRestoreState(ZJoltPhysicsSystem *system,
                            "Jolt refused the saved state");
   }
   RestoreCharacters(characters, stream);
+  if (stream.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the state holds values the simulation cannot use");
+  }
   if (stream.IsEOF()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the state data ended before the state did");
@@ -549,6 +550,10 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLocked(ZJoltPhysicsSystem *system,
   if (stream.IsEOF()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the body state data ended before the state did");
+  }
+  if (stream.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the body state holds values the simulation cannot use");
   }
   if (!zjolt::MemoryCursorConsumedAll(cursor)) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
@@ -705,6 +710,10 @@ ZJoltResult zjoltPhysicsSystemRestoreStateStream(
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the stream ended before the state did");
   }
+  if (host.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the state holds values the simulation cannot use");
+  }
   return ZJOLT_RESULT_OK;
 }
 
@@ -783,6 +792,10 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLockedStream(
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the stream ended before the body state did");
   }
+  if (host.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the body state holds values the simulation cannot use");
+  }
   return ZJOLT_RESULT_OK;
 }
 
@@ -858,6 +871,10 @@ ZJoltResult RestoreOneCharacter(const zjolt::ContainerFormat &format, T &impl,
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the character state data ended before the state did");
   }
+  if (stream.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the character state holds values the simulation cannot use");
+  }
   if (!zjolt::MemoryCursorConsumedAll(cursor)) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "trailing bytes after the character state");
@@ -902,6 +919,10 @@ ZJoltResult RestoreOneCharacterStream(const uint8_t magic[4],
   if (host.IsEOF()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the stream ended before the character state did");
+  }
+  if (host.FoundInvalidState()) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the character state holds values the simulation cannot use");
   }
   return ZJOLT_RESULT_OK;
 }

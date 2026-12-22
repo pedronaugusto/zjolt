@@ -185,20 +185,20 @@ pub const VehicleConstraint = struct {
         desc.forward = opts.forward;
         desc.max_pitch_roll_angle = opts.max_pitch_roll_angle;
         desc.wheels = opts.wheels.ptr;
-        desc.wheel_count = @intCast(opts.wheels.len);
+        desc.wheel_count = try err.length(opts.wheels.len);
         desc.anti_roll_bars = if (opts.anti_roll_bars.len > 0) opts.anti_roll_bars.ptr else null;
-        desc.anti_roll_bar_count = @intCast(opts.anti_roll_bars.len);
+        desc.anti_roll_bar_count = try err.length(opts.anti_roll_bars.len);
         desc.controller_kind = opts.controller_kind;
         desc.engine = opts.engine;
         desc.transmission = opts.transmission;
         desc.differentials = if (opts.differentials.len > 0) opts.differentials.ptr else null;
-        desc.differential_count = @intCast(opts.differentials.len);
+        desc.differential_count = try err.length(opts.differentials.len);
         desc.differential_limited_slip_ratio = opts.differential_limited_slip_ratio;
         desc.left_track_wheels = if (opts.left_track_wheels.len > 0) opts.left_track_wheels.ptr else null;
-        desc.left_track_wheel_count = @intCast(opts.left_track_wheels.len);
+        desc.left_track_wheel_count = try err.length(opts.left_track_wheels.len);
         desc.left_track_driven_wheel = opts.left_track_driven_wheel;
         desc.right_track_wheels = if (opts.right_track_wheels.len > 0) opts.right_track_wheels.ptr else null;
-        desc.right_track_wheel_count = @intCast(opts.right_track_wheels.len);
+        desc.right_track_wheel_count = try err.length(opts.right_track_wheels.len);
         desc.right_track_driven_wheel = opts.right_track_driven_wheel;
         desc.track_inertia = opts.track_inertia;
         desc.track_angular_damping = opts.track_angular_damping;
@@ -496,10 +496,10 @@ pub const VehicleConstraint = struct {
         try err.check(c.zjoltVehicleConstraintGetGearRatios(
             self.handle,
             out_forward.ptr,
-            @intCast(out_forward.len),
+            err.capacity(out_forward.len),
             &forward_count,
             out_reverse.ptr,
-            @intCast(out_reverse.len),
+            err.capacity(out_reverse.len),
             &reverse_count,
         ));
         return .{ .forward = forward_count, .reverse = reverse_count };

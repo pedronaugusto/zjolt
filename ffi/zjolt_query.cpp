@@ -1756,11 +1756,11 @@ ZJoltResult zjoltCastShapeVsShapeAll(
 
 ZJoltResult zjoltEstimateCollisionResponse(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body1, ZJoltBodyId body2,
-    const ZJoltCollisionEstimationManifold *manifold, float combined_friction,
-    float combined_restitution, float min_velocity_for_restitution,
+    const ZJoltCollisionEstimationManifold *manifold,
+    const ZJoltContactSettings *settings, float min_velocity_for_restitution,
     uint32_t num_iterations, ZJoltCollisionEstimationResult *out_result) {
   ZJOLT_ENTER(out_result);
-  if (!zjolt::Present(system, manifold, out_result))
+  if (!zjolt::Present(system, manifold, settings, out_result))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   if (manifold->num_points == 0 ||
@@ -1801,10 +1801,12 @@ ZJoltResult zjoltEstimateCollisionResponse(
         zjolt::ToJolt(manifold->points_on_2[i]));
   }
 
+  JPH::ContactSettings jolt_settings;
+  zjolt::ToJoltContactSettings(*settings, jolt_settings);
+
   JPH::CollisionEstimationResult jolt_result;
   JPH::EstimateCollisionResponse(*jolt_body1, *jolt_body2, jolt_manifold,
-                                 jolt_result, combined_friction,
-                                 combined_restitution,
+                                 jolt_result, jolt_settings,
                                  min_velocity_for_restitution, num_iterations);
 
   out_result->linear_velocity1 = zjolt::ToC(jolt_result.mLinearVelocity1);
@@ -1812,10 +1814,7 @@ ZJoltResult zjoltEstimateCollisionResponse(
   out_result->linear_velocity2 = zjolt::ToC(jolt_result.mLinearVelocity2);
   out_result->angular_velocity2 = zjolt::ToC(jolt_result.mAngularVelocity2);
   out_result->friction_point = zjolt::ToC(jolt_result.mFrictionPoint);
-  out_result->tangent1 = zjolt::ToC(jolt_result.mTangent1);
-  out_result->tangent2 = zjolt::ToC(jolt_result.mTangent2);
-  out_result->friction_impulse1 = jolt_result.mFrictionImpulse1;
-  out_result->friction_impulse2 = jolt_result.mFrictionImpulse2;
+  out_result->friction_impulse = zjolt::ToC(jolt_result.mFrictionImpulse);
   out_result->angular_friction_impulse = jolt_result.mAngularFrictionImpulse;
 
   const uint32_t num_impulses =

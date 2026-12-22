@@ -189,16 +189,13 @@ fn checkFnType(
 // Parameter classes
 //
 // Zig 0.16.0's self-hosted x86-64 backend (the default for Debug builds
-// targeting x86_64-linux) miscompiles the CALLER of an extern fn whose
-// f32/f64 parameter is preceded by MORE than 6 integer-class parameters
-// (pointers, ints, enums, bools): the float loads from the wrong register,
-// and the 3rd and later such float shifts every later argument slot.
-// Measured 2026-09-01 by disassembling minimal reproductions; the LLVM
-// backend is correct, and exactly 6 integer-class parameters before a float
-// is safe. The conservative bound also covers the aarch64 backend's larger
-// register file. Every extern fn, callback typedef and callback field is
-// held to it, so a signature a consumer's Debug build would miscompile
-// cannot land in this ABI.
+// targeting x86_64-linux) miscompiles the caller of an extern fn whose f32/f64
+// parameter is preceded by more than 6 integer-class parameters: the float
+// loads from the wrong register, and the 3rd and later such float shifts every
+// later argument slot. Measured 2026-09-01 by disassembling minimal
+// reproductions; the LLVM backend is correct. Every extern fn, callback
+// typedef and callback field is held to the bound, so a signature a
+// consumer's Debug build would miscompile cannot land in this ABI.
 //=============================================================================
 
 const max_int_class_params_before_float = 6;

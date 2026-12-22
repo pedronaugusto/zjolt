@@ -1,17 +1,15 @@
 //===----------------------------------------------------------------------===//
 // zjolt — hair, and the compute backend it runs on.
 //
-// JPH::ComputeSystem is an abstract interface with three factory methods
-// and twelve more virtuals between the objects they hand back. Jolt
-// implements it three times over (DX12, Vulkan, Metal); zjolt compiles
-// none of those, so it is projected onto a flat C table
-// (ZJoltComputeInterface) and reflected back by the bridge classes below,
-// one C++ subclass per Jolt interface forwarding to a function pointer.
+// JPH::ComputeSystem is an abstract interface of factories and the objects
+// they hand back. Jolt implements it for DX12, Vulkan and Metal; zjolt
+// compiles none of those, so it is projected onto a flat C table
+// (ZJoltComputeInterface) and reflected back by the bridge classes below, one
+// C++ subclass per Jolt interface forwarding to a function pointer.
 //
-// Jolt's queues retain buffers bound to them until execution finishes
-// (`ComputeQueueCPU::mUsedBuffers` — reading a freed buffer mid-frame is
-// UB), enforced by the bridge queue. Hair needs no bridge: JPH::Hair is an
-// ordinary C++ object working through a ComputeSystem.
+// Jolt's queues retain the buffers bound to them until execution finishes
+// (`ComputeQueueCPU::mUsedBuffers`); the bridge queue does the same. Hair
+// itself needs no bridge: JPH::Hair works through any ComputeSystem.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"
@@ -1638,16 +1636,12 @@ ZJoltResult zjoltHairCreateFromGroom(ZJoltComputeSystem *compute,
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "trailing bytes after the groom");
   }
-  // A blob that framed and parsed can still describe nothing, and Jolt's own
-  // Init is what would normally have refused it. Every buffer Hair::Init sizes
-  // comes off these arrays, and a zero-length one is a zero-length compute
-  // buffer that the backend has no reason to accept.
-  if (settings->mSimVertices.empty() || settings->mSimStrands.empty() ||
-      settings->mMaterials.empty() || settings->mMaxVerticesPerStrand == 0 ||
-      settings->mNeutralDensity.empty()) {
+  // Everything InitCompute and Hair::Init index or size by was read from the
+  // blob, and neither checks it.
+  if (!settings->IsRestoredStateValid()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
-                           "the groom parsed but has no strands, materials or "
-                           "density grid in it");
+                           "the groom holds values or indices that cannot be "
+                           "simulated");
   }
 
   settings->InitCompute(compute->context->system);

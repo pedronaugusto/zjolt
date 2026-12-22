@@ -247,7 +247,7 @@ pub const Queries = struct {
             optionalPtr(RayCastSettings, &settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -366,7 +366,7 @@ pub const Queries = struct {
             optionalPtr(ShapeCastSettings, &cast.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -477,7 +477,7 @@ pub const Queries = struct {
             optionalPtr(CollideShapeSettings, &overlap.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -574,7 +574,7 @@ pub const Queries = struct {
             optionalPtr(CollideShapeSettings, &overlap.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -630,8 +630,7 @@ pub const Queries = struct {
         body1: body_mod.BodyId,
         body2: body_mod.BodyId,
         manifold: EstimateManifold,
-        combined_friction: f32,
-        combined_restitution: f32,
+        settings: c.ContactSettings,
         min_velocity_for_restitution: f32,
         num_iterations: u32,
     ) err.Error!CollisionEstimationResult {
@@ -639,7 +638,7 @@ pub const Queries = struct {
         const c_manifold: c.CollisionEstimationManifold = .{
             .base_offset = manifold.base_offset,
             .world_space_normal = manifold.world_space_normal,
-            .num_points = @intCast(manifold.points_on_1.len),
+            .num_points = try err.length(manifold.points_on_1.len),
             .points_on_1 = manifold.points_on_1.ptr,
             .points_on_2 = manifold.points_on_2.ptr,
         };
@@ -649,8 +648,7 @@ pub const Queries = struct {
             body1,
             body2,
             &c_manifold,
-            combined_friction,
-            combined_restitution,
+            &settings,
             min_velocity_for_restitution,
             num_iterations,
             &result,
@@ -694,7 +692,7 @@ pub const Queries = struct {
             &point,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -923,7 +921,7 @@ pub const Queries = struct {
             optionalPtr(RayCastSettings, &settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1016,7 +1014,7 @@ pub const Queries = struct {
             optionalPtr(ShapeCastSettings, &cast.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1107,7 +1105,7 @@ pub const Queries = struct {
             optionalPtr(CollideShapeSettings, &overlap.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1197,7 +1195,7 @@ pub const Queries = struct {
             optionalPtr(CollideShapeSettings, &overlap.settings),
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1257,7 +1255,7 @@ pub const Queries = struct {
             &point,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -1409,7 +1407,7 @@ pub fn collideShapeVsShapeAll(
         optionalPtr(CollideShapeSettings, &settings),
         filter,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);
@@ -1441,7 +1439,7 @@ pub fn collideShapeVsShapePerLeafAll(
         optionalPtr(CollideShapeSettings, &settings),
         filter,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);
@@ -1527,7 +1525,7 @@ pub fn castShapeVsShapeAll(
         optionalPtr(ShapeCastSettings, &settings),
         filter,
         buffer.ptr,
-        @intCast(buffer.len),
+        err.capacity(buffer.len),
         &count,
     ));
     return err.filled(buffer, count);
@@ -1552,7 +1550,7 @@ pub fn pruneContactPoints(
     points_on_2: []math.Vec3,
 ) err.Error!struct { on_1: []math.Vec3, on_2: []math.Vec3 } {
     std.debug.assert(points_on_1.len == points_on_2.len);
-    var count: u32 = @intCast(points_on_1.len);
+    var count: u32 = try err.length(points_on_1.len);
     try err.check(c.zjoltPruneContactPoints(
         &penetration_axis,
         points_on_1.ptr,

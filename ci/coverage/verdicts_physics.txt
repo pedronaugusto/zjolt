@@ -1,0 +1,64 @@
+# area, name, verdict and evidence, tab separated: see ci/coverage.zig.
+Physics	AssignSplit	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	AssignToNonParallelSplit	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	CCDBody	INTERNAL	marked internal upstream: Jolt/Physics/PhysicsUpdateContext.h (file)
+Physics	CheckSleepAndUpdateBounds	INTERNAL	no public declaration
+Physics	ConnectedConstraint	BOUND	zjoltSceneAddConstraint zjoltSceneGetConstraint ZJoltSceneConstraint
+Physics	EStateRecorderState	BOUND	ZJoltStateRecorderState
+Physics	FetchNextBatch	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	FoundInvalidState	BOUND	zjoltPhysicsSystemRestoreState
+Physics	GetBodyInterface	BOUND	zjoltBody* zjoltPhysicsSystemGetBodies
+Physics	GetBodyInterfaceNoLock	BOUND	zjoltPhysicsSystemTryGetBodyNoLock ZJoltBody* zjoltBody*
+Physics	GetBodyLockInterface	BOUND	zjoltBodyLockRead zjoltBodyLockWrite ZJoltBodyLock
+Physics	GetBodyLockInterfaceNoLock	BOUND	zjoltPhysicsSystemTryGetBodyNoLock zjoltBodyLockRead zjoltBodyLockWrite
+Physics	GetBroadPhaseQuery	BOUND	zjoltBroadPhase* zjoltBroadPhaseCastRay zjoltBroadPhaseCollideAABox
+Physics	GetConstraintsInSplit	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetContactsInSplit	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetDataSize	BOUND	zjoltPhysicsSystemSaveState
+Physics	GetDefaultBroadPhaseLayerFilter	BOUND	zjoltPhysicsSystemCreate ZJoltBroadPhaseLayerFilter
+Physics	GetDefaultLayerFilter	BOUND	ZJoltObjectLayerFilter
+Physics	GetIslandIndex	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetIslandStats	BOUND	zjoltIslandBuilderGetStats
+Physics	GetNarrowPhaseQuery	BOUND	zjoltCastRay* zjoltCastShape* zjoltCollideShape* zjoltCollidePoint*
+Physics	GetNarrowPhaseQueryNoLock	BOUND	zjoltCastRayClosestNoLock zjoltCastRayAllNoLock zjoltCastRayEachNoLock zjoltCastShapeClosestNoLock zjoltCastShapeAllNoLock zjoltCastShapeEachNoLock zjoltCollideShapeClosestNoLock zjoltCollideShapeAllNoLock zjoltCollideShapeEachNoLock zjoltCollideShapeWithInternalEdgeRemovalClosestNoLock zjoltCollideShapeWithInternalEdgeRemovalAllNoLock zjoltCollideShapeWithInternalEdgeRemovalEachNoLock zjoltCollidePointAllNoLock zjoltCollidePointEachNoLock zjoltPhysicsSystemTryGetBodyNoLock
+Physics	GetNumContacts	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetNumItems	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetNumSplits	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	GetPhysicsSettings	BOUND	ZJoltPhysicsSettings zjoltPhysicsSystemGetSettings zjoltPhysicsSystemSetSettings
+Physics	IsEOF	EXTENSION	ZJoltStream zjoltPhysicsSystemRestoreStateStream
+Physics	IsEqual	BOUND	zjoltPhysicsSystemSaveState
+Physics	IsFailed	EXTENSION	ZJoltStream is_failed
+Physics	IsLastPart	BOUND	zjoltPhysicsSystemRestoreState
+Physics	IsValidating	BOUND	zjoltPhysicsSystemCompareState zjoltPhysicsSystemSaveState
+Physics	LargeIslandSplitter	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	MarkBatchProcessed	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	OnStep	EXTENSION	zjolt ZJoltStepListenerFn zjoltPhysicsSystemAddStepListener
+Physics	Open	BOUND	zjoltReflectObjectSaveStream zjoltReflectObjectRestoreStream
+Physics	PhysicsUpdateContext	INTERNAL	marked internal upstream: Jolt/Physics/PhysicsUpdateContext.h (file)
+Physics	PrepareForSolvePositions	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	ReadFinite	BOUND	zjoltPhysicsSystemRestoreState
+Physics	ReadPosition	BOUND	zjoltPhysicsSystemRestoreState
+Physics	ReadRotation	BOUND	zjoltPhysicsSystemRestoreState
+Physics	ReadVelocity	BOUND	zjoltPhysicsSystemRestoreState
+Physics	RemoveConstraint	BOUND	zjoltConstraintRemove
+Physics	RemoveConstraints	BOUND	zjoltConstraintRemove
+Physics	ReportSimulationStats	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics	ResetStatus	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	Rewind	ZIG	src/stream.zig:RewindableBuffer
+Physics	SetFoundInvalidState	BOUND	zjoltPhysicsSystemRestoreState
+Physics	SetIsLastPart	BOUND	zjoltPhysicsSystemRestoreState
+Physics	SetPhysicsSettings	BOUND	zjoltPhysicsSystemSetSettings ZJoltPhysicsSettings
+Physics	SetSoftBodyContactListener	BOUND	zjoltSoftBodySetContactListener ZJoltSoftBodyContactListener
+Physics	SetValidating	BOUND	zjoltPhysicsSystemCompareState
+Physics	SharedLock	BOUND	zjoltBodyLockRead zjoltBodyLockReadRelease zjoltBodyLockMultiRead zjoltBodyLockMultiReadRelease
+Physics	ShouldRestoreContact	BOUND	ZJoltStateFilter zjoltPhysicsSystemRestoreState
+Physics	ShouldSaveBody	BOUND	ZJoltStateFilter zjoltPhysicsSystemSaveState
+Physics	ShouldSaveConstraint	BOUND	ZJoltStateFilter
+Physics	ShouldSaveContact	BOUND	ZJoltStateFilter
+Physics	SplitIsland	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	Square	LANGUAGE	std.math and @Vector arithmetic
+Physics	StartFirstBatch	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
+Physics	StateRecorderFilter	BOUND	ZJoltStateFilter zjoltPhysicsSystemSaveState zjoltPhysicsSystemRestoreState
+Physics	StateRecorderImpl	BOUND	zjolt zjoltPhysicsSystemSaveState
+Physics	Trace	EXTENSION	ZJoltTraceFn ZJoltAssertFailedFn
+Physics	UniqueLock	BOUND	zjoltBodyLockWrite zjoltBodyLockWriteRelease zjoltBodyLockMultiWrite zjoltBodyLockMultiWriteRelease

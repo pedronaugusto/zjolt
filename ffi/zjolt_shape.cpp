@@ -158,25 +158,14 @@ ZJoltResult BuildMaterialList(const ZJoltPhysicsMaterial *const *materials,
   return ZJOLT_RESULT_OK;
 }
 
-/// The fewest children a compound that STAYS a compound may have — not a style
-/// rule: `CompoundShape::GetSubShapeIDBits` is `32 - CountLeadingZeros(count -
-/// 1)`, UB on ARM (`__builtin_clz(0)`) for a single-child compound, guarded
-/// elsewhere but not there. A static compound never reaches this (Jolt
-/// simplifies one child away); a mutable one does not simplify, so the floor is
-/// enforced here. See UPSTREAM.md.
-constexpr uint32_t kMinCompoundChildren = 2;
-
 /// Fills a compound settings object from the caller's child array.
 ZJoltResult BuildCompound(const ZJoltCompoundChild *children,
-                          uint32_t num_children, uint32_t min_children,
+                          uint32_t num_children,
                           JPH::CompoundShapeSettings &out) {
-  if (children == nullptr || num_children < min_children) {
+  if (children == nullptr || num_children == 0) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
-        min_children > 1
-            ? "a mutable compound needs at least two children, because Jolt "
-              "cannot size the sub-shape id of one that has fewer"
-            : "a compound needs at least one child");
+        "a compound needs at least one child");
   }
   for (uint32_t i = 0; i < num_children; ++i) {
     if (children[i].shape == nullptr) {
@@ -216,7 +205,7 @@ const JPH::ConvexShape *AsConvex(const ZJoltShape *shape) {
 }
 
 /// Whether `shape` or anything beneath it is one of the three leaf kinds whose
-/// GetSubmergedVolume vendored Jolt 5.6.0 implements as JPH_ASSERT(false),
+/// GetSubmergedVolume Jolt implements as JPH_ASSERT(false),
 /// leaving its out-parameters uninitialised: Mesh, HeightField, Plane. Walks
 /// every compound and decoration, since the hazard is just as real several
 /// levels down as at the root.
@@ -760,7 +749,7 @@ ZJoltResult zjoltShapeCreateStaticCompound(const ZJoltCompoundChild *children,
 
   JPH::StaticCompoundShapeSettings settings;
   const ZJoltResult children_ok =
-      BuildCompound(children, num_children, 1, settings);
+      BuildCompound(children, num_children, settings);
   if (children_ok != ZJOLT_RESULT_OK) return children_ok;
 
   settings.ClearCachedResult();
@@ -776,7 +765,7 @@ ZJoltResult zjoltShapeCreateMutableCompound(const ZJoltCompoundChild *children,
 
   JPH::MutableCompoundShapeSettings settings;
   const ZJoltResult children_ok =
-      BuildCompound(children, num_children, kMinCompoundChildren, settings);
+      BuildCompound(children, num_children, settings);
   if (children_ok != ZJOLT_RESULT_OK) return children_ok;
 
   settings.ClearCachedResult();
@@ -1017,11 +1006,10 @@ ZJoltResult zjoltShapeMutableCompoundRemoveChild(ZJoltShape *shape,
   const ZJoltResult ready = OpenMutableCompound(shape, index, true, &compound);
   if (ready != ZJOLT_RESULT_OK) return ready;
 
-  if (compound->GetNumSubShapes() <= kMinCompoundChildren) {
+  if (compound->GetNumSubShapes() <= 1) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
-        "a mutable compound cannot be taken below two children, because Jolt "
-        "cannot size the sub-shape id of one that has fewer");
+        "the last child of a mutable compound cannot be removed");
   }
 
   compound->RemoveShape(index);
@@ -1743,11 +1731,9 @@ void zjoltPolyhedronSubmergedVolumeCalculatorGetResult(
 //
 // SaveWithChildren/sRestoreWithChildren, not plain binary state, since a graph
 // shape cannot re-supply children order through a flat ABI. The container
-// exists because Jolt validates AFTER using an unchecked field first
-// (sRestoreFromBinaryState indexes a table with the shape-type byte before its
-// own EOF check) — magic/length/build-stamp/checksum catch a bad buffer first.
-// NOT a defence against a deliberately crafted payload with a matching checksum
-// — treat a shape cache as your own cook's output, not untrusted input.
+// tells a file of another build or a damaged one apart by name. What the
+// payload says is checked too: a shape that restores has indices, sizes and
+// numbers the simulation can use (Shape::IsRestoredStateValid, patches/jolt).
 //===----------------------------------------------------------------------===//
 
 namespace {
@@ -1840,6 +1826,9 @@ ZJoltResult zjoltShapeRestore(const void *data, size_t size,
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "trailing bytes after the shape");
   }
+  if (result.Get() == nullptr) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT, "the data holds no shape");
+  }
   return Finish(result, out);
 }
 
@@ -1848,12 +1837,8 @@ ZJoltResult zjoltShapeRestore(const void *data, size_t size,
 //
 // Jolt's own payload behind a twelve-byte header (not the 32-byte buffer
 // container above) — @see ZJoltStream in zjolt_core.h.
-// The twelve bytes do NOT close the upstream bug the buffer form's
-// length/CRC-32 route around (sRestoreFromBinaryState uses the shape-type byte
-// before its own EOF check — see UPSTREAM.md): a stream restore is no safer
-// against a CORRUPTED payload than handing Jolt's StreamIn directly. Treat a
-// shape stream like a shape cache — your own pipeline's output, not an
-// arbitrary transport.
+// Without a length or a checksum a damaged stream can restore as another
+// valid shape than the one saved, but never as an invalid one.
 //===----------------------------------------------------------------------===//
 
 namespace {
@@ -1913,6 +1898,9 @@ ZJoltResult zjoltShapeRestoreStream(const ZJoltStream *stream,
   if (!result.IsValid() || host.IsEOF()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
                            "the stream ended before the shape did");
+  }
+  if (result.Get() == nullptr) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT, "the data holds no shape");
   }
   return Finish(result, out);
 }

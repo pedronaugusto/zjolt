@@ -76,7 +76,7 @@ pub const BroadPhase = struct {
             &direction,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -98,7 +98,7 @@ pub const BroadPhase = struct {
             &direction,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -122,7 +122,7 @@ pub const BroadPhase = struct {
             &box,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -164,7 +164,7 @@ pub const BroadPhase = struct {
             radius,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -183,7 +183,7 @@ pub const BroadPhase = struct {
             &point,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);
@@ -204,7 +204,7 @@ pub const BroadPhase = struct {
             &box,
             filters,
             buffer.ptr,
-            @intCast(buffer.len),
+            err.capacity(buffer.len),
             &count,
         ));
         return err.filled(buffer, count);

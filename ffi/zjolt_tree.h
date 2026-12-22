@@ -153,7 +153,7 @@ ZJOLT_API uint32_t zjoltAABBTreeBuilderGetNChildren(
 //
 // The layout MeshShape itself stores and queries against: a quad-tree of
 // half-float node bounds over 8-bit-packed indexed triangles. The one codec
-// pair Jolt instantiates; @see UPSTREAM.md for the ones this does not expose.
+// pair Jolt instantiates; @see docs/design.md for the ones this does not expose.
 //===----------------------------------------------------------------------===//
 
 typedef struct ZJoltAABBTreeBuffer ZJoltAABBTreeBuffer;

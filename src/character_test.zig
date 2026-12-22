@@ -4,7 +4,7 @@
 //! failure does not take the character down with it.
 //!
 //! Reuses `integration_test.zig`'s layer map and floor fixture rather than
-//! building its own — see `BINDING.md`. `integration_test.zig` already has a
+//! building its own — see `docs/design.md`. `integration_test.zig` already has a
 //! settling test for `Character`; this file is everything past that.
 
 const std = @import("std");

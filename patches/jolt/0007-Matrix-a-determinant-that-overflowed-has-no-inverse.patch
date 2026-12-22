@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Tue, 22 Dec 2026 00:58:42 +0000
+Subject: [PATCH 7/8] Matrix: a determinant that overflowed has no inverse
+
+Mat44::SetInversed3x3 and Matrix<2, 2>::SetInversed return false for a
+determinant that is infinite or NaN, as for a singular matrix. Dividing by it
+gives an inverse of zeros or NaNs.
+---
+ Jolt/Math/Mat44.inl | 4 ++--
+ Jolt/Math/Matrix.h  | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Jolt/Math/Mat44.inl b/Jolt/Math/Mat44.inl
+index 0324bef..f679e96 100644
+--- a/Jolt/Math/Mat44.inl
++++ b/Jolt/Math/Mat44.inl
+@@ -983,8 +983,8 @@ bool Mat44::SetInversed3x3(Mat44Arg inM)
+ {
+ 	float det = inM.GetDeterminant3x3();
+ 
+-	// If the determinant is zero the matrix is singular and we return false
+-	if (det == 0.0f)
++	// If the determinant is zero the matrix is singular and we return false, if it overflowed the inverse would contain NaNs
++	if (det == 0.0f || (BitCast<uint32>(det) & 0x7f800000U) == 0x7f800000U)
+ 		return false;
+ 
+ 	// Finish calculating the inverse
+diff --git a/Jolt/Math/Matrix.h b/Jolt/Math/Matrix.h
+index 7fba8bf..6e7e784 100644
+--- a/Jolt/Math/Matrix.h
++++ b/Jolt/Math/Matrix.h
+@@ -243,7 +243,7 @@ inline bool Matrix<2, 2>::SetInversed(const Matrix<2, 2> &inM)
+ 
+ 	// Calculate determinant
+ 	float det = DifferenceOfProducts(a, d, b, c);
+-	if (det == 0.0f)
++	if (det == 0.0f || (BitCast<uint32>(det) & 0x7f800000U) == 0x7f800000U) // Singular or overflowed
+ 		return false;
+ 
+ 	// Construct inverse

@@ -645,6 +645,23 @@ ZJOLT_API ZJoltResult zjoltSoftBodySkinVertices(
     const ZJoltMat44 *joint_matrices, uint32_t joint_count,
     bool hard_skin_all);
 
+/// Where zjoltSoftBodySkinVertices last put one vertex, before the solver
+/// moved the simulated one away from it.
+typedef struct ZJoltSoftBodySkinnedVertex {
+  ZJoltVec3 position;
+  /// Skin constraints move from here to `position` over the next step.
+  ZJoltVec3 previous_position;
+  ZJoltVec3 normal;
+} ZJoltSoftBodySkinnedVertex;
+
+/// One entry per simulated vertex, or none for a body with no skinned
+/// constraints. A vertex without one has no meaningful entry.
+/// `out_transform`, optional, takes the entries to world space.
+ZJOLT_API ZJoltResult zjoltSoftBodyGetSkinnedVertices(
+    const ZJoltPhysicsSystem *system, ZJoltBodyId body,
+    ZJoltSoftBodySkinnedVertex *out_vertices, uint32_t capacity,
+    uint32_t *out_count, ZJoltRMat44 *out_transform);
+
 /// Whether the solver enforces this body's skin constraints at all.
 ///
 /// Switching it off does not stop zjoltSoftBodySkinVertices working: with

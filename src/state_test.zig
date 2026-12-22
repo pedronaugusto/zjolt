@@ -4,7 +4,7 @@
 //! rather than folded into `BODIES`.
 //!
 //! Reuses `integration_test.zig`'s layer map and floor fixture rather than
-//! building its own — see `BINDING.md`. `integration_test.zig` already
+//! building its own — see `docs/design.md`. `integration_test.zig` already
 //! covers the container format (bad magic, truncation, checksum, the
 //! save/load pairs refusing each other's buffers); this file is everything
 //! past that: what a *valid* save/restore actually does to a running world.
@@ -735,4 +735,19 @@ test "a character's state also round-trips through a host stream" {
     recorder.rewind();
     try character.restoreStateStream(stream_mod.hostStream(stream_mod.RewindableBuffer, &recorder));
     try std.testing.expectApproxEqAbs(reference.x, character.getPosition().x, 1e-4);
+}
+
+test "a stream over a buffer reads zeros past its end, however often it is asked" {
+    var out: [4]u8 = undefined;
+    var reader: stream_mod.BufferReader = .{ .buffer = &.{ 1, 2, 3 } };
+    var recorder: stream_mod.RewindableBuffer = .{ .buffer = &out };
+    recorder.write(&.{ 1, 2, 3 });
+    inline for (.{ &reader, &recorder }) |stream| {
+        for ([_][4]u8{ .{ 1, 2, 3, 0 }, @splat(0), @splat(0) }) |expected| {
+            var read: [4]u8 = undefined;
+            stream.read(&read);
+            try std.testing.expectEqual(expected, read);
+            try std.testing.expect(stream.isEof());
+        }
+    }
 }

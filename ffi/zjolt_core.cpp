@@ -118,11 +118,9 @@ bool AssertFailedThunk(const char *expression, const char *message,
 
 /// Undoes every process-wide install zjoltInitWithConfig makes: the hooks
 /// first and Jolt's own allocator last, since anything freed before this ran
-/// had to go through the allocator it came from.
-///
-/// Shared with the one failure init has once those hooks are in, so the two
-/// cannot drift apart — a thunk left behind still dereferences a hook context
-/// the caller owns again the moment init reports failure.
+/// had to go through the allocator it came from. Shared with the one failure
+/// init has once those hooks are in: a thunk left behind would dereference a
+/// hook context the caller owns again.
 void RestoreHostState() {
   if (g_saved_trace != nullptr) JPH::Trace = g_saved_trace;
   g_saved_trace = nullptr;
@@ -167,11 +165,9 @@ void DestroySingleThreaded(JPH::JobSystem *impl) {
 //===----------------------------------------------------------------------===//
 
 /// Runs Jolt's step on a host's own task graph instead of spawning threads
-/// of its own. JobSystemWithBarrier — the base JobSystemThreadPool also
-/// builds on — supplies every barrier virtual (CreateBarrier, WaitForJobs,
-/// Barrier::AddJob, Job::SetBarrier, OnJobFinished, ...), so this only
-/// implements the five answering "how many jobs at once" and "where does
-/// this one run": GetMaxConcurrency, CreateJob, QueueJob, QueueJobs, FreeJob.
+/// of its own. JobSystemWithBarrier, the base JobSystemThreadPool also builds
+/// on, supplies every barrier virtual, so this implements only what answers
+/// "how many jobs at once" and "where does this one run".
 class HostJobSystem final : public JPH::JobSystemWithBarrier {
  public:
   HostJobSystem(const ZJoltHostJobSystem &host, JPH::uint max_barriers)
@@ -194,6 +190,18 @@ class HostJobSystem final : public JPH::JobSystemWithBarrier {
     // ready the instant it exists, and nothing else will ever queue it.
     if (inNumDependencies == 0) QueueJob(job);
     return handle;
+  }
+
+  void CreateJobs(const char *inJobName, JPH::ColorArg inColor,
+                  const JobFunction &inJobFunction, JobHandle *outJobs,
+                  JPH::uint32 inNumJobs, JPH::uint32 inNumDependencies) override {
+    for (JPH::uint32 i = 0; i < inNumJobs; ++i)
+      outJobs[i] = JobHandle(
+          new Job(inJobName, inColor, this, inJobFunction, inNumDependencies));
+    if (inNumDependencies != 0) return;
+    // JobSystemThreadPool reads its handles as jobs the same way.
+    static_assert(sizeof(JobHandle) == sizeof(Job *));
+    QueueJobs(reinterpret_cast<Job **>(outJobs), inNumJobs);
   }
 
  protected:
@@ -272,7 +280,7 @@ uint32_t zjoltVersion(void) {
 }
 
 uint32_t zjoltJoltVersion(void) {
-  // Comes from Jolt's own Core.h, so a re-vendor moves it automatically and
+  // Comes from Jolt's own Core.h, so a new pin moves it automatically and
   // this cannot go stale the way a hand-typed constant would.
   return (static_cast<uint32_t>(JPH_VERSION_MAJOR) << 16) |
          (static_cast<uint32_t>(JPH_VERSION_MINOR) << 8) |
@@ -436,7 +444,7 @@ ZJoltResult zjoltInitWithConfig(const ZJoltInitDesc *desc, uint32_t config_id) {
   // Compares the caller's JPH_VERSION_ID against the library's and aborts on a
   // mismatch. It cannot fire here: build.zig applies one macro set to the Jolt
   // translation units and this one alike, so the two are the same by
-  // construction. See UPSTREAM.md.
+  // construction. See docs/design.md.
   JPH::RegisterTypes();
 
   g_initialized = true;

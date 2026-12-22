@@ -134,41 +134,35 @@ debugger first. It is documented where it is returned, and the suite reads the
 mask by installing an assert hook that declines the breakpoint — which is what
 that hook is for.
 
-The last kind is deserialisation, and it is the interesting one. Jolt is otherwise
-well-behaved about its own reads — a shape restore tests `IsEOF()` and
-`IsFailed()` after every stage. There is one exception.
+## Saved bytes are not trusted
 
-`Shape::sRestoreFromBinaryState` reads the shape's type from the stream and
-passes it straight to a table lookup **before** checking whether that read
-succeeded. A byte outside the enum's range is an out-of-bounds index. Handing
-`zjoltShapeRestore` a buffer of ordinary text reproduces it.
+A shape cache, a scene file and a rollback snapshot can all come from another
+machine. Jolt checks that a stream did not end early, but not what it said: an
+index past the end of an array, a triangle block outside its buffer or a NaN in
+a body's position reached the simulation. The series in `patches/jolt` adds
+that check where each type is read. What restores is a value the simulation
+can use, and anything else is `ZJOLT_RESULT_BAD_FORMAT`. A corrupt length no
+longer decides how much memory is allocated either.
 
-So a saved shape here is Jolt's payload behind a 32-byte container: a magic
-tag, a container version, the library's config id, the Jolt version, the
-payload length and a CRC-32. Restore validates all of it before Jolt sees a
-byte, which turns four different kinds of wrong input into four different clean
-errors:
+In front of the payload, a buffer form carries a container: a magic tag, a
+container version, the library's config id, the Jolt version, the payload
+length and a CRC-32. It names what is wrong with a file that is not one of
+ours, is from another build, or was damaged. It is not the defence: the fuzz
+targets in `src/fuzz_test.zig` seal every corrupted payload again, so what they
+drive is the parser behind it. A stream form has the first four only.
 
-- not a shape at all → rejected on the tag
-- written by a different Jolt, or a different precision setting → rejected on
-  the stamp, rather than reinterpreted into a plausible-looking wrong shape
-- truncated, or with trailing bytes → rejected on the length
-- damaged in storage → rejected on the checksum
+A refused world state can leave the world part way through the restore, since
+Jolt writes bodies as it reads them. Restore a good state before stepping it.
 
-Underneath, Jolt's own truncation handling is exercised deliberately rather
-than assumed: a test rebuilds the container around *every* truncated prefix of
-a real payload, so the parser genuinely runs out of input each time. All of
-them are refused.
-
-What this does **not** claim: it is not a defence against a crafted payload
-that carries a matching checksum. A shape cache is something your own cook
-wrote to local disk, and should be treated that way.
-
+Two readers do trust their input. The debug recorder's playback reads
+recordings made by the same tool. The object stream is Jolt's text and binary
+editor format for authored assets; it is parsed by Jolt's own reflection, and
+what it describes is checked as far as creating it checks it.
 
 ## Build hygiene
 
-- Source lists are explicit, never globs — a re-vendor cannot silently change
-  what compiles.
+- Source lists are explicit, never globs — a new pin of Jolt cannot silently
+  change what compiles.
 - No `-fno-access-control`. The FFI layer uses only Jolt's public API, so it
   has no reason to defeat C++ access checking and no coupling to Jolt
   internals.
@@ -177,13 +171,11 @@ wrote to local disk, and should be treated that way.
   into a runtime linked only into a compilation that is itself sanitized — a
   consumer who forgets to forward `optimize` would get a link failure naming
   `__ubsan_handle_shift_out_of_bounds` and nothing they could act on. zjolt's
-  own Debug runs pass `-Dsanitize_c=true` explicitly, so real undefined
-  behaviour in zjolt's C++ still surfaces.
+  own suite runs with it on.
 - Build options are declared once and mirrored into a Zig `options` module, so
   the wrapper cannot disagree with how the C++ was compiled — and
   `zjoltInit` checks the two at run time as well, because Jolt reacts to that
-  particular disagreement by calling `std::abort()`. See
-  [UPSTREAM.md](../UPSTREAM.md).
+  particular disagreement by calling `std::abort()`.
 - One translation unit per concern on both sides of the boundary.
 
 
@@ -191,7 +183,7 @@ wrote to local disk, and should be treated that way.
 
 There is deliberately no `-Dsimd`. Jolt derives every `JPH_USE_*` from the
 compiler's own predefines — `__AVX2__`, `__SSE4_2__`, `__F16C__`, `__FMA__`
-([`Jolt/Core/Core.h`](../libs/JoltPhysics/Jolt/Core/Core.h)) — so the lever
+(`Jolt/Core/Core.h`) — so the lever
 already exists and it is the Zig target's CPU model. A zjolt option that
 defined `JPH_USE_AVX2` without also raising that model would turn on
 intrinsics the compiler is not permitted to select; one that raised both
@@ -217,7 +209,89 @@ struct and `zjoltInit` has no reason to refuse it.
 
 `JPH_DISABLE_CUSTOM_ALLOCATOR` is not an option either, and that one never
 will be: it compiles away the five function pointers
-[`Jolt/Core/Memory.h`](../libs/JoltPhysics/Jolt/Core/Memory.h) declares, which
+`Jolt/Core/Memory.h` declares, which
 are the whole of `init(.{ .allocator = ... })`. Exposing it would leave that
 argument accepted and ignored.
 
+## Jolt is a pinned dependency
+
+`build.zig.zon` pins Jolt by commit and hash. The build applies `patches/jolt`
+to it in order; each patch says in its message what it fixes, and stands alone
+so that it can be offered upstream and dropped when a release carries it. To
+move the pin: rebase the series on the new tag, compare `jolt_sources` in
+`build.zig` with the unconditional list in `Jolt/Jolt.cmake`, and run `bay ci`.
+The `static_assert`s in `ffi/zjolt_abi.cpp` stop the build when a type, a
+constant or an enumerator's value moved, and `bay dev check-coverage` names
+every public name that is new.
+
+What the binding still works around, checked against 5.7.0:
+
+- **`JPH_OVERRIDE_NEW_DELETE` does not check its allocation**, so what zjolt
+  itself constructs goes through a checked helper (`zjolt::New`). Jolt's own
+  containers abort when an allocation fails; that cannot be fixed from outside.
+- **A character's `mSupportingVolume` defaults to a plane that supports
+  everything**, which reports a wall as ground. `zjoltCharacterCreate` places
+  it at the bottom of the shape.
+- **A soft body divides by its iteration count and indexes its vertices with
+  what it is given**, both unchecked. The boundary checks both.
+- **The default trace function asserts.** zjolt always installs its own.
+- **`PhysicsSystem::Update` asserts on the error mask it returns.** Left as it
+  is; see "Validation at the boundary".
+
+## The ABI guard
+
+`src/c/` is written by hand, and neither compiler checks it against `ffi/*.h`.
+`src/abi_test.zig` does, by reflection over the translated header: every
+struct's fields paired by name with their offsets, every function's
+parameters, every enumerator and every constant, each compared by size,
+alignment, signedness and int-versus-float. Pairing by name matters: two
+adjacent fields of one size can swap places without any offset moving. A
+declaration it cannot classify is a compile error, so it cannot quietly cover
+less.
+
+It does not compare signedness across an enum, whose underlying type C leaves
+to the compiler. That is unobservable while no enumerator is negative, so the
+test requires that none is. It also sees every C pointer as `[*c]T`, and
+compares the pointee by size and alignment only; `tests/c_smoke.c` drives the
+same calls through the header itself.
+
+## Coverage of Jolt
+
+`bay dev check-coverage` reads the public names out of the Jolt headers the
+build compiles. A name whose words appear in order in an entry point's is
+covered. Every other needs a line in `ci/coverage/`: `BOUND` (its effect is
+reachable through the entry points named), `EXTENSION` (a C++ virtual,
+delivered as a callback), `LANGUAGE` (Zig provides it), `ZIG` (zjolt provides
+it without crossing the ABI) or `INTERNAL` (upstream marks it so, which is
+recomputed and not believed). It also requires a Zig caller for every entry
+point, or a line in `ci/coverage/zig_native.txt` naming the Zig declaration
+that replaces it and the test that compares the two.
+
+It matches names, not behaviour, and checks that evidence exists, not that it
+is right. It does not see operators, macros or names under four characters.
+
+## Adding to the binding
+
+A subsystem is `ffi/zjolt_<area>.h` and `.cpp`, `src/c/<area>.zig`,
+`src/<area>.zig` and its exports in `src/zjolt.zig`. The header is listed in
+`public_headers`, the `.cpp` in `zjolt_ffi_sources`, both in `build.zig`; the
+umbrella `ffi/zjolt.h` includes the one, and `src/c.zig` lists the module.
+
+- **Names are load-bearing.** Type `Foo` is `ZJoltFoo`, the constant `foo_bar`
+  is `ZJOLT_FOO_BAR`, and so is the field `bar` of an enum `Foo`. A name that
+  breaks this fails the build.
+- **The verb says who owns it.** `zjoltFooDestroy` and `deinit` free an object
+  with one owner. `zjoltFooRelease` and `release` drop one reference.
+- **An entry point that can fail returns `ZJoltResult`**, opens with
+  `ZJOLT_ENTER(outs...)`, checks pointers with `zjolt::Present`, and reports
+  through `zjolt::SetError`.
+- **The declared surface does not depend on the build options.** What a build
+  left out returns `ZJOLT_RESULT_UNSUPPORTED`.
+- **A Jolt reference count moves only in `zjolt::Own`, `zjolt::HostRetain` and
+  `zjolt::HostRelease`**, which also count live handles, so that
+  `zjoltDeinit` can refuse while one is out. A new `JPH::RefTarget` starts at
+  zero, not one.
+- **Nothing unwinds out of a callback.** Jolt is compiled without exceptions
+  and holds locks across them; a Zig error is stored and raised after the call.
+- **A subsystem owes one test of what it is for**, and the same scenario in
+  `tests/c_smoke.c`.

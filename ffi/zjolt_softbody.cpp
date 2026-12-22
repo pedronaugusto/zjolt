@@ -346,7 +346,7 @@ ZJoltResult zjoltSoftBodySharedSettingsClone(
   // Jolt's Clone hands back a Ref, which already holds the one reference the
   // fresh object has. Own() adds the one that compensates for that Ref
   // dropping at the end of this scope — the same call as a fresh construction
-  // makes, for the other of its two reasons (BINDING.md, Reference counting).
+  // makes, for the other of its two reasons (docs/design.md, Reference counting).
   JPH::Ref<JoltSettings> clone = zjolt::ToJolt(settings)->Clone();
   if (clone == nullptr) {
     return zjolt::SetError(ZJOLT_RESULT_OUT_OF_MEMORY,
@@ -476,6 +476,21 @@ ZJoltResult zjoltSoftBodySharedSettingsRestoreBinaryState(
                            "the stream ran out while reading the soft body "
                            "shared settings");
   }
+
+  // This form leaves the materials out, so the list starts as the default
+  // material for every index a face names. Those indices came off the stream:
+  // past the bound below they are corruption, not a palette.
+  constexpr size_t kMostMaterials = 65536;
+  if (!restored->IsRestoredStateValid(kMostMaterials)) {
+    return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
+                           "the soft body shared settings hold values or "
+                           "indices a soft body cannot use");
+  }
+  uint32_t materials = 1;
+  for (const JPH::SoftBodySharedSettings::Face &face : restored->mFaces) {
+    materials = std::max(materials, face.mMaterialIndex + 1);
+  }
+  restored->mMaterials.resize(materials, JPH::PhysicsMaterial::sDefault);
 
   zjolt::HostRetain(restored.GetPtr());
   *out = zjolt::ToC(restored.GetPtr());
@@ -1530,6 +1545,37 @@ ZJoltResult zjoltSoftBodySkinVertices(ZJoltPhysicsSystem *system,
         motion.SkinVertices(jolt_body.GetCenterOfMassTransform(),
                             matrices.data(), joint_count, hard_skin_all,
                             *system->temp_allocator);
+        return ZJOLT_RESULT_OK;
+      });
+}
+
+ZJoltResult zjoltSoftBodyGetSkinnedVertices(
+    const ZJoltPhysicsSystem *system, ZJoltBodyId body,
+    ZJoltSoftBodySkinnedVertex *out_vertices, uint32_t capacity,
+    uint32_t *out_count, ZJoltRMat44 *out_transform) {
+  ZJOLT_ENTER(out_count);
+  if (!zjolt::Present(system, out_count)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  return WithSoftBodyRead(
+      system, body, [&](const JPH::SoftBodyMotionProperties &motion) {
+        // Initialize sizes the skinning state to the vertices, and only when
+        // a skinned constraint exists.
+        const uint32_t count =
+            motion.GetSettings()->mSkinnedConstraints.empty()
+                ? 0
+                : static_cast<uint32_t>(motion.GetVertices().size());
+        if (out_transform != nullptr)
+          *out_transform = zjolt::ToCR(motion.GetSkinnedVertexTransform());
+        *out_count = count;
+        if (out_vertices == nullptr) return ZJOLT_RESULT_OK;
+        if (capacity < count) return ZJOLT_RESULT_BUFFER_TOO_SMALL;
+        for (uint32_t i = 0; i < count; ++i) {
+          out_vertices[i].position =
+              zjolt::ToC(motion.GetSkinnedVertexPositions()[i]);
+          out_vertices[i].previous_position =
+              zjolt::ToC(motion.GetSkinnedVertexPreviousPositions()[i]);
+          out_vertices[i].normal =
+              zjolt::ToC(motion.GetSkinnedVertexNormals()[i]);
+        }
         return ZJOLT_RESULT_OK;
       });
 }

@@ -7,7 +7,7 @@
         "build.zig",
         "build.zig.zon",
         "ffi",
-        "libs",
+        "patches",
         "src",
         "LICENSE",
         "README.md",
@@ -24,6 +24,14 @@
         },
     },
     .dependencies = .{
+        .jolt = .{
+            .url = "git+https://github.com/jrouwe/JoltPhysics?ref=v5.7.0#cf16769bb0ede9c45d57d06068ff0689e9702f5c",
+            .hash = "N-V-__8AAJgyLAKn0VQnc3MlGUbJ7hXrEJNoZ4uxMLtBWrxJ",
+        },
+        .retrofit = .{
+            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.1.1#3424583b866bddae13577437c7a5ed054b69444b",
+            .hash = "retrofit-0.1.1-5ZQtkT35AADoLBeZbCoxY6Id--88yEM10tFlQEvKb-8G",
+        },
         .aegis = .{
             .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.5.1#1114a8af2ebaa48bee6aa21ba89f077ed6ea65a0",
             .hash = "aegis-0.5.1-rsxourZqDgA5PtZgqxWGXDk3Pi5lhNR_x5RuATjKxETM",

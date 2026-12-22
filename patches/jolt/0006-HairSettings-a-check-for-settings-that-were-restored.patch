@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Mon, 21 Dec 2026 23:25:19 +0000
+Subject: [PATCH 6/8] HairSettings: a check for settings that were restored
+
+HairSettings::IsRestoredStateValid checks everything that RestoreBinaryState
+read: indices of vertices, strands, materials and joints are in range, the grid
+has a size, and floats are finite.
+---
+ Jolt/Physics/Hair/HairSettings.cpp | 117 +++++++++++++++++++++++++++++
+ Jolt/Physics/Hair/HairSettings.h   |   3 +
+ 2 files changed, 120 insertions(+)
+
+diff --git a/Jolt/Physics/Hair/HairSettings.cpp b/Jolt/Physics/Hair/HairSettings.cpp
+index 75135d9..8c4ff58 100644
+--- a/Jolt/Physics/Hair/HairSettings.cpp
++++ b/Jolt/Physics/Hair/HairSettings.cpp
+@@ -12,6 +12,7 @@
+ #include <Jolt/Core/QuickSort.h>
+ #include <Jolt/Core/StreamIn.h>
+ #include <Jolt/Core/StreamOut.h>
++#include <Jolt/Math/IsFinite.h>
+ 
+ JPH_NAMESPACE_BEGIN
+ 
+@@ -842,6 +843,122 @@ void HairSettings::RestoreBinaryState(StreamIn &inStream)
+ 	inStream.Read(mMaxVerticesPerStrand);
+ }
+ 
++bool HairSettings::IsRestoredStateValid() const
++{
++	// Vertex counts and material indices are passed as 8 bit values to the shaders
++	constexpr uint32 cMaxVertices = 255;
++	constexpr size_t cMaxMaterials = 256;
++
++	if (mSimVertices.empty() || mSimStrands.empty()
++		|| mMaterials.empty() || mMaterials.size() > cMaxMaterials
++		|| mMaxVerticesPerStrand < 2 || mMaxVerticesPerStrand > cMaxVertices
++		|| uint64(mSimStrands.size()) * mMaxVerticesPerStrand > ~uint32(0))
++		return false;
++
++	for (const SVertex &v : mSimVertices)
++		if (!IsFinite(v.mPosition) || !IsFinite(v.mInvMass) || !IsFinite(v.mLength)
++			|| !IsFinite(v.mStrandFraction) || v.mStrandFraction < 0.0f || v.mStrandFraction > 1.0f
++			|| !IsFiniteAndNormalized(Quat(Vec4::sLoadFloat4(&v.mBishop)))
++			|| !IsFiniteAndNormalized(Quat(Vec4::sLoadFloat4(&v.mOmega0))))
++			return false;
++
++	// Every simulated vertex can be in one strand only
++	Array<bool> in_strand;
++	in_strand.resize(mSimVertices.size(), false);
++	for (const SStrand &s : mSimStrands)
++	{
++		if (s.mStartVtx >= s.mEndVtx || s.mEndVtx > mSimVertices.size()
++			|| s.VertexCount() < 2 || s.VertexCount() > mMaxVerticesPerStrand
++			|| s.mMaterialIndex >= mMaterials.size())
++			return false;
++		for (uint32 v = s.mStartVtx; v < s.mEndVtx; ++v)
++		{
++			if (in_strand[v])
++				return false;
++			in_strand[v] = true;
++		}
++	}
++
++	for (const RVertex &v : mRenderVertices)
++	{
++		if (!IsFinite(v.mPosition))
++			return false;
++		for (const SVertexInfluence &i : v.mInfluences)
++			if (!IsFinite(i.mWeight) || !IsFinite(Float3(i.mRelativePosition.x, i.mRelativePosition.y, i.mRelativePosition.z))
++				|| (i.mVertexIndex != cNoInfluence && (i.mVertexIndex >= mSimVertices.size() || !in_strand[i.mVertexIndex])))
++				return false;
++	}
++
++	for (const RStrand &s : mRenderStrands)
++		if (s.mStartVtx >= s.mEndVtx || s.mEndVtx > mRenderVertices.size()
++			|| mRenderVertices[s.mStartVtx].mInfluences[0].mVertexIndex == cNoInfluence)
++			return false;
++
++	// Scalp, the vertices can be provided externally in which case there are none here
++	for (const Float3 &v : mScalpVertices)
++		if (!IsFinite(v))
++			return false;
++	if (!mScalpVertices.empty())
++		for (const IndexedTriangleNoMaterial &t : mScalpTriangles)
++			for (uint32 v : t.mIdx)
++				if (v >= mScalpVertices.size())
++					return false;
++	for (const Mat44 &m : mScalpInverseBindPose)
++		if (!IsFinite(m))
++			return false;
++	if (mScalpSkinWeights.size() != size_t(mScalpNumSkinWeightsPerVertex) * mScalpVertices.size())
++		return false;
++	for (const SkinWeight &w : mScalpSkinWeights)
++		if (!IsFinite(w.mWeight) || (w.mWeight != 0.0f && w.mJointIdx >= mScalpInverseBindPose.size()))
++			return false;
++	if (!mSkinPoints.empty() && mSkinPoints.size() != mSimStrands.size())
++		return false;
++	for (const SkinPoint &p : mSkinPoints)
++		if (p.mTriangleIndex >= mScalpTriangles.size() || !IsFinite(p.mU) || !IsFinite(p.mV))
++			return false;
++
++	// The simulation runs all iterations that fit in the maximum delta time
++	constexpr float cMaxIterations = 1024.0f;
++	if (mNumIterationsPerSecond == 0 || !IsFinite(mMaxDeltaTime) || mMaxDeltaTime <= 0.0f
++		|| mMaxDeltaTime * float(mNumIterationsPerSecond) > cMaxIterations)
++		return false;
++
++	if (!IsFinite(mSimulationBoundsPadding) || !IsFinite(mInitialGravity) || !IsFinite(mDensityScale) || !IsFiniteAndValid(mSimulationBounds))
++		return false;
++
++	// The grid is sampled with linear interpolation so it needs at least 2 cells in every direction
++	uint64 num_cells = 1;
++	for (uint i = 0; i < 3; ++i)
++	{
++		uint32 size = mGridSize[i];
++		if (size < 2 || size > mNeutralDensity.size())
++			return false;
++		num_cells *= size;
++		if (num_cells > mNeutralDensity.size())
++			return false;
++	}
++	if (num_cells != mNeutralDensity.size())
++		return false;
++	for (float density : mNeutralDensity)
++		if (!IsFinite(density))
++			return false;
++
++	auto valid_gradient = [](const Gradient &inGradient) {
++		return IsFinite(inGradient.mMin) && IsFinite(inGradient.mMax) && IsFinite(inGradient.mMinFraction) && IsFinite(inGradient.mMaxFraction)
++			&& inGradient.mMinFraction != inGradient.mMaxFraction;
++	};
++	for (const Material &m : mMaterials)
++		if (!IsFinite(m.mLinearDamping) || !IsFinite(m.mAngularDamping) || !IsFinite(m.mMaxLinearVelocity) || !IsFinite(m.mMaxAngularVelocity)
++			|| !IsFinite(m.mFriction) || !IsFinite(m.mBendCompliance) || !IsFinite(Vec4::sLoadFloat4(&m.mBendComplianceMultiplier))
++			|| !IsFinite(m.mStretchCompliance) || !IsFinite(m.mInertiaMultiplier) || !IsFinite(m.mGridDensityForceFactor)
++			|| !IsFinite(m.mSimulationStrandsFraction) || !IsFinite(m.mGravityPreloadFactor)
++			|| !valid_gradient(m.mGravityFactor) || !valid_gradient(m.mHairRadius) || !valid_gradient(m.mWorldTransformInfluence)
++			|| !valid_gradient(m.mGridVelocityFactor) || !valid_gradient(m.mGlobalPose) || !valid_gradient(m.mSkinGlobalPose))
++			return false;
++
++	return true;
++}
++
+ void HairSettings::PrepareForScalpSkinning(Mat44Arg inJointToHair, const Mat44 *inJointMatrices, Mat44 *outJointMatrices) const
+ {
+ 	for (uint32 i = 0, n = (uint32)mScalpInverseBindPose.size(); i < n; ++i)
+diff --git a/Jolt/Physics/Hair/HairSettings.h b/Jolt/Physics/Hair/HairSettings.h
+index 951a896..1e32ebf 100644
+--- a/Jolt/Physics/Hair/HairSettings.h
++++ b/Jolt/Physics/Hair/HairSettings.h
+@@ -275,6 +275,9 @@ public:
+ 	/// Restore the state of this object from inStream.
+ 	void				RestoreBinaryState(StreamIn &inStream);
+ 
++	/// Check that everything RestoreBinaryState read fits together: vertices, strands, materials etc. that are referred to exist and InitCompute can be called.
++	bool				IsRestoredStateValid() const;
++
+ 	class GridSampler
+ 	{
+ 	public:

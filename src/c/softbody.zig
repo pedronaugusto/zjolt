@@ -18,6 +18,7 @@ pub const AABox = core.AABox;
 pub const Activation = core.Activation;
 pub const BodyId = core.BodyId;
 pub const Mat44 = core.Mat44;
+pub const RMat44 = core.RMat44;
 pub const ObjectLayer = core.ObjectLayer;
 pub const PhysicsMaterial = core.PhysicsMaterial;
 pub const PhysicsSystem = core.PhysicsSystem;
@@ -233,6 +234,14 @@ pub extern fn zjoltSoftBodyGetVolume(system: *const PhysicsSystem, body: BodyId,
 pub extern fn zjoltSoftBodyGetLocalBounds(system: *const PhysicsSystem, body: BodyId, out: *AABox) Result;
 
 pub extern fn zjoltSoftBodySkinVertices(system: *PhysicsSystem, body: BodyId, joint_matrices: ?[*]const Mat44, joint_count: u32, hard_skin_all: bool) Result;
+
+pub const SoftBodySkinnedVertex = extern struct {
+    position: Vec3,
+    previous_position: Vec3,
+    normal: Vec3,
+};
+
+pub extern fn zjoltSoftBodyGetSkinnedVertices(system: *const PhysicsSystem, body: BodyId, out_vertices: ?[*]SoftBodySkinnedVertex, capacity: u32, out_count: *u32, out_transform: ?*RMat44) Result;
 
 pub extern fn zjoltSoftBodyGetEnableSkinConstraints(system: *const PhysicsSystem, body: BodyId, out: *bool) Result;
 

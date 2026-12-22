@@ -312,7 +312,7 @@ ZJOLT_API void zjoltSkeletalAnimationJointStateToMatrix(
 /// NULL for Jolt's default (joint NAMES equal); supply one when skeletons
 /// name joints differently, or a name appears twice.
 ///
-/// Nothing may unwind out of this — see the callback note in BINDING.md.
+/// Nothing may unwind out of this — see the callback note in docs/design.md.
 typedef bool (*ZJoltSkeletonMapperCanMapJointFn)(void *user,
                                                  const ZJoltSkeleton *skeleton1,
                                                  uint32_t index1,
@@ -506,8 +506,8 @@ ZJOLT_API ZJoltResult zjoltRagdollSettingsSaveObjectStream(
 /// a C++ host of vanilla Jolt — sniffed from the stream. Release with
 /// zjoltRagdollSettingsRelease.
 ///
-/// Not run through zjoltRagdollSettingsBuild — already carries whatever
-/// skeleton and parts the stream described. No part has a shape.
+/// Not run through zjoltRagdollSettingsBuild. No part has a shape. An
+/// authoring format: what it says is trusted.
 ZJOLT_API ZJoltResult zjoltRagdollSettingsRestoreObjectStream(
     const ZJoltStream *stream, ZJoltRagdollSettings **out);
 
