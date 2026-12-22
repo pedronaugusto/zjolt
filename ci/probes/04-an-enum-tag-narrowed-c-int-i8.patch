@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/core.zig
++++ b/src/c/core.zig
+@@ -102,7 +102,7 @@
+     }
+ };
+ 
+-pub const MotionType = enum(c_int) {
++pub const MotionType = enum(i8) {
+     static = 0,
+     kinematic = 1,
+     dynamic = 2,

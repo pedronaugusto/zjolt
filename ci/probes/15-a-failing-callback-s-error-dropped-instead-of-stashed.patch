@@ -1,0 +1,15 @@
+# expect: the contact listener fires
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/character.zig
++++ b/src/character.zig
+@@ -756,7 +756,9 @@
+     code: std.atomic.Value(ErrorInt) = std.atomic.Value(ErrorInt).init(0),
+ 
+     fn record(self: *Failure, e: anyerror) void {
+-        _ = self.code.cmpxchgStrong(0, @intFromError(e), .monotonic, .monotonic);
++        _ = self;
++        var swallowed = e;
++        _ = &swallowed;
+     }
+ 
+     fn take(self: *Failure) ?anyerror {

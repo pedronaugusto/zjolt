@@ -530,6 +530,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     const coverage = tool(b, p, test_step, "check-coverage", "ci/coverage.zig", "Hold every public name of Jolt to an entry point or a recorded verdict");
     coverage.addDirectoryArg2(joltTree(p), .{});
     coverage.addPassthruArgs();
+    // Outside the gate: a rebuild per mutation.
+    const probe = tool(b, p, test_step, "probe", "ci/probes.zig", "Break each invariant in ci/probes/ and require the named failure (`bay dev probe [filter]`)");
+    probe.addPassthruArgs();
 
     preflight.addCi(b, p, .{
         .tests = test_step,

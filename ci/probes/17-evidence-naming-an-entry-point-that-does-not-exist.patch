@@ -1,0 +1,8 @@
+# expect: is not in ffi
+# run: zig build check-coverage
+--- a/ci/coverage/verdicts_ragdoll.txt
++++ b/ci/coverage/verdicts_ragdoll.txt
+@@ -1,2 +1,2 @@
+ # area, name, verdict and evidence, tab separated: see ci/coverage.zig.
+-Physics/Ragdoll	GetBodyCount	BOUND	zjoltRagdollGetBodyIds
++Physics/Ragdoll	GetBodyCount	BOUND	zjoltRagdollGetBodyIdList

@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/result.zig
++++ b/src/c/result.zig
+@@ -6,7 +6,7 @@
+ //! types in `math.zig` raise them, below everything else in `core.zig`.
+ 
+ pub const Result = enum(c_int) {
+-    ok = 0,
++    ok = -1,
+     not_initialized = 1,
+     already_initialized = 2,
+     config_mismatch = 3,

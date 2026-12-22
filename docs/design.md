@@ -255,6 +255,10 @@ test requires that none is. It also sees every C pointer as `[*c]T`, and
 compares the pointee by size and alignment only; `tests/c_smoke.c` drives the
 same calls through the header itself.
 
+A guard that has gone vacuous looks like a passing build. `bay dev probe` breaks
+each invariant in `ci/probes/` in a copy of the tree, one at a time, and
+requires the failure that probe names.
+
 ## Coverage of Jolt
 
 `bay dev check-coverage` reads the public names out of the Jolt headers the

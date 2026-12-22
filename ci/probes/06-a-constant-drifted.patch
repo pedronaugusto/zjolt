@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/core.zig
++++ b/src/c/core.zig
+@@ -52,7 +52,7 @@
+     (@as(u32, if (options.double_precision) 1 else 0) << 24) |
+     (@as(u32, if (options.object_layer_bits == 32) 1 else 0) << 25);
+ 
+-pub const max_physics_jobs: u32 = 2048;
++pub const max_physics_jobs: u32 = 4096;
+ 
+ pub const max_physics_barriers: u32 = 8;
+ 

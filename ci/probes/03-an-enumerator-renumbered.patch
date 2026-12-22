@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/core.zig
++++ b/src/c/core.zig
+@@ -199,7 +199,7 @@
+     on_ground = 0,
+     on_steep_ground = 1,
+     not_supported = 2,
+-    in_air = 3,
++    in_air = 7,
+ };
+ 
+ pub const ValidateResult = enum(c_int) {

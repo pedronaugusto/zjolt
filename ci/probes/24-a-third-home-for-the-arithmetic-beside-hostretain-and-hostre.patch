@@ -1,0 +1,12 @@
+# expect: 3 bare reference count calls
+# run: zig build check-refcounts
+--- a/ffi/zjolt_internal.h
++++ b/ffi/zjolt_internal.h
+@@ -171,6 +171,7 @@
+ template <typename T>
+ inline void HostRelease(T *object) {
+   if (object == nullptr) return;
++  object->Release();
+   object->Release();
+   HandleDestroyed();
+ }

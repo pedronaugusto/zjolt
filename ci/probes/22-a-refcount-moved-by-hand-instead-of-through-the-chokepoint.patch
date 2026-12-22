@@ -1,0 +1,13 @@
+# expect: moves outside zjolt::HostRetain
+# run: zig build check-refcounts
+--- a/ffi/zjolt_shape.cpp
++++ b/ffi/zjolt_shape.cpp
+@@ -1141,7 +1141,7 @@
+ 
+ void zjoltShapeAddRef(const ZJoltShape *shape) {
+   if (shape == nullptr) return;
+-  zjolt::HostRetain(zjolt::ToJolt(shape));
++  zjolt::ToJolt(shape)->AddRef();
+ }
+ 
+ void zjoltShapeRelease(const ZJoltShape *shape) {

@@ -1,0 +1,12 @@
+# expect: every entry point survives null pointers
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/misuse_sweep_test.zig
++++ b/src/misuse_sweep_test.zig
+@@ -87,7 +87,6 @@
+     inline for (@typeInfo(Fn).@"fn".param_types) |p| {
+         const P = p orelse continue;
+         const info = @typeInfo(P);
+-        if (info == .pointer) return true;
+         if (info == .optional and @typeInfo(info.optional.child) == .pointer) return true;
+     }
+     return false;

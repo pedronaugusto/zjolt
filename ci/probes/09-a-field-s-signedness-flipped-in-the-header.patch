@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/ffi/zjolt_shape.h
++++ b/ffi/zjolt_shape.h
+@@ -460,7 +460,7 @@
+ /// intact.
+ typedef struct ZJoltShapeStats {
+   uint64_t size_bytes;
+-  uint32_t num_triangles;
++  int32_t num_triangles;
+ } ZJoltShapeStats;
+ 
+ ZJOLT_API void zjoltShapeGetStats(const ZJoltShape *shape,

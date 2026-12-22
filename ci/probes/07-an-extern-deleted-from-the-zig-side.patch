@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/body.zig
++++ b/src/c/body.zig
+@@ -325,7 +325,7 @@
+ 
+ pub extern fn zjoltBodyGetId(body: *const Body) BodyId;
+ 
+-pub extern fn zjoltBodyGetPosition(body: *const Body, out: *RVec3) void;
++
+ 
+ pub extern fn zjoltBodyGetRotation(body: *const Body, out: *Quat) void;
+ 

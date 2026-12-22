@@ -1,0 +1,12 @@
+# expect: every entry point refuses a call made before init
+# run: zig build test-ubsan -Dci-lint=false
+--- a/ffi/zjolt_shape.cpp
++++ b/ffi/zjolt_shape.cpp
+@@ -579,7 +579,6 @@
+ 
+ ZJoltResult zjoltShapeCreateEmpty(const ZJoltVec3 *center_of_mass,
+                                   ZJoltShape **out) {
+-  ZJOLT_ENTER(out);
+   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+ 
+   JPH::EmptyShapeSettings settings(center_of_mass != nullptr

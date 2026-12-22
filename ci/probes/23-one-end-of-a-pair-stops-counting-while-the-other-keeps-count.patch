@@ -1,0 +1,14 @@
+# expect: AddRef accounts by
+# run: zig build check-refcounts
+--- a/ffi/zjolt_material.cpp
++++ b/ffi/zjolt_material.cpp
+@@ -46,7 +46,8 @@
+ 
+ void zjoltPhysicsMaterialAddRef(const ZJoltPhysicsMaterial *material) {
+   if (material == nullptr) return;
+-  zjolt::HostRetain(zjolt::ToJolt(material));
++  zjolt::ToJolt(material)->AddRef();
++  zjolt::HandleDestroyed();
+ }
+ 
+ void zjoltPhysicsMaterialRelease(const ZJoltPhysicsMaterial *material) {

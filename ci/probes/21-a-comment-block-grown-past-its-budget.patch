@@ -1,0 +1,71 @@
+# expect: comment lines in one block
+# run: zig build check-comments
+--- a/ffi/zjolt_core.h
++++ b/ffi/zjolt_core.h
+@@ -186,6 +186,66 @@
+ } ZJoltResult;
+ 
+ /// Static, never-NULL description of a result code. Borrowed; do not free.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
++/// More.
+ ZJOLT_API const char *zjoltResultName(ZJoltResult result);
+ 
+ /// Detail for the most recent failure ON THIS THREAD, or "" if there is none.

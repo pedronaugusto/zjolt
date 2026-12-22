@@ -1,0 +1,13 @@
+# expect: zjoltTransformedShapeGetWorldSpaceBoundsTYPO
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/transformed.zig
++++ b/src/transformed.zig
+@@ -169,7 +169,7 @@
+     /// World-space bounds of the wrapped shape at its current placement.
+     pub fn worldSpaceBounds(self: TransformedShape) math.AABox {
+         var out: math.AABox = undefined;
+-        c.zjoltTransformedShapeGetWorldSpaceBounds(self.handle, &out);
++        c.zjoltTransformedShapeGetWorldSpaceBoundsTYPO(self.handle, &out);
+         return out;
+     }
+ 

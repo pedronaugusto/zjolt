@@ -1,0 +1,15 @@
+# expect: is spelled out by an entry point now
+# run: zig build check-coverage
+--- a/ci/coverage.zig
++++ b/ci/coverage.zig
+@@ -405,7 +405,9 @@
+     for (bound) |candidate| {
+         var matched: usize = 0;
+         for (candidate) |word| {
+-            if (matched < name.len and mem.eql(u8, word, name[matched])) matched += 1;
++            for (name) |wanted| {
++                if (mem.eql(u8, word, wanted)) matched += 1;
++            }
+         }
+         if (matched == name.len) return true;
+     }

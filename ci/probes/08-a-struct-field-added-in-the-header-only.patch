@@ -1,0 +1,12 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/ffi/zjolt_shape.h
++++ b/ffi/zjolt_shape.h
+@@ -459,6 +459,7 @@
+ /// confirm a shape survived a save/restore round trip with its children
+ /// intact.
+ typedef struct ZJoltShapeStats {
++  uint32_t intruder;
+   uint64_t size_bytes;
+   uint32_t num_triangles;
+ } ZJoltShapeStats;

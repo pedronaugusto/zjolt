@@ -1,0 +1,10 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c.zig
++++ b/src/c.zig
+@@ -61,5 +61,4 @@
+     system,
+     transformed,
+     tree,
+-    vehicle,
+ };

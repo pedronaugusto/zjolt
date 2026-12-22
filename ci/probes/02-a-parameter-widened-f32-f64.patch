@@ -1,0 +1,13 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/shape.zig
++++ b/src/c/shape.zig
+@@ -50,7 +50,7 @@
+ 
+ pub extern fn zjoltShapeCreateBox(half_extent: *const Vec3, convex_radius: f32, density: f32, material: ?*const PhysicsMaterial, out: **Shape) Result;
+ 
+-pub extern fn zjoltShapeCreateSphere(radius: f32, density: f32, material: ?*const PhysicsMaterial, out: **Shape) Result;
++pub extern fn zjoltShapeCreateSphere(radius: f64, density: f32, material: ?*const PhysicsMaterial, out: **Shape) Result;
+ 
+ pub extern fn zjoltShapeCreateCapsule(half_height_of_cylinder: f32, radius: f32, density: f32, material: ?*const PhysicsMaterial, out: **Shape) Result;
+ 

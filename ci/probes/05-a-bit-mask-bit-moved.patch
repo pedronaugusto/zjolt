@@ -1,0 +1,14 @@
+# expect: zjolt ABI drift: 
+# run: zig build test-ubsan -Dci-lint=false
+--- a/src/c/core.zig
++++ b/src/c/core.zig
+@@ -215,8 +215,8 @@
+ /// A packed struct for the same reason as `AllowedDofs`: it is a bit mask, and
+ /// `if (update_error.contact_constraints_full)` reads better than masking.
+ pub const UpdateError = packed struct(u32) {
++    body_pair_cache_full: bool = false,
+     manifold_cache_full: bool = false,
+-    body_pair_cache_full: bool = false,
+     contact_constraints_full: bool = false,
+     _reserved: u29 = 0,
+ 

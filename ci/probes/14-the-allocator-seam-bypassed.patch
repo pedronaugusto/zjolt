@@ -1,0 +1,17 @@
+# expect: the allocator seam is not being used
+# run: zig build test-ubsan -Dci-lint=false
+--- a/ffi/zjolt_core.cpp
++++ b/ffi/zjolt_core.cpp
+@@ -390,11 +390,7 @@
+                              "required; none may be null");
+     }
+     g_allocator = host;
+-    JPH::Allocate = HostAllocate;
+-    JPH::Reallocate = HostReallocate;
+-    JPH::Free = HostFree;
+-    JPH::AlignedAllocate = HostAlignedAllocate;
+-    JPH::AlignedFree = HostAlignedFree;
++    JPH::RegisterDefaultAllocator();
+   } else {
+     g_allocator = ZJoltAllocator{};
+     JPH::RegisterDefaultAllocator();
