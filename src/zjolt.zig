@@ -808,6 +808,7 @@ test {
     _ = @import("transformed_test.zig");
     _ = @import("scene_test.zig");
     _ = @import("constraint_motion_test.zig");
+    _ = @import("rollback_test.zig");
     _ = @import("fuzz_test.zig");
 
     // Mechanical, and it has to be: it calls every entry point in the ABI
