@@ -201,6 +201,8 @@ the Zig API or in what the build guarantees.
   soft body's skinned vertices were put, with their normals.
 - A mutable compound can have one child. Jolt 5.7 sizes its sub-shape id
   correctly on ARM, which 5.6 did not.
+- A bench of the step, a ray cast, a transform read and a rollback against the
+  same work written in C++ against Jolt.
 
 ### Fixed
 

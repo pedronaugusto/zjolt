@@ -534,6 +534,12 @@ pub fn dev(b: *std.Build, tools: type) void {
     preflight.addCi(b, p, .{
         .tests = test_step,
         .hardened = .{ .fuzz_step = "test-ubsan" },
+        .bench = .{
+            .programs = &.{.{ .name = "zjolt-bench", .source = "bench/binding.zig" }},
+            .imports = preflight.Bench.importsFrom(benchImports),
+            .target = target,
+            .optimize = optimize,
+        },
     });
     preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
 }
@@ -551,6 +557,30 @@ fn tool(b: *std.Build, p: *std.Build, test_step: *std.Build.Step, name: []const 
     b.step(name, description).dependOn(&run.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
     return run;
+}
+
+/// What the bench imports, in the mode it builds in: an imported module keeps
+/// its own mode. `baseline` is the same work written in C++ against Jolt
+/// directly, compiled as the library is and linked to it.
+fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
+    const package = b.dependency("zjolt", .{ .target = target, .optimize = optimize });
+    const p = package.builder;
+    const baseline = b.createModule(.{
+        .root_source_file = p.path("bench/baseline.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    if (target.result.abi != .msvc) baseline.link_libcpp = true;
+    baseline.addIncludePath(joltTree(p));
+    applyBuildMacros(baseline, .{ .enable_asserts = optimize == .debug });
+    baseline.addCSourceFile(.{ .file = p.path("bench/baseline.cpp"), .flags = cxxFlags(target) });
+    baseline.sanitize_c = .off;
+    baseline.linkLibrary(package.artifact("zjolt"));
+    return b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zjolt", .module = package.module("zjolt") },
+        .{ .name = "baseline", .module = baseline },
+    }) catch @panic("OOM");
 }
 
 /// The repository checks: each is built, its tests run, then it runs over the
