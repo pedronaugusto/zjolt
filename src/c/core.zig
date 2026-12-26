@@ -29,12 +29,20 @@ pub const RMat44 = c_math.RMat44;
 pub const AABox = c_math.AABox;
 pub const MassProperties = c_math.MassProperties;
 
+/// A body's collision group. The host numbers its layers and decides which
+/// pairs collide. 16 bits, or 32 with `-Dobject_layer_bits=32`.
 pub const ObjectLayer = if (options.object_layer_bits == 32) u32 else u16;
 
+/// A tree of the broad phase, which holds one or more object layers.
 pub const BroadPhaseLayer = u8;
 
+/// Names a body within one system until it is destroyed. An id is reused with
+/// another sequence number, so a stale one is refused rather than naming the
+/// new body.
 pub const BodyId = u32;
 
+/// Names one leaf of a compound, or one triangle of a mesh or height field,
+/// within a shape: what a hit reports. `empty` for a shape with no parts.
 pub const SubShapeId = enum(u32) {
     empty = 0xffff_ffff,
     _,
@@ -44,6 +52,7 @@ pub const SubShapeId = enum(u32) {
     }
 };
 
+/// The id of no body.
 pub const body_id_invalid: BodyId = 0xffff_ffff;
 
 pub const version_major: u32 = 0;
@@ -109,17 +118,22 @@ pub const Color = extern struct {
     }
 };
 
+/// How a body moves: never, by the velocity it is given, or by forces and
+/// collisions.
 pub const MotionType = enum(c_int) {
     static = 0,
     kinematic = 1,
     dynamic = 2,
 };
 
+/// How a step moves a body: to its end position at once, or by a sweep of its
+/// shape there, which keeps a fast body from passing through a thin one.
 pub const MotionQuality = enum(c_int) {
     discrete = 0,
     linear_cast = 1,
 };
 
+/// Whether a call that adds or moves a body wakes it.
 pub const Activation = enum(c_int) {
     activate = 0,
     dont_activate = 1,
@@ -163,12 +177,15 @@ pub const AllowedDofs = packed struct(u32) {
     };
 };
 
+/// Which of a body's mass and inertia come from its shape, and which from its
+/// description.
 pub const OverrideMassProperties = enum(c_int) {
     calculate_mass_and_inertia = 0,
     calculate_inertia = 1,
     mass_and_inertia_provided = 2,
 };
 
+/// The kind of a shape, as Jolt numbers its own.
 pub const ShapeSubType = enum(c_int) {
     /// Not a shape at all — what `zjoltShapeGetSubType` reports for a null
     /// handle. Distinct from `user_defined`, which is a shape of a kind this
@@ -197,11 +214,14 @@ pub const ShapeSubType = enum(c_int) {
     user_defined = 19,
 };
 
+/// Whether a query hits the back of a triangle or a convex shape's inside.
 pub const BackFaceMode = enum(c_int) {
     ignore = 0,
     collide = 1,
 };
 
+/// What a character stands on: ground, ground too steep to stand on, something
+/// that does not hold it up, or nothing.
 pub const GroundState = enum(c_int) {
     on_ground = 0,
     on_steep_ground = 1,
@@ -209,6 +229,7 @@ pub const GroundState = enum(c_int) {
     in_air = 3,
 };
 
+/// What a contact validate callback decides about the pair it is shown.
 pub const ValidateResult = enum(c_int) {
     accept_all_contacts_for_this_body_pair = 0,
     accept_contact = 1,
@@ -263,6 +284,8 @@ pub const Allocator = extern struct {
 
 pub const TraceFn = *const fn (user: ?*anyopaque, message: [*:0]const u8) callconv(.c) void;
 
+/// Called when an assertion of Jolt fails, in a build with `enable_asserts`.
+/// Returning true stops in the debugger.
 pub const AssertFailedFn = *const fn (
     user: ?*anyopaque,
     expression: [*:0]const u8,
@@ -388,7 +411,10 @@ pub extern fn zjoltFPFlushDenormalsLeave(state: *FPControlWordState) void;
 // External profiler bridge
 //=============================================================================
 
+/// Called when a profiled scope starts. `user_data` is 64 zeroed bytes the host
+/// may use to carry state to the matching `ExternalProfilerEndFn`.
 pub const ExternalProfilerStartFn = *const fn (user: ?*anyopaque, name: [*:0]const u8, color: u32, user_data: [*]u8) callconv(.c) void;
+/// Called when the scope that started with the same `user_data` ends.
 pub const ExternalProfilerEndFn = *const fn (user: ?*anyopaque, user_data: [*]u8) callconv(.c) void;
 
 pub extern fn zjoltExternalProfilerSetHooks(start: ?ExternalProfilerStartFn, end: ?ExternalProfilerEndFn, user: ?*anyopaque) Result;

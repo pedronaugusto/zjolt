@@ -28,6 +28,8 @@ const stream_mod = @import("stream.zig");
 // Skeleton
 //=============================================================================
 
+/// A hierarchy of joints: names and parents, and no transforms. Reference
+/// counted.
 pub const Skeleton = struct {
     handle: *c.Skeleton,
 
@@ -120,6 +122,7 @@ pub const Skeleton = struct {
 // SkeletonPose
 //=============================================================================
 
+/// A skeleton in one pose. Destroy it with `deinit`.
 pub const SkeletonPose = struct {
     handle: *c.SkeletonPose,
 
@@ -254,6 +257,8 @@ pub const SkeletonPose = struct {
 pub const AnimatedJointIndex = c.AnimatedJointIndex;
 pub const SkeletonMapperChainIndex = c.SkeletonMapperChainIndex;
 
+/// Keyframes for a skeleton's joints, sampled into a `SkeletonPose`. Reference
+/// counted.
 pub const SkeletalAnimation = struct {
     handle: *c.SkeletalAnimation,
 
@@ -687,6 +692,8 @@ pub const AdditionalConstraint = struct {
     settings: ?constraint_mod.ConstraintSettings,
 };
 
+/// What ragdolls are made from: a skeleton, and a body and a joint for each of
+/// its parts. Reference counted.
 pub const RagdollSettings = struct {
     handle: *c.RagdollSettings,
 
@@ -987,6 +994,8 @@ pub const RagdollSettings = struct {
 // Ragdoll
 //=============================================================================
 
+/// A ragdoll in one system: its bodies and constraints. Drive it to a pose, or
+/// let it fall. Reference counted.
 pub const Ragdoll = struct {
     handle: *c.Ragdoll,
 

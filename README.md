@@ -2,62 +2,69 @@
 
 [![CI](https://github.com/pedronaugusto/zjolt/actions/workflows/ci.yml/badge.svg)](https://github.com/pedronaugusto/zjolt/actions/workflows/ci.yml)
 
-Zig bindings for [Jolt Physics](https://github.com/jrouwe/JoltPhysics),
-built from Jolt 5.7.0. Every Jolt subsystem is bound — shapes, bodies, the step,
-queries, constraints, characters, vehicles, ragdolls, soft bodies and hair —
-through a C ABI (`ffi/zjolt.h`) that a C or C++ host can link on its own, and
-a Zig wrapper over it.
+zjolt simulates rigid and soft bodies in Zig: collision shapes, joints,
+characters, vehicles, ragdolls, cloth and hair, and queries over all of them.
+It binds [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0, a pinned
+dependency built with only the defect fixes in `patches/jolt` applied, through
+a C ABI (`ffi/zjolt.h`) that a C or C++ host can link on its own.
 
-Status: **v0.2.1.** Pre-1.0, so naming and shape can change between minor
-versions. There are no compatibility aliases, so there is one spelling of
-everything.
+Requires Zig 0.17.1.
+
+Pre-1.0, so names and shapes can change between minor versions. There are no
+compatibility aliases, so there is one spelling of everything.
 
 ## Usage
 
-The block below is a region of [`examples/usage.zig`](examples/usage.zig), which
-the tests build and run; the gate fails if this copy has drifted from it.
+A ball that falls for a second. [`examples/usage.zig`](examples/usage.zig) is
+this program: the tests build and run it, and the gate fails when the two
+differ.
 
 <!-- BEGIN GENERATED zig build docs -- usage -->
 ```zig
+const std = @import("std");
 const zjolt = @import("zjolt");
 
-try zjolt.init(.{ .allocator = gpa });
-defer zjolt.deinit();
+const Layers = struct { // 0 is what never moves, 1 is what does
+    pub fn broadPhaseLayerCount() u32 {
+        return 2;
+    }
+    pub fn broadPhaseLayerFor(layer: zjolt.ObjectLayer) zjolt.BroadPhaseLayer {
+        return @intCast(layer);
+    }
+    pub fn objectCanCollideWithBroadPhase(object: zjolt.ObjectLayer, broad: zjolt.BroadPhaseLayer) bool {
+        return object == 1 or broad == 1;
+    }
+    pub fn objectsCanCollide(a: zjolt.ObjectLayer, b: zjolt.ObjectLayer) bool {
+        return a == 1 or b == 1;
+    }
+};
 
-const jobs = try zjolt.JobSystem.initThreadPool(.{});
-defer jobs.deinit();
-
-const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(Layers) });
-defer system.deinit();
-
-const shape = try zjolt.Shape.initSphere(0.5, .{});
-defer shape.release();
-
-const ball = try system.bodies().createAndAdd(.{
-    .shape = shape,
-    .object_layer = Layers.moving,
-    .position = zjolt.rvec3(0, 10, 0),
-}, .activate);
-
-// Per frame:
-var frame: usize = 0;
-while (frame < 60) : (frame += 1) {
-    const update_error = try system.step(1.0 / 60.0, 1, jobs);
-    if (update_error.contact_constraints_full) return error.ContactConstraintsFull;
+pub fn main(init: std.process.Init) !void {
+    try zjolt.init(.{ .allocator = init.gpa });
+    defer zjolt.deinit();
+    const jobs = try zjolt.JobSystem.initThreadPool(.{});
+    defer jobs.deinit();
+    const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(Layers) });
+    defer system.deinit();
+    const shape = try zjolt.Shape.initSphere(0.5, .{});
+    defer shape.release();
+    const ball = try system.bodies().createAndAdd(.{ .shape = shape, .object_layer = 1, .position = zjolt.rvec3(0, 10, 0) }, .activate);
+    for (0..60) |_| _ = try system.step(1.0 / 60.0, 1, jobs);
+    var stdout = std.Io.File.stdout().writer(init.io, &.{});
+    try stdout.interface.print("a second later the ball is at y {d:.1}\n", .{system.bodies().getTransform(ball).position.y});
 }
-
-const transform = system.bodies().getTransform(ball);
 ```
 <!-- END GENERATED -->
 
-`Layers` is a plain Zig struct in the same file: two object layers, two
-broad-phase layers, and the four functions that map and filter them, which
-`zjolt.layersFromType` turns into Jolt's three interfaces at comptime.
+`Layers` says which bodies can meet: each body is in an object layer, each
+object layer in a broad-phase layer, which is a tree of its own, and Jolt asks
+these four functions before it tests a pair. `step` returns which of the
+world's limits it ran into, if any; this world is far from all of them.
 
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zjolt#v0.2.1
+zig fetch --save git+https://github.com/pedronaugusto/zjolt?ref=v0.2.1
 ```
 
 Import the Zig module:
@@ -73,8 +80,9 @@ Or link the C library, from Zig or from a C or C++ host:
 exe.root_module.linkLibrary(zjolt_dep.artifact("zjolt"));
 ```
 
-Jolt is a dependency pinned by hash in `build.zig.zon`, patched by the series
-in `patches/jolt` and compiled from source: there is no system package to find.
+Jolt is compiled from source by Zig's own clang, so there is no C++ toolchain,
+SDK or system library to install; `x86_64-windows-msvc` alone needs the
+Microsoft C++ standard library, on a Windows host.
 
 ## The API
 
@@ -261,12 +269,6 @@ alone with a counting `malloc`/`free`. Three reflective sweeps run alongside
 them, each finding its list by reflection: one calls every entry point with
 nulls, one calls every entry point before `init`, and one hands every enum
 parameter a value no enumerator names.
-
-## Requirements
-
-Zig 0.17.1. Jolt is compiled by Zig's own clang, so there is no separate C++
-toolchain, SDK or system library to install; `x86_64-windows-msvc` alone needs
-the Microsoft C++ standard library, on a Windows host.
 
 ## Contributing
 

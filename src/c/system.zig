@@ -78,6 +78,8 @@ pub const ObjectLayerPairFilter = extern struct {
 
 pub const Shape = core.Shape;
 
+/// A callback that decides, for two bodies that may collide, whether a leaf of
+/// one collides with a leaf of the other. Null accepts all.
 pub const SimShapeFilter = extern struct {
     should_collide: ?*const fn (
         user: ?*anyopaque,
@@ -91,6 +93,8 @@ pub const SimShapeFilter = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// Where two shapes touch: up to 64 points on each, relative to `base_offset`,
+/// along one normal. The points are borrowed until the callback returns.
 pub const ContactManifold = extern struct {
     base_offset: RVec3,
     world_space_normal: Vec3,
@@ -102,6 +106,8 @@ pub const ContactManifold = extern struct {
     points_on_2: ?[*]const Vec3,
 };
 
+/// One contact between two bodies, as a contact listener is told of it. The
+/// body pointers are borrowed for the callback.
 pub const ContactInfo = extern struct {
     body1: BodyId,
     body2: BodyId,
@@ -114,6 +120,8 @@ pub const ContactInfo = extern struct {
 
 pub const ContactSettings = query.ContactSettings;
 
+/// What a contact validate callback is shown: the pair and the deepest point
+/// found so far, before a manifold is built.
 pub const ContactValidateInfo = extern struct {
     body1: BodyId,
     body2: BodyId,
@@ -134,6 +142,7 @@ pub const ContactValidateInfo = extern struct {
     shape2_face: ?[*]const Vec3,
 };
 
+/// The two leaves whose contact ended. Either body may be gone already.
 pub const SubShapeIdPair = extern struct {
     body1: BodyId,
     sub_shape_id1: SubShapeId,
@@ -155,12 +164,16 @@ pub const BodyActivationListener = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// Where a system takes a step's scratch memory from: a block with `malloc`
+/// behind it, a block that fails when full, or the host.
 pub const TempAllocatorKind = enum(c_int) {
     malloc_fallback = 0,
     fixed = 1,
     host = 2,
 };
 
+/// A scratch allocator of the host's, for one system's steps. Blocks are freed
+/// in the reverse of the order they were made.
 pub const TempAllocator = extern struct {
     allocate: ?*const fn (user: ?*anyopaque, size: u32) callconv(.c) ?*anyopaque = null,
     free: ?*const fn (user: ?*anyopaque, address: ?*anyopaque, size: u32) callconv(.c) void = null,
@@ -170,6 +183,8 @@ pub const TempAllocator = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// The scratch memory a system has and what of it is in use, in bytes. Zero for
+/// a host allocator that reports neither.
 pub const TempAllocatorStats = extern struct {
     capacity: usize,
     usage: usize,
@@ -219,6 +234,9 @@ pub const PhysicsSettings = extern struct {
     check_active_edges: bool,
 };
 
+/// A pair of touching leaves, and the friction or restitution of each, for a
+/// callback that makes one value of the two. The callback must not touch the
+/// system.
 pub const CombineInfo = extern struct {
     body1: BodyId,
     sub_shape_id1: SubShapeId,
@@ -232,6 +250,8 @@ pub const CombineInfo = extern struct {
 
 pub const CombineFn = *const fn (user: ?*anyopaque, info: *const CombineInfo) callconv(.c) f32;
 
+/// The collision step a step listener is called for: its length in seconds, and
+/// whether it is the first or the last of its update.
 pub const StepListenerContext = extern struct {
     delta_time: f32,
     is_first_step: bool,
@@ -292,6 +312,8 @@ pub extern fn zjoltPhysicsSystemSetSimShapeFilter(system: *PhysicsSystem, filter
 
 pub extern fn zjoltPhysicsSystemGetSimShapeFilter(system: *const PhysicsSystem, out: *SimShapeFilter) void;
 
+/// One hit that a `SimCollideBodyVsBody` callback reports, with the leaf of
+/// each body it is on.
 pub const SimCollideHit = extern struct {
     sub_shape_id1: SubShapeId,
     sub_shape_id2: SubShapeId,
@@ -301,7 +323,11 @@ pub const SimCollideHit = extern struct {
     penetration_depth: f32,
 };
 
+/// Where a `SimCollideBodyVsBody` callback puts its hits. Borrowed for the
+/// call.
 pub const SimCollideCollector = opaque {};
+/// The shape filter in force for the pair. Borrowed for the call, to pass on to
+/// Jolt's own collision.
 pub const SimCollideShapeFilter = opaque {};
 
 pub const SimCollideFn = *const fn (
@@ -315,6 +341,8 @@ pub const SimCollideFn = *const fn (
     collector: *SimCollideCollector,
 ) callconv(.c) void;
 
+/// A callback that collides two bodies in place of Jolt's own narrow phase.
+/// Null restores Jolt's.
 pub const SimCollideBodyVsBody = extern struct {
     collide: ?SimCollideFn = null,
     user: ?*anyopaque = null,

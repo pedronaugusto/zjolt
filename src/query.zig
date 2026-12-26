@@ -173,6 +173,8 @@ fn optionalPtr(comptime T: type, value: *const ?T) ?*const T {
     return if (value.*) |*payload| payload else null;
 }
 
+/// Ray casts, shape casts, overlaps and point tests over a system's bodies.
+/// Each comes as the closest hit, as all hits in a buffer, and as a stream.
 pub const Queries = struct {
     handle: *const c.PhysicsSystem,
 
@@ -1476,6 +1478,7 @@ pub fn castShapeVsShapeClosest(
     return if (did_hit) hit else null;
 }
 
+/// How many hits `castShapeVsShapeAll` would write.
 pub fn countShapeVsShapeCastHits(
     pair: ShapeCastPair,
     settings: ?ShapeCastSettings,

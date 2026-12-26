@@ -21,6 +21,7 @@ const err = @import("error.zig");
 /// reads one.
 pub const Color = c.Color;
 
+/// An opaque color.
 pub fn color(r: u8, g: u8, b: u8) Color {
     return .{ .r = r, .g = g, .b = b, .a = 255 };
 }
@@ -28,6 +29,9 @@ pub fn color(r: u8, g: u8, b: u8) Color {
 /// @see `Color.toVec4`.
 pub const Vec4 = c.Color.Vec4;
 
+/// What a surface is: a name and a color for debug drawing, told apart in a hit
+/// by the handle itself. Reference counted. Friction and restitution are the
+/// body's, not the material's.
 pub const PhysicsMaterial = struct {
     /// Const for the same reason a `Shape`'s handle is: every entry point that
     /// takes a material takes it as `const ZJoltPhysicsMaterial *`. Unlike a

@@ -40,6 +40,8 @@ pub const BodyFilter = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// A callback that decides whether a query tests a shape, once per shape and
+/// never per triangle. Null accepts all.
 pub const ShapeFilter = extern struct {
     should_collide: ?*const fn (
         user: ?*anyopaque,
@@ -52,6 +54,8 @@ pub const ShapeFilter = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// What a query may hit, asked from the coarsest to the finest: broad phase
+/// layer, object layer, body, shape. An empty one accepts all.
 pub const QueryFilters = extern struct {
     broad_phase_layer: BroadPhaseLayerFilter = .{},
     object_layer: ObjectLayerFilter = .{},
@@ -59,6 +63,8 @@ pub const QueryFilters = extern struct {
     shape: ShapeFilter = .{},
 };
 
+/// What a streaming query does after a hit: go on, look only for closer ones,
+/// or stop.
 pub const HitAction = enum(c_int) {
     @"continue" = 0,
     narrow = 1,
@@ -118,6 +124,8 @@ pub const ShapeCastSettings = extern struct {
     return_deepest_point: bool = false,
 };
 
+/// What a ray hit: the body, the leaf of its shape, and how far along the ray,
+/// from 0 to 1.
 pub const RayCastHit = extern struct {
     body: BodyId,
     sub_shape_id: SubShapeId,
@@ -126,6 +134,8 @@ pub const RayCastHit = extern struct {
     material: ?*const PhysicsMaterial,
 };
 
+/// What a moving shape hit, and how far along its path. Contact points are
+/// relative to the position the query was given.
 pub const ShapeCastHit = extern struct {
     body: BodyId,
     sub_shape_id: SubShapeId,
@@ -157,6 +167,8 @@ pub const ShapeCastHit = extern struct {
 /// @see ZJOLT_MAX_FACE_VERTICES: Jolt's own cap on a contact face.
 pub const max_face_vertices: u32 = 32;
 
+/// A shape the query's overlaps, with the deepest point on each. Contact points
+/// are relative to the position the query was given.
 pub const CollideShapeHit = extern struct {
     body: BodyId,
     sub_shape_id: SubShapeId,
@@ -183,6 +195,7 @@ pub const CollideShapeHit = extern struct {
     }
 };
 
+/// A shape the query's point is inside of.
 pub const CollidePointHit = extern struct {
     body: BodyId,
     sub_shape_id: SubShapeId,
@@ -191,8 +204,11 @@ pub const CollidePointHit = extern struct {
 
 pub const RayCastHitFn = *const fn (user: ?*anyopaque, hit: *const RayCastHit) callconv(.c) HitAction;
 
+/// Called for each hit of a streaming shape cast, with the broad phase locked.
 pub const ShapeCastHitFn = *const fn (user: ?*anyopaque, hit: *const ShapeCastHit) callconv(.c) HitAction;
 
+/// Called for each hit of a streaming overlap query, with the broad phase
+/// locked.
 pub const CollideShapeHitFn = *const fn (user: ?*anyopaque, hit: *const CollideShapeHit) callconv(.c) HitAction;
 
 pub const CollidePointHitFn = *const fn (user: ?*anyopaque, hit: *const CollidePointHit) callconv(.c) HitAction;
@@ -272,6 +288,8 @@ pub extern fn zjoltCastShapeVsShapeAll(shape1: *const Shape, scale1: ?*const Vec
 /// `zjoltPruneContactPoints` reduces toward -- JPH::ContactPoints::Capacity.
 pub const contact_points_capacity: u32 = 64;
 
+/// What the solver does with one contact. A contact listener may change it
+/// before the contact is solved.
 pub const ContactSettings = extern struct {
     combined_friction: f32,
     combined_restitution: f32,
@@ -292,6 +310,8 @@ pub const CollisionEstimationManifold = extern struct {
     points_on_2: ?[*]const Vec3 = null,
 };
 
+/// The velocities two bodies would have after they collide, and the impulses
+/// between them. A prediction: it knows of no other contact of either.
 pub const CollisionEstimationResult = extern struct {
     linear_velocity1: Vec3,
     angular_velocity1: Vec3,

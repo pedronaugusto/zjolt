@@ -23,6 +23,8 @@ pub const BroadPhaseLayer = c.BroadPhaseLayer;
 // own thread pool and single-threaded scheduler; a host scheduler plugs in later without any call taking a `JobSystem` changing shape.
 //=============================================================================
 
+/// The threads a step runs its jobs on: Jolt's pool, the calling thread alone,
+/// or a scheduler of the host's.
 pub const JobSystem = struct {
     handle: *c.JobSystem,
 
@@ -159,6 +161,9 @@ pub const JobSystem = struct {
 // wants, so a host writes no `callconv(.c)` or vtable of its own.
 //=============================================================================
 
+/// The host's three layer tables: which broad phase layer holds an object
+/// layer, and which layers collide. `layersFromType` builds them from a type's
+/// functions.
 pub const Layers = struct {
     broad_phase: c.BroadPhaseLayerInterface,
     object_vs_broad_phase: c.ObjectVsBroadPhaseLayerFilter,
@@ -293,6 +298,8 @@ pub fn contactPointsOn1(manifold: *const ContactManifold) []const math.Vec3 {
     return foreign.span(manifold.points_on_1, manifold.num_points);
 }
 
+/// The manifold's points on body 2, relative to `base_offset`. Borrowed until
+/// the callback returns.
 pub fn contactPointsOn2(manifold: *const ContactManifold) []const math.Vec3 {
     return foreign.span(manifold.points_on_2, manifold.num_points);
 }
@@ -771,6 +778,8 @@ pub fn reportNarrowPhaseStats() err.Error!void {
     try err.check(c.zjoltReportNarrowPhaseStats());
 }
 
+/// A world: its bodies, constraints and broad phase, and the step that moves
+/// them. Destroy it with `deinit`.
 pub const PhysicsSystem = struct {
     handle: *c.PhysicsSystem,
 

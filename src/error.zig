@@ -4,6 +4,8 @@
 const std = @import("std");
 const c = @import("c/result.zig");
 
+/// What a call into Jolt or its boundary can fail with. `lastError` has the
+/// detail Jolt gives as text.
 pub const Error = error{
     /// A call was made before `init`, or after `deinit`.
     NotInitialized,

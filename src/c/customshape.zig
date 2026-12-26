@@ -29,6 +29,8 @@ pub const RayCastSettings = query.RayCastSettings;
 // Layer A — custom convex shape
 //===----------------------------------------------------------------------===//
 
+/// What a convex shape of the host's answers. `support` is the one it must
+/// have.
 pub const ConvexShapeCallbacks = extern struct {
     support: ?*const fn (user: ?*anyopaque, direction: Vec3) callconv(.c) Vec3 = null,
     supporting_face: ?*const fn (
@@ -53,11 +55,13 @@ pub extern fn zjoltShapeCreateCustomConvex(callbacks: *const ConvexShapeCallback
 
 pub const custom_shape_max_batch: u32 = 32;
 
+/// What a ray hit in a shape of the host's.
 pub const CustomShapeRayHit = extern struct {
     fraction: f32,
     sub_shape_id: SubShapeId,
 };
 
+/// A child of a shape of the host's, already placed in the world.
 pub const CustomShapeChild = extern struct {
     shape: ?*const Shape,
     position: Vec3,
@@ -66,6 +70,8 @@ pub const CustomShapeChild = extern struct {
     sub_shape_id: SubShapeId,
 };
 
+/// What a shape of the host's answers, one callback for each virtual function
+/// of Jolt's `Shape`. They run on whichever threads step or query.
 pub const ShapeCallbacks = extern struct {
     // Required — Jolt declares each of these pure virtual.
     local_bounds: ?*const fn (user: ?*const anyopaque, out: *AABox) callconv(.c) void = null,

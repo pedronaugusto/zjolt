@@ -62,48 +62,59 @@ pub const CombineFrictionCallback = c.VehicleCombineFrictionCallback;
 pub const TireImpulseInputs = c.VehicleTireImpulseInputs;
 pub const TireMaxImpulseCallback = c.VehicleTireMaxImpulseCallback;
 
+/// Jolt's default wheel.
 pub fn defaultWheelDesc() WheelDesc {
     var desc: WheelDesc = undefined;
     c.zjoltVehicleWheelDescInit(&desc);
     return desc;
 }
 
+/// Jolt's default engine.
 pub fn defaultEngineDesc() EngineDesc {
     var desc: EngineDesc = undefined;
     c.zjoltVehicleEngineDescInit(&desc);
     return desc;
 }
 
+/// Jolt's default gearbox.
 pub fn defaultTransmissionDesc() TransmissionDesc {
     var desc: TransmissionDesc = undefined;
     c.zjoltVehicleTransmissionDescInit(&desc);
     return desc;
 }
 
+/// Jolt's default differential, which drives no wheel until it is given them.
 pub fn defaultDifferentialDesc() DifferentialDesc {
     var desc: DifferentialDesc = undefined;
     c.zjoltVehicleDifferentialDescInit(&desc);
     return desc;
 }
 
+/// Jolt's default anti-roll bar.
 pub fn defaultAntiRollBarDesc() AntiRollBarDesc {
     var desc: AntiRollBarDesc = undefined;
     c.zjoltVehicleAntiRollBarDescInit(&desc);
     return desc;
 }
 
+/// The default way to find the ground, by a ray. Set its `object_layer` to one
+/// that collides with the ground.
 pub fn defaultCollisionTesterDesc() CollisionTesterDesc {
     var desc: CollisionTesterDesc = undefined;
     c.zjoltVehicleCollisionTesterDescInit(&desc);
     return desc;
 }
 
+/// Jolt's default lean of a motorcycle.
 pub fn defaultMotorcycleDesc() MotorcycleDesc {
     var desc: MotorcycleDesc = undefined;
     c.zjoltVehicleMotorcycleDescInit(&desc);
     return desc;
 }
 
+/// A vehicle: wheels or tracks under a chassis body, with engine, gearbox and
+/// differentials. Give it driver input before each step. Destroy it before its
+/// body.
 pub const VehicleConstraint = struct {
     handle: *c.VehicleConstraint,
 

@@ -25,12 +25,14 @@ pub const debug_text_max_length: u32 = 64;
 
 pub const DebugRenderer = opaque {};
 
+/// A line to draw, in the world.
 pub const DebugLine = extern struct {
     from: RVec3,
     to: RVec3,
     color: Color,
 };
 
+/// A triangle to draw, in the world.
 pub const DebugTriangle = extern struct {
     v1: RVec3,
     v2: RVec3,
@@ -39,6 +41,7 @@ pub const DebugTriangle = extern struct {
     cast_shadow: bool,
 };
 
+/// Text to draw at a place in the world, and how high.
 pub const DebugText = extern struct {
     position: RVec3,
     color: Color,
@@ -102,11 +105,14 @@ pub const CullMode = enum(c_int) {
     off = 2,
 };
 
+/// One level of detail of a debug mesh, and the distance to which it is drawn.
 pub const DebugLOD = extern struct {
     batch: ?*anyopaque,
     distance: f32,
 };
 
+/// A debug mesh at every level of detail, with its bounds. The levels are
+/// borrowed for the call.
 pub const DebugGeometry = extern struct {
     lods: [*]const DebugLOD,
     lod_count: u32,

@@ -1023,6 +1023,8 @@ pub const RMat44 = extern struct {
 };
 
 // AABox value-type helpers — Jolt/Geometry/AABox.h.
+/// An axis-aligned box, by its smallest and largest corner. A box whose `min`
+/// is past its `max` holds nothing.
 pub const AABox = extern struct {
     min: Vec3,
     max: Vec3,
@@ -1081,6 +1083,8 @@ pub const AABox = extern struct {
     }
 };
 
+/// A shape's mass in kg and its inertia tensor in kg m², a row-major 3x3 matrix
+/// about the centre of mass.
 pub const MassProperties = extern struct {
     mass: f32,
     inertia: [9]f32,

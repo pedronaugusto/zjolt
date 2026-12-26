@@ -519,6 +519,8 @@ pub const ReadBack = struct {
 // A hair instance
 //=============================================================================
 
+/// A head of hair: strands on a scalp, simulated by compute shaders on a
+/// `ComputeSystem`. Destroy it with `deinit`.
 pub const Hair = struct {
     handle: *c.Hair,
 

@@ -52,6 +52,8 @@ fn optionalPtr(comptime T: type, value: *const ?T) ?*const T {
     return if (value.*) |*payload| payload else null;
 }
 
+/// A shape at a place in the world, which can be queried with no body and no
+/// lock. It holds its own reference to the shape. Destroy it with `deinit`.
 pub const TransformedShape = struct {
     handle: *c.TransformedShape,
 

@@ -238,6 +238,8 @@ pub const BodyId = system_c.BodyId;
 /// calls, `resetIslands` — then repeat from `prepareContactConstraints`.
 pub const IslandStats = system_c.IslandStats;
 
+/// Groups bodies and constraints that touch into islands, which can be solved
+/// each on its own. Destroy it with `deinit`.
 pub const IslandBuilder = struct {
     handle: *system_c.IslandBuilder,
 
@@ -446,6 +448,7 @@ pub const ActiveBody = struct { index: u32, dynamic: bool };
 /// parallel splits fit in one `u32` mask, and the reserved index for a body
 /// that could not join any of the other 31 without colliding with itself.
 pub const num_splits: u32 = 32;
+/// The split for what fits in none of the others. It is solved by itself.
 pub const non_parallel_split_index: u32 = num_splits - 1;
 
 /// The per-body bitmask state `LargeIslandSplitter::AssignSplit` and

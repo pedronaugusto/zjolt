@@ -87,6 +87,9 @@ fn softBodyDescFromC(raw: c.SoftBodyDesc) err.Error!softbody_mod.Desc {
     };
 }
 
+/// A world as data: descriptions of its bodies, soft bodies and constraints,
+/// with their shapes. Taken from a system or built by hand, saved, restored,
+/// and made into bodies by `createBodies`. Reference counted.
 pub const Scene = struct {
     handle: *c.Scene,
 

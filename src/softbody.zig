@@ -478,6 +478,7 @@ pub fn create(system: system_mod.PhysicsSystem, desc: Desc) err.Error!body_mod.B
     return id;
 }
 
+/// Makes a soft body and adds it to the world.
 pub fn createAndAdd(
     system: system_mod.PhysicsSystem,
     desc: Desc,
@@ -533,6 +534,7 @@ pub fn getSharedSettings(
 // Per-step read-back
 //=============================================================================
 
+/// How many vertices a soft body has, which `getVertexStates` needs room for.
 pub fn countVertexStates(system: system_mod.PhysicsSystem, body: body_mod.BodyId) err.Error!u32 {
     var count: u32 = 0;
     try err.check(c.zjoltSoftBodyGetVertexStates(system.handle, body, null, 0, &count));
@@ -576,6 +578,8 @@ pub fn getNumIterations(system: system_mod.PhysicsSystem, body: body_mod.BodyId)
     return out;
 }
 
+/// Sets how many times a step solves a soft body's constraints. More is
+/// stiffer, and costs as much more.
 pub fn setNumIterations(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -596,6 +600,8 @@ pub fn getPressure(system: system_mod.PhysicsSystem, body: body_mod.BodyId) err.
     return out;
 }
 
+/// Sets the pressure of the gas inside a soft body whose faces enclose a
+/// volume: amount times gas constant times temperature. 0 for none.
 pub fn setPressure(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -613,6 +619,7 @@ pub fn getUpdatePosition(system: system_mod.PhysicsSystem, body: body_mod.BodyId
     return out;
 }
 
+/// Sets whether a soft body's own position follows its vertices.
 pub fn setUpdatePosition(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -630,6 +637,7 @@ pub fn getFacesDoubleSided(system: system_mod.PhysicsSystem, body: body_mod.Body
     return out;
 }
 
+/// Sets whether a query hits a soft body's faces from behind.
 pub fn setFacesDoubleSided(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -650,6 +658,8 @@ pub fn getVertexRadius(system: system_mod.PhysicsSystem, body: body_mod.BodyId) 
     return out;
 }
 
+/// Sets how far a soft body's vertices stay from what they collide with, in
+/// metres.
 pub fn setVertexRadius(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -677,6 +687,7 @@ pub fn getVertexVelocity(
     return out;
 }
 
+/// Sets one vertex's velocity, relative to the body's centre of mass.
 pub fn setVertexVelocity(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -702,6 +713,7 @@ pub fn getVertexInvMass(
     return out;
 }
 
+/// Sets one vertex's inverse mass. 0 holds it in place.
 pub fn setVertexInvMass(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -810,6 +822,7 @@ pub fn getEnableSkinConstraints(system: system_mod.PhysicsSystem, body: body_mod
     return out;
 }
 
+/// Sets whether a skinned soft body is held near its skinned positions.
 pub fn setEnableSkinConstraints(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -830,6 +843,7 @@ pub fn getSkinnedMaxDistanceMultiplier(
     return out;
 }
 
+/// Scales how far every skinned vertex may stray from its skinned position.
 pub fn setSkinnedMaxDistanceMultiplier(
     system: system_mod.PhysicsSystem,
     body: body_mod.BodyId,
@@ -845,6 +859,7 @@ pub fn setSkinnedMaxDistanceMultiplier(
 // collects a rod's orientation to place geometry riding on it.
 //=============================================================================
 
+/// How many rods a soft body has, which `getRodStates` needs room for.
 pub fn countRodStates(system: system_mod.PhysicsSystem, body: body_mod.BodyId) err.Error!u32 {
     var count: u32 = 0;
     try err.check(c.zjoltSoftBodyGetRodStates(system.handle, body, null, 0, &count));

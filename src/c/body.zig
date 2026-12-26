@@ -36,6 +36,7 @@ pub const zjoltBodyGetCollisionGroup = group.zjoltBodyGetCollisionGroup;
 pub const zjoltBodyInvalidateContactCache = group.zjoltBodyInvalidateContactCache;
 pub const zjoltBodySetCollisionGroup = group.zjoltBodySetCollisionGroup;
 
+/// Whether a body is rigid or soft.
 pub const BodyType = enum(c_int) {
     rigid_body = 0,
     soft_body = 1,

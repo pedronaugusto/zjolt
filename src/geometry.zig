@@ -249,6 +249,8 @@ pub fn calculatePointAAndB(simplex: Simplex) err.Error!struct { point_a: math.Ve
     return .{ .point_a = point_a, .point_b = point_b };
 }
 
+/// The distance between two convex shapes, and rays and casts against one, by
+/// their support functions. Destroy it with `deinit`.
 pub const GJK = struct {
     handle: *c.GJK,
 
@@ -418,6 +420,8 @@ pub const GJK = struct {
 // EPA
 //=============================================================================
 
+/// How deep two convex shapes overlap, and along which axis, by their support
+/// functions. Destroy it with `deinit`.
 pub const EPA = struct {
     handle: *c.EPA,
 
@@ -625,6 +629,8 @@ pub const EPATriangle = struct {
     }
 };
 
+/// The hull `EPA` grows around the origin, on its own. Destroy it with
+/// `deinit`.
 pub const EPAConvexHullBuilder = struct {
     handle: *c.EPAConvexHullBuilder,
 
@@ -682,6 +688,8 @@ pub const EPAConvexHullBuilder = struct {
 // Convex hull building
 //=============================================================================
 
+/// Builds the convex hull of a set of points, and answers for its faces, volume
+/// and error. Destroy it with `deinit`.
 pub const ConvexHullBuilder = struct {
     handle: *c.ConvexHullBuilder,
 
@@ -823,6 +831,7 @@ pub fn calculateNormalAndCentroid(loop: []const math.Vec3) struct { normal: math
 // 2D convex hull building
 //=============================================================================
 
+/// Builds the convex hull of points on the XY plane. Destroy it with `deinit`.
 pub const ConvexHullBuilder2D = struct {
     handle: *c.ConvexHullBuilder2D,
 

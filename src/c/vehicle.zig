@@ -31,12 +31,15 @@ pub const BroadPhaseLayerFilter = query.BroadPhaseLayerFilter;
 pub const ObjectLayerFilter = query.ObjectLayerFilter;
 pub const BodyFilter = query.BodyFilter;
 
+/// What drives a vehicle: wheels, tracks, or wheels with a motorcycle's lean.
 pub const VehicleControllerKind = enum(c_int) {
     wheeled = 0,
     tracked = 1,
     motorcycle = 2,
 };
 
+/// How a wheel finds the ground: a ray, a swept sphere, a swept cylinder, or a
+/// callback of the host's.
 pub const VehicleCollisionTesterKind = enum(c_int) {
     ray = 0,
     cast_sphere = 1,
@@ -46,6 +49,7 @@ pub const VehicleCollisionTesterKind = enum(c_int) {
     callback = 3,
 };
 
+/// Whether the gearbox shifts by itself or by the driver's input.
 pub const VehicleTransmissionMode = enum(c_int) {
     auto = 0,
     manual = 1,
@@ -53,16 +57,21 @@ pub const VehicleTransmissionMode = enum(c_int) {
 
 pub const vehicle_curve_max_points: usize = 8;
 
+/// A point of a curve.
 pub const VehicleCurvePoint = extern struct {
     x: f32,
     y: f32,
 };
 
+/// A curve of at most 8 points, straight between them. A `count` of 0 keeps
+/// Jolt's own curve.
 pub const VehicleCurveDesc = extern struct {
     points: [8]VehicleCurvePoint,
     count: u32,
 };
 
+/// A wheel: where it hangs from the chassis, its suspension, size, grip,
+/// steering and brakes. Start from `defaultVehicleWheelDesc`.
 pub const VehicleWheelDesc = extern struct {
     position: Vec3,
     suspension_force_point: Vec3,
@@ -89,6 +98,8 @@ pub const VehicleWheelDesc = extern struct {
     tracked_lateral_friction: f32,
 };
 
+/// An engine: its torque in N m, over a curve of its speed between two limits
+/// in rpm.
 pub const VehicleEngineDesc = extern struct {
     max_torque: f32,
     min_rpm: f32,
@@ -98,6 +109,8 @@ pub const VehicleEngineDesc = extern struct {
     angular_damping: f32,
 };
 
+/// A gearbox: its ratios forward and in reverse, and when and how fast it
+/// shifts. The ratios are copied at creation.
 pub const VehicleTransmissionDesc = extern struct {
     mode: VehicleTransmissionMode,
     forward_gear_ratios: ?[*]const f32,
@@ -112,6 +125,8 @@ pub const VehicleTransmissionDesc = extern struct {
     clutch_strength: f32,
 };
 
+/// Two wheels the engine drives, -1 for none, and how it splits the torque
+/// between them.
 pub const VehicleDifferentialDesc = extern struct {
     left_wheel: i32,
     right_wheel: i32,
@@ -121,12 +136,14 @@ pub const VehicleDifferentialDesc = extern struct {
     engine_torque_ratio: f32,
 };
 
+/// A spring between two wheels that keeps the chassis level in a turn.
 pub const VehicleAntiRollBarDesc = extern struct {
     left_wheel: i32,
     right_wheel: i32,
     stiffness: f32,
 };
 
+/// How a vehicle's wheels find the ground, and the object layer they do it as.
 pub const VehicleCollisionTesterDesc = extern struct {
     kind: VehicleCollisionTesterKind,
     object_layer: ObjectLayer,
@@ -180,6 +197,8 @@ pub const VehicleCollisionTesterCallback = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// How a motorcycle leans into a turn: how far, and the spring that takes it
+/// there.
 pub const VehicleMotorcycleDesc = extern struct {
     max_lean_angle: f32,
     lean_spring_constant: f32,
@@ -189,11 +208,14 @@ pub const VehicleMotorcycleDesc = extern struct {
     lean_smoothing_factor: f32,
 };
 
+/// One of a tracked vehicle's two tracks.
 pub const VehicleTrackSide = enum(c_int) {
     left = 0,
     right = 1,
 };
 
+/// A track's inertia, damping, brake and gear. Which wheels it runs over is set
+/// at creation.
 pub const VehicleTrackDesc = extern struct {
     inertia: f32,
     angular_damping: f32,
@@ -201,6 +223,7 @@ pub const VehicleTrackDesc = extern struct {
     differential_ratio: f32,
 };
 
+/// The spring that leans a motorcycle, as it can be changed while it drives.
 pub const VehicleMotorcycleLeanSpring = extern struct {
     spring_constant: f32,
     spring_damping: f32,
@@ -215,6 +238,8 @@ pub const VehicleWheelFilters = extern struct {
     body: BodyFilter = .{},
 };
 
+/// The collision step a vehicle callback is called for: its length in seconds,
+/// and whether it is the first or the last of its update.
 pub const VehicleStepContext = extern struct {
     delta_time: f32,
     is_first_step: bool,
@@ -223,6 +248,7 @@ pub const VehicleStepContext = extern struct {
 
 pub const VehicleConstraint = opaque {};
 
+/// A callback at one point of a vehicle's step. Null for none.
 pub const VehicleStepCallback = extern struct {
     on_step: ?*const fn (
         user: ?*anyopaque,
@@ -232,6 +258,9 @@ pub const VehicleStepCallback = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// A callback that makes one friction of a tire's and the ground's, once per
+/// wheel and step. The two values come in as the tire's and leave as the
+/// result. Null for Jolt's, the root of their product.
 pub const VehicleCombineFrictionCallback = extern struct {
     combine: ?*const fn (
         user: ?*anyopaque,
@@ -244,6 +273,7 @@ pub const VehicleCombineFrictionCallback = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// A tire's load, friction and slip in this step.
 pub const VehicleTireImpulseInputs = extern struct {
     suspension_impulse: f32,
     longitudinal_friction: f32,
@@ -253,6 +283,9 @@ pub const VehicleTireImpulseInputs = extern struct {
     delta_time: f32,
 };
 
+/// A callback that limits the impulse a tire may give in each direction, once
+/// per wheel and step. Null for Jolt's, friction times load in each direction
+/// by itself.
 pub const VehicleTireMaxImpulseCallback = extern struct {
     compute: ?*const fn (
         user: ?*anyopaque,

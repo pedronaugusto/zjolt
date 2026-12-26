@@ -123,6 +123,8 @@ pub extern fn zjoltCharacterGetInnerBodyId(character: *const Character) BodyId;
 
 pub extern fn zjoltCharacterSetInnerBodyShape(character: *Character, shape: *const Shape) Result;
 
+/// Names a character among all of the process. `invalid` where a contact is
+/// with a body.
 pub const CharacterId = enum(u32) { invalid = 0xffff_ffff, _ };
 
 pub extern fn zjoltCharacterGetId(character: *const Character) CharacterId;
@@ -195,6 +197,8 @@ pub extern fn zjoltCharacterStickToFloor(character: *Character, step_down: *cons
 
 pub extern fn zjoltCharacterRefreshContacts(character: *Character, filters: ?*const QueryFilters) Result;
 
+/// What a character touches: a body or another character, and the one it is not
+/// has the invalid id.
 pub const CharacterContact = extern struct {
     body_b: BodyId,
     character_id_b: CharacterId,
@@ -236,6 +240,7 @@ pub const CharacterCollisionHit = extern struct {
 
 pub extern fn zjoltCharacterCheckCollision(character: *const Character, position: *const RVec3, rotation: ?*const Quat, movement_direction: ?*const Vec3, max_separation_distance: f32, shape: ?*const Shape, filters: ?*const QueryFilters, out_hits: ?[*]CharacterCollisionHit, capacity: u32, out_count: *u32) Result;
 
+/// Whether what a character touches may push it, and whether it may push that.
 pub const CharacterContactSettings = extern struct {
     can_push_character: bool,
     can_receive_impulses: bool,

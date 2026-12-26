@@ -121,6 +121,9 @@ pub fn compareState(state_a: []const u8, state_b: []const u8) err.Error!Divergen
     return .{ .diverged = diverged, .offset = offset };
 }
 
+/// Saves and restores what a simulation changes as it runs, for rollback and
+/// replay. It holds no shapes or settings: restore into a system with the same
+/// bodies.
 pub const State = struct {
     handle: *c.PhysicsSystem,
 

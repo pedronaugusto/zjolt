@@ -34,38 +34,49 @@ pub const CollisionGroup = group.CollisionGroup;
 
 pub const SoftBodySharedSettings = opaque {};
 
+/// A particle of a soft body, in the settings' own space. An `inv_mass` of 0
+/// holds it in place.
 pub const SoftBodyVertex = extern struct {
     position: Vec3,
     velocity: Vec3,
     inv_mass: f32,
 };
 
+/// A triangle of a soft body's surface, by three different vertices.
 pub const SoftBodyFace = extern struct {
     vertex: [3]u32,
     material_index: u32,
 };
 
+/// A spring that holds two vertices at the distance they start at.
 pub const SoftBodyEdge = extern struct {
     vertex: [2]u32,
     compliance: f32,
 };
 
+/// Keeps the volume of the tetrahedron four vertices make.
 pub const SoftBodyVolumeConstraint = extern struct {
     vertex: [4]u32,
     compliance: f32,
 };
 
+/// A joint's inverse bind matrix, column-major, for a soft body skinned to a
+/// skeleton.
 pub const SoftBodyInvBind = extern struct {
     joint_index: u32,
     /// Jolt's own Mat44 layout: four columns of four floats each.
     matrix: [16]f32,
 };
 
+/// How much one joint moves a skinned vertex. The index is into the inverse
+/// bind matrices, not the skeleton.
 pub const SoftBodySkinWeight = extern struct {
     inv_bind_index: u32,
     weight: f32,
 };
 
+/// Ties a vertex to at most four joints, and limits how far it may stray from
+/// where they put it. A weight of 0 ends the list.
 pub const SoftBodySkinned = extern struct {
     vertex: u32,
     weights: [4]SoftBodySkinWeight,
@@ -74,18 +85,24 @@ pub const SoftBodySkinned = extern struct {
     back_stop_radius: f32,
 };
 
+/// The constraint made between two neighbouring faces: none, the distance
+/// between their far vertices, or the angle between them.
 pub const SoftBodyBendType = enum(c_int) {
     none = 0,
     distance = 1,
     dihedral = 2,
 };
 
+/// How the longest distance a vertex may be from its nearest fixed one is
+/// measured: not at all, in a straight line, or along the surface.
 pub const SoftBodyLraType = enum(c_int) {
     none = 0,
     euclidean_distance = 1,
     geodesic_distance = 2,
 };
 
+/// How soft the constraints that `createConstraints` makes at a vertex are.
+/// Compliance is the inverse of stiffness: 0 is rigid.
 pub const SoftBodyVertexAttributes = extern struct {
     compliance: f32,
     shear_compliance: f32,
@@ -115,6 +132,8 @@ pub const SoftBodyDesc = extern struct {
     faces_double_sided: bool,
 };
 
+/// Where one vertex is now and how fast it moves, relative to the body's centre
+/// of mass.
 pub const SoftBodyVertexState = extern struct {
     position: Vec3,
     velocity: Vec3,
@@ -235,6 +254,7 @@ pub extern fn zjoltSoftBodyGetLocalBounds(system: *const PhysicsSystem, body: Bo
 
 pub extern fn zjoltSoftBodySkinVertices(system: *PhysicsSystem, body: BodyId, joint_matrices: ?[*]const Mat44, joint_count: u32, hard_skin_all: bool) Result;
 
+/// Where the skeleton put a vertex, before the solver moved it.
 pub const SoftBodySkinnedVertex = extern struct {
     position: Vec3,
     previous_position: Vec3,
@@ -251,27 +271,34 @@ pub extern fn zjoltSoftBodyGetSkinnedMaxDistanceMultiplier(system: *const Physic
 
 pub extern fn zjoltSoftBodySetSkinnedMaxDistanceMultiplier(system: *PhysicsSystem, body: BodyId, multiplier: f32) Result;
 
+/// A rod between two vertices: it keeps its length, and has an orientation.
 pub const SoftBodyRodStretchShear = extern struct {
     vertex: [2]u32,
     compliance: f32,
 };
 
+/// Limits how far two rods bend and twist against each other.
 pub const SoftBodyRodBendTwist = extern struct {
     rod: [2]u32,
     compliance: f32,
 };
 
+/// Where one rod is now, relative to the body's centre of mass.
 pub const SoftBodyRodState = extern struct {
     vertex: [2]u32,
     rotation: Quat,
     angular_velocity: Vec3,
 };
 
+/// Whether a soft body collides with another body at all.
 pub const SoftBodyValidateResult = enum(c_int) {
     accept_contact = 0,
     reject_contact = 1,
 };
 
+/// How a soft body collides with another body: a scale for the mass of each,
+/// and whether they only sense each other. It is for every contact between the
+/// two.
 pub const SoftBodyContactSettings = extern struct {
     inv_mass_scale1: f32,
     inv_mass_scale2: f32,
@@ -281,6 +308,8 @@ pub const SoftBodyContactSettings = extern struct {
 
 pub const SoftBodyManifold = opaque {};
 
+/// A vertex that touches a body, and where, relative to the soft body's centre
+/// of mass.
 pub const SoftBodyVertexContact = extern struct {
     vertex: u32,
     body: BodyId,
@@ -288,6 +317,8 @@ pub const SoftBodyVertexContact = extern struct {
     normal: Vec3,
 };
 
+/// Callbacks for a soft body's contacts: one before they are solved, one after.
+/// They run during a step, on its threads.
 pub const SoftBodyContactListener = extern struct {
     on_contact_validate: ?*const fn (
         user: ?*anyopaque,
@@ -329,6 +360,9 @@ pub extern fn zjoltSoftBodyManifoldGetSensorContacts(manifold: *const SoftBodyMa
 
 pub extern fn zjoltSoftBodySetContactListener(system: *PhysicsSystem, listener: ?*const SoftBodyContactListener) Result;
 
+/// A strided view of a soft body's vertices for a shape that collides with
+/// them: it reads positions and masses, and writes the deepest plane found for
+/// each.
 pub const CollideSoftBodyVertexIterator = extern struct {
     position: ?[*]const u8 = null,
     position_stride: u32 = 0,

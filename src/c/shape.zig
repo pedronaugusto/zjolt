@@ -35,6 +35,8 @@ pub const MeshBuildQuality = enum(c_int) {
     favor_build_speed = 1,
 };
 
+/// What a shape and everything under it takes: its memory in bytes, and its
+/// triangles.
 pub const ShapeStats = extern struct {
     size_bytes: u64,
     num_triangles: u32,

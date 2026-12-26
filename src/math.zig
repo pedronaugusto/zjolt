@@ -54,16 +54,21 @@ pub const Matrix2 = c_math.Matrix2;
 /// A dense 3x3 matrix — `Jolt::Matrix<3, 3>`. @see `src/c/math.zig`.
 pub const Matrix3 = c_math.Matrix3;
 
+/// The zero vector.
 pub const vec3_zero: Vec3 = .{ .x = 0, .y = 0, .z = 0 };
+/// The world's origin.
 pub const rvec3_zero: RVec3 = .{ .x = 0, .y = 0, .z = 0 };
+/// No rotation.
 pub const quat_identity: Quat = .{ .x = 0, .y = 0, .z = 0, .w = 1 };
 
+/// The transform that changes nothing.
 pub const mat44_identity: Mat44 = .{ .m = .{
     1, 0, 0, 0,
     0, 1, 0, 0,
     0, 0, 1, 0,
     0, 0, 0, 1,
 } };
+/// The world transform that changes nothing.
 pub const rmat44_identity: RMat44 = .{ .m = .{
     1, 0, 0, 0,
     0, 1, 0, 0,
@@ -74,14 +79,18 @@ pub const rmat44_identity: RMat44 = .{ .m = .{
 /// Earth gravity along -Y, the axis Jolt treats as up by default.
 pub const gravity_earth: Vec3 = .{ .x = 0, .y = -9.81, .z = 0 };
 
+/// A `Vec3` of three components.
 pub fn vec3(x: f32, y: f32, z: f32) Vec3 {
     return .{ .x = x, .y = y, .z = z };
 }
 
+/// A world position of three components, `f64` each where the build has
+/// `double_precision`.
 pub fn rvec3(x: Real, y: Real, z: Real) RVec3 {
     return .{ .x = x, .y = y, .z = z };
 }
 
+/// A quaternion of its components, `w` the scalar. Nothing is normalised.
 pub fn quat(x: f32, y: f32, z: f32, w: f32) Quat {
     return .{ .x = x, .y = y, .z = z, .w = w };
 }
@@ -368,6 +377,8 @@ pub fn orientedBoxOverlapsOrientedBox(orientation_a: Mat44, half_extents_a: Vec3
 // (`Jolt::Vec4`'s own trig methods), not four lanes of the same angle.
 //=============================================================================
 
+/// Jolt's own trigonometry, which gives the same bits on every platform where
+/// the C library's does not.
 pub const trig = struct {
     pub fn sin(radians: f32) f32 {
         return c_math.zjoltSin(radians);
@@ -448,6 +459,7 @@ pub const trig = struct {
 // manipulation, not vouched for against Zig's f16 conversion.
 //=============================================================================
 
+/// Conversion between `f32` and 16-bit floats, by Jolt's rounding modes.
 pub const half_float = struct {
     pub const RoundingMode = c_math.HalfFloatRoundingMode;
     pub const HalfFloat = c_math.HalfFloat;

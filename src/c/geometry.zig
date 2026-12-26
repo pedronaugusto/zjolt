@@ -197,6 +197,7 @@ pub extern fn zjoltClipPolyVsAABox(polygon: [*]const Vec3, num_vertices: u32, bo
 // Triangle indexing
 //===----------------------------------------------------------------------===//
 
+/// A triangle by its three points, before equal points are made one.
 pub const IndexifyTriangle = extern struct {
     v: [3]Vec3,
     material_index: u32,

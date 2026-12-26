@@ -63,6 +63,7 @@ pub const CollisionQuery = struct {
 /// down a slope, and stepping up stairs. Defaults come from Jolt.
 pub const UpdateSettings = c.CharacterUpdateSettings;
 
+/// Jolt's defaults for how a character climbs steps and sticks to the floor.
 pub fn defaultUpdateSettings() UpdateSettings {
     var settings: UpdateSettings = undefined;
     c.zjoltCharacterUpdateSettingsInit(&settings);
@@ -75,6 +76,10 @@ fn optionalPtr(comptime T: type, value: *const ?T) ?*const T {
     return if (value.*) |*payload| payload else null;
 }
 
+/// A character moved by its own collision tests rather than as a body: it
+/// slides along walls, climbs steps and stays on slopes. The host gives its
+/// velocity and calls `update`. Bodies do not see it, unless it has an inner
+/// body.
 pub const Character = struct {
     handle: *c.Character,
 
@@ -1072,6 +1077,8 @@ pub fn ContactListener(comptime T: type) type {
 // told to look. Jolt's CharacterVsCharacterCollisionSimple: a plain list, brute-force checked. NOT thread-safe — only one CharacterVirtual may check against it at a time.
 //=============================================================================
 
+/// The characters that collide with each other, since none of them is a body.
+/// Add each, and give the set to each.
 pub const CharacterVsCharacterCollision = struct {
     handle: *c.CharacterVsCharacterCollision,
 
@@ -1248,6 +1255,8 @@ fn characterSaveStateAlloc(
 // Prefer this when the world needs to see the character as an ordinary body (felt by a trigger, knocked back by an explosion).
 //=============================================================================
 
+/// A character that is a body: the step moves it, and other bodies push it.
+/// Cheaper than a `Character`, with less control.
 pub const RigidCharacter = struct {
     handle: *c.RigidCharacter,
 
@@ -1632,6 +1641,7 @@ pub const RigidCharacter = struct {
 // no method here either concrete type lacks.
 //=============================================================================
 
+/// What `Character` and `RigidCharacter` have in common, over either.
 pub const CharacterBase = union(enum) {
     virtual_character: Character,
     rigid_character: RigidCharacter,

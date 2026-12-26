@@ -51,6 +51,7 @@ pub const height_field_no_collision: f32 = std.math.floatMax(f32);
 /// built with these accepts a `heightFieldSetHeights` only within the
 /// samples' own spread; an explicit wider pair accepts one further out.
 pub const auto_min_height_value: f32 = 1.0e15;
+/// The other half of the pair `auto_min_height_value` describes.
 pub const auto_max_height_value: f32 = -1.0e15;
 
 /// Pops `bits` bits off the front of `id`, parents before children -- the
@@ -133,6 +134,10 @@ pub fn compoundChild(shape: Shape, opts: struct {
     };
 }
 
+/// A collision shape: its geometry and density, with no place in the world.
+/// Reference counted, shared by any number of bodies and systems, and immutable
+/// once built except for a `MutableCompound`'s children. Drop a reference with
+/// `release`.
 pub const Shape = struct {
     /// Const because every C entry point that READS a shape, and every
     /// one that mutates a COMPOUND's structure, takes it as `const

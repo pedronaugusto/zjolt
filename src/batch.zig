@@ -29,6 +29,8 @@ pub const AddBatch = struct {
     handle: *c.BodyAddBatch,
 };
 
+/// Adds and removes many bodies in one call, as loading a level does, and
+/// prepares such a batch on another thread while the system steps.
 pub const Batch = struct {
     handle: *c.PhysicsSystem,
 

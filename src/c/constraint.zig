@@ -38,6 +38,8 @@ pub const six_dof_axis_count: u32 = 6;
 
 pub const six_dof_translation_axis_count: u32 = 3;
 
+/// The kind of a constraint. `none` is no constraint, and `user_defined` a real
+/// one of a kind this package does not know.
 pub const ConstraintSubType = enum(c_int) {
     none = 0,
     fixed = 1,
@@ -57,11 +59,15 @@ pub const ConstraintSubType = enum(c_int) {
     user_defined = 15,
 };
 
+/// Whether a description's points and axes are in the world, or relative to
+/// each body's centre of mass.
 pub const ConstraintSpace = enum(c_int) {
     local_to_body_com = 0,
     world = 1,
 };
 
+/// What a constraint's motor drives to: nothing, a velocity, a position, or
+/// both.
 pub const MotorState = enum(c_int) {
     off = 0,
     velocity = 1,
@@ -69,17 +75,21 @@ pub const MotorState = enum(c_int) {
     position_and_velocity = 3,
 };
 
+/// What a spring's two numbers mean.
 pub const SpringMode = enum(c_int) {
     frequency_and_damping = 0,
     stiffness_and_damping = 1,
     mass_normalized_stiffness_and_damping = 2,
 };
 
+/// The shape of a swing limit: a cone, or a pyramid of two angles.
 pub const SwingType = enum(c_int) {
     cone = 0,
     pyramid = 1,
 };
 
+/// One of the six ways a body can move or turn, along or about the constraint's
+/// own axes.
 pub const SixDofAxis = enum(c_int) {
     translation_x = 0,
     translation_y = 1,
@@ -89,6 +99,8 @@ pub const SixDofAxis = enum(c_int) {
     rotation_z = 5,
 };
 
+/// How a body on a path may turn: freely, about one of the path's axes, or as
+/// the path or the other body does.
 pub const PathRotationConstraintType = enum(c_int) {
     free = 0,
     constrain_around_tangent = 1,
@@ -112,6 +124,7 @@ pub const MotorSettings = extern struct {
     max_torque_limit: f32 = std.math.floatMax(f32),
 };
 
+/// Welds two bodies together.
 pub const FixedConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     auto_detect_point: bool = false,
@@ -123,12 +136,15 @@ pub const FixedConstraintDesc = extern struct {
     axis_y2: Vec3 = .{ .x = 0, .y = 1, .z = 0 },
 };
 
+/// Holds a point of one body to a point of another, and leaves them free to
+/// turn. A ball joint.
 pub const PointConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     point1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
     point2: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
 };
 
+/// Lets two bodies turn about one shared axis, between limits. A door.
 pub const HingeConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     point1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -144,6 +160,7 @@ pub const HingeConstraintDesc = extern struct {
     motor: MotorSettings = .{},
 };
 
+/// Lets two bodies move along one axis and not turn, between limits. A piston.
 pub const SliderConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     auto_detect_point: bool = false,
@@ -160,6 +177,8 @@ pub const SliderConstraintDesc = extern struct {
     motor: MotorSettings = .{},
 };
 
+/// Keeps two points between a smallest and a largest distance. A rope. A
+/// distance below 0 is the one they start at.
 pub const DistanceConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     point1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -169,6 +188,7 @@ pub const DistanceConstraintDesc = extern struct {
     limits_spring: SpringSettings = .{},
 };
 
+/// A ball joint that limits the angle between the two bodies' axes.
 pub const ConeConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     point1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -178,6 +198,8 @@ pub const ConeConstraintDesc = extern struct {
     half_cone_angle: f32 = 0,
 };
 
+/// A ball joint with separate limits for swing and twist, and a motor for each.
+/// A shoulder.
 pub const SwingTwistConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     position1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -196,6 +218,8 @@ pub const SwingTwistConstraintDesc = extern struct {
     twist_motor: MotorSettings = .{},
 };
 
+/// A joint whose six axes are each free, fixed or limited, each with a motor
+/// and friction.
 pub const SixDofConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     position1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -212,6 +236,7 @@ pub const SixDofConstraintDesc = extern struct {
     motor: [six_dof_axis_count]MotorSettings = @splat(.{}),
 };
 
+/// Makes two hinges turn together: `rotation1 = -ratio * rotation2`.
 pub const GearConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     hinge_axis1: Vec3 = .{ .x = 1, .y = 0, .z = 0 },
@@ -219,6 +244,8 @@ pub const GearConstraintDesc = extern struct {
     ratio: f32 = 1,
 };
 
+/// Makes one body turn as another slides: `rotation = ratio * translation`.
+/// Body 1 is the pinion.
 pub const RackAndPinionConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     hinge_axis: Vec3 = .{ .x = 1, .y = 0, .z = 0 },
@@ -226,6 +253,8 @@ pub const RackAndPinionConstraintDesc = extern struct {
     ratio: f32 = 1,
 };
 
+/// Hangs two bodies on one rope over two fixed points. A `max_length` below 0
+/// is the length it starts at.
 pub const PulleyConstraintDesc = extern struct {
     space: ConstraintSpace = .world,
     body_point1: RVec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -243,6 +272,7 @@ pub const PathPoint = extern struct {
     normal: Vec3,
 };
 
+/// Holds body 2 to a path fixed to body 1, along which a motor can drive it.
 pub const PathConstraintDesc = extern struct {
     path: ?*const PathConstraintPath = null,
     path_position: Vec3 = .{ .x = 0, .y = 0, .z = 0 },
@@ -684,6 +714,7 @@ pub const SolverBody = extern struct {
     is_dynamic: bool,
 };
 
+/// The two bodies of a constraint, as the solver sees them.
 pub const SolverBodyPair = extern struct {
     body1: SolverBody,
     body2: SolverBody,
@@ -705,6 +736,7 @@ pub const CustomConstraintCallbacks = extern struct {
     destroy: ?*const fn (user: ?*anyopaque) callconv(.c) void = null,
 };
 
+/// A constraint the host solves: its two bodies, and where it is on each.
 pub const CustomConstraintDesc = extern struct {
     body1: BodyId,
     body2: BodyId,

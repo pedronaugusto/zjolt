@@ -638,12 +638,11 @@ const Suite = struct {
         const b = suite.b;
         const package_in_arm = suite.package(arm.options);
         const library = package_in_arm.artifact("zjolt");
-        for ([_]*std.Build.Step.Compile{
-            suite.zigTests(arm, library),
-            suite.cSmoke(arm, library),
-            suite.usage(arm, package_in_arm),
-        }) |program| {
-            step.dependOn(&b.addRunArtifact(program).step);
+        const example = suite.usage(arm, package_in_arm);
+        for ([_]*std.Build.Step.Compile{ suite.zigTests(arm, library), suite.cSmoke(arm, library), example }) |program| {
+            const run = b.addRunArtifact(program);
+            if (program == example) run.expectStdOutEqual("a second later the ball is at y 5.1\n");
+            step.dependOn(&run.step);
             if (check) |into| into.dependOn(&program.step);
         }
     }

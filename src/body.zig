@@ -155,6 +155,8 @@ pub const Transform = struct {
 // Body interface
 //=============================================================================
 
+/// Everything done to bodies by id: create, add, move, push, read, destroy.
+/// Each call takes the body's lock, except those that end in `Locked`.
 pub const BodyInterface = struct {
     handle: *c.PhysicsSystem,
 

@@ -161,6 +161,7 @@ pub const contactPointsOn2 = system_mod.contactPointsOn2;
 
 pub const PhysicsSettings = system_mod.PhysicsSettings;
 pub const defaultPhysicsSettings = system_mod.defaultPhysicsSettings;
+/// How many bodies of each motion type a system holds, and how many are active.
 pub const BodyStats = system_mod.PhysicsSystem.BodyStats;
 pub const StepListener = system_mod.StepListener;
 pub const StepListenerContext = system_mod.StepListenerContext;
@@ -537,6 +538,8 @@ pub const options = @import("zjolt_options");
 pub const TraceFn = core.TraceFn;
 pub const AssertFailedFn = core.AssertFailedFn;
 
+/// What `init` sets for the process: the allocator, and the callbacks for
+/// Jolt's trace output and assertions.
 pub const InitOptions = struct {
     /// Routes every Jolt allocation through this. Null keeps Jolt's own
     /// malloc/free.
@@ -586,6 +589,7 @@ pub fn deinit() void {
     core.zjoltDeinit();
 }
 
+/// Whether `init` has succeeded with no `deinit` since.
 pub fn isInitialized() bool {
     return core.zjoltIsInitialized();
 }
@@ -600,6 +604,7 @@ pub fn liveHandleCount() u32 {
 // Versions
 //=============================================================================
 
+/// A version as three numbers, printed `1.2.3` by `{f}`.
 pub const Version = struct {
     major: u8,
     minor: u8,
@@ -649,6 +654,8 @@ pub const CpuFeatures = packed struct(u32) {
     _padding: u21 = 0,
 };
 
+/// The instruction sets the library was compiled for, which its target's CPU
+/// model decides.
 pub fn cpuFeatures() CpuFeatures {
     return @bitCast(core.zjoltCpuFeatures());
 }

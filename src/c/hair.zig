@@ -26,6 +26,7 @@ pub const ComputeSystem = opaque {};
 
 pub const Hair = opaque {};
 
+/// What a compute buffer is for, which tells a device where to put it.
 pub const ComputeBufferType = enum(c_int) {
     upload = 0,
     readback = 1,
@@ -34,11 +35,13 @@ pub const ComputeBufferType = enum(c_int) {
     read_write = 4,
 };
 
+/// Whether a mapped buffer is read or written. Writing discards what it held.
 pub const ComputeMapMode = enum(c_int) {
     read = 0,
     write = 1,
 };
 
+/// Whether earlier writes to a buffer must be made visible before it is bound.
 pub const ComputeBarrier = enum(c_int) {
     insert = 0,
     skip = 1,
@@ -68,11 +71,15 @@ pub const ComputeInterface = extern struct {
     user: ?*anyopaque = null,
 };
 
+/// A vertex of a strand, in the hair's own space. An `inv_mass` of 0 holds it
+/// to the scalp.
 pub const HairVertex = extern struct {
     position: Vec3,
     inv_mass: f32,
 };
 
+/// A strand: the vertices from `start_vertex` up to `end_vertex`, at least two
+/// and at most 255.
 pub const HairStrand = extern struct {
     start_vertex: u32,
     end_vertex: u32,
@@ -97,6 +104,8 @@ pub const HairStrand = extern struct {
     }
 };
 
+/// A value that changes along a strand, from `min` at one fraction of its
+/// length to `max` at another.
 pub const HairGradient = extern struct {
     min: f32,
     max: f32,
@@ -123,11 +132,14 @@ pub const HairGradient = extern struct {
     }
 };
 
+/// How much one joint moves a vertex of the scalp.
 pub const HairSkinWeight = extern struct {
     joint_index: u32,
     weight: f32,
 };
 
+/// How a strand behaves: its stiffness, damping, thickness and grip. Start from
+/// `defaultHairMaterial`: a zeroed one does nothing.
 pub const HairMaterial = extern struct {
     enable_collision: bool,
     enable_lra: bool,
@@ -160,6 +172,8 @@ pub const HairMaterial = extern struct {
     }
 };
 
+/// Where one vertex is now and how fast it moves. `rotation` is the frame of
+/// the segment that starts there.
 pub const HairVertexState = extern struct {
     position: Vec3,
     rotation: Quat,
@@ -167,6 +181,8 @@ pub const HairVertexState = extern struct {
     angular_velocity: Vec3,
 };
 
+/// How many vertices, strands and materials a groom became, which can differ
+/// from what it was given.
 pub const HairInfo = extern struct {
     simulated_vertex_count: u32,
     simulated_strand_count: u32,

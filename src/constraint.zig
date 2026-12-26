@@ -254,6 +254,8 @@ pub const ConstraintSettings = struct {
 // The constraint
 //=============================================================================
 
+/// A joint between two bodies, or a body and the world. It acts once `addTo`
+/// puts it in a system. Reference counted: drop a reference with `release`.
 pub const Constraint = struct {
     handle: *c.Constraint,
 
