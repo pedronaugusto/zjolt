@@ -248,10 +248,12 @@ compiles aarch64 and musl Linux, x86_64 macOS and aarch64 Windows besides
 ## Development
 
 zjolt is developed with [bay](https://github.com/pedronaugusto/bay). `bay dev
-test` runs the Zig suite and the C smoke test, against the C++ as a consumer
-builds it and under Zig's undefined-behaviour sanitizer; `bay dev
-test-configurations` runs both in every build configuration that changes the
-ABI or what is compiled in; `bay ci` is the gate.
+test` runs the Zig suite, the C smoke test and the example above, against the
+C++ as a consumer builds it and under Zig's undefined-behaviour sanitizer;
+`bay dev test-configurations` runs them in every build configuration that
+changes the ABI or what is compiled in, or in the ones `-Dconfiguration=`
+names; `bay ci` is the gate. [docs/design.md](docs/design.md) says how the
+configurations are split over CI jobs.
 
 Every Zig test runs the library through `std.testing.allocator`, which fails on
 a leak, and `tests/c_smoke.c` drives the surface through the installed header

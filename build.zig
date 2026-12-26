@@ -499,7 +499,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     // The options that change the width of a type in the ABI have to be run,
     // not merely built: a compile proves the macros agree, only a run proves
     // the layouts do. The rest compile in code the arms above leave out.
-    for ([_]Arm{
+    const configurations = [_]Arm{
         .{ .name = "double", .options = .{ .enable_asserts = asserts, .double_precision = true } },
         .{ .name = "wide-layers", .options = .{ .enable_asserts = asserts, .object_layer_bits = 32 } },
         .{ .name = "double-wide", .options = .{ .enable_asserts = asserts, .double_precision = true, .object_layer_bits = 32 } },
@@ -507,21 +507,15 @@ pub fn dev(b: *std.Build, tools: type) void {
         .{ .name = "asserts-flipped", .options = .{ .enable_asserts = !asserts } },
         .{ .name = "instrumented", .options = .{ .enable_asserts = asserts, .debug_renderer = true, .track_simulation_stats = true, .track_broadphase_stats = true, .track_narrowphase_stats = true } },
         .{ .name = "minimal", .options = .{ .enable_asserts = asserts, .cpu_compute = false, .object_stream = false, .external_profile = true } },
-    }) |arm| suite.add(arm, configurations_step, null);
-    configurations_step.dependOn(&suite.package(.{ .enable_asserts = asserts, .shared = true }).artifact("zjolt").step);
-
-    // The README's example, compiled and run.
-    const usage = b.addExecutable(.{
-        .name = "zjolt-usage",
-        .root_module = b.createModule(.{
-            .root_source_file = p.path("examples/usage.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{.{ .name = "zjolt", .module = suite.package(.{ .enable_asserts = asserts }).module("zjolt") }},
-        }),
-    });
-    test_step.dependOn(&b.addRunArtifact(usage).step);
-    check_step.dependOn(&usage.step);
+    };
+    const chosen = b.option([]const []const u8, "configuration", "Run only this configuration in test-configurations (repeatable)");
+    for (configurations) |arm| if (isChosen(chosen, arm.name)) suite.add(arm, configurations_step, null);
+    if (isChosen(chosen, "shared")) configurations_step.dependOn(&suite.package(.{ .enable_asserts = asserts, .shared = true }).artifact("zjolt").step);
+    for (chosen orelse &.{}) |name| {
+        for (configurations) |arm| {
+            if (std.mem.eql(u8, arm.name, name)) break;
+        } else if (!std.mem.eql(u8, name, "shared")) configurations_step.dependOn(&b.addFail(b.fmt("-Dconfiguration={s} names no configuration", .{name})).step);
+    }
 
     for (checks) |check| {
         const program = preflight.addCheck(b, p, check.name, check.source);
@@ -546,6 +540,12 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
+}
+
+/// Whether `name` is in `chosen`, or nothing was chosen.
+fn isChosen(chosen: ?[]const []const u8, name: []const u8) bool {
+    for (chosen orelse return true) |one| if (std.mem.eql(u8, one, name)) return true;
+    return false;
 }
 
 /// A host program under ci/, run from the repository root by a step of its
@@ -632,18 +632,38 @@ const Suite = struct {
         });
     }
 
-    /// Runs the Zig suite and the C smoke test in `arm` under `step`.
+    /// Runs the Zig suite, the C smoke test and the README's example in `arm`
+    /// under `step`.
     fn add(suite: Suite, arm: Arm, step: *std.Build.Step, check: ?*std.Build.Step) void {
         const b = suite.b;
-        const library = suite.package(arm.options).artifact("zjolt");
-        const tests = suite.zigTests(arm, library);
-        const smoke = suite.cSmoke(arm, library);
-        step.dependOn(&b.addRunArtifact(tests).step);
-        step.dependOn(&b.addRunArtifact(smoke).step);
-        if (check) |into| {
-            into.dependOn(&tests.step);
-            into.dependOn(&smoke.step);
+        const package_in_arm = suite.package(arm.options);
+        const library = package_in_arm.artifact("zjolt");
+        for ([_]*std.Build.Step.Compile{
+            suite.zigTests(arm, library),
+            suite.cSmoke(arm, library),
+            suite.usage(arm, package_in_arm),
+        }) |program| {
+            step.dependOn(&b.addRunArtifact(program).step);
+            if (check) |into| into.dependOn(&program.step);
         }
+    }
+
+    /// The README's example against the module a Zig consumer imports, which
+    /// carries the width of the ABI in its own options.
+    fn usage(suite: Suite, arm: Arm, package_in_arm: *std.Build.Dependency) *std.Build.Step.Compile {
+        const b = suite.b;
+        const example = b.addExecutable(.{
+            .name = b.fmt("zjolt-usage-{s}", .{arm.name}),
+            .root_module = b.createModule(.{
+                .root_source_file = suite.p.path("examples/usage.zig"),
+                .target = suite.target,
+                .optimize = suite.optimize,
+                .imports = &.{.{ .name = "zjolt", .module = package_in_arm.module("zjolt") }},
+            }),
+        });
+        example.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        example.bundle_ubsan_rt = arm.options.sanitize_c;
+        return example;
     }
 
     fn zigTests(suite: Suite, arm: Arm, library: *std.Build.Step.Compile) *std.Build.Step.Compile {

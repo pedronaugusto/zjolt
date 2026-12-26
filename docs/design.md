@@ -177,6 +177,12 @@ what it describes is checked as far as creating it checks it.
   `zjoltInit` checks the two at run time as well, because Jolt reacts to that
   particular disagreement by calling `std::abort()`.
 - One translation unit per concern on both sides of the boundary.
+- The build configurations are jobs of their own in `ci/workflow.json`, and not
+  its `configurations`: that would compile Jolt again inside the source checks
+  for a consumer that is only built. The one consumer there now takes 6 min 36 s
+  of a job of 7 min 33 s, whose limit is 10 (hosted, from cold, December 2026). A job runs
+  the suite, the C smoke test against the installed header, and a Zig program
+  against the package's module, each in its configuration.
 
 
 ## The instruction set is the target's, not an option

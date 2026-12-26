@@ -7,7 +7,7 @@
       "name": "ci",
       "dispatch": true,
       "at_once": {
-        "jobs": 6,
+        "jobs": 9,
         "macos": 1
       },
       "jobs": [
@@ -40,6 +40,21 @@
           "name": "test (x86_64-windows-msvc on windows-latest, Debug)",
           "os": "windows-latest",
           "work": "8cc19e2c6baa9531e5777f7357a811a11a89ac35ef201bcfe7f2451ef48dae2f"
+        },
+        {
+          "name": "double precision",
+          "os": "ubuntu-latest",
+          "work": "697de7dd86433254b9ad04131cf93186b9ef823535234d0e869e247ce48fec29"
+        },
+        {
+          "name": "deterministic, wide layers, other asserts",
+          "os": "ubuntu-latest",
+          "work": "e58ef61f86ca70bd9e5a5de6357be8f7d44329880d43cab11167dbe9c67baf36"
+        },
+        {
+          "name": "instrumented, minimal, shared",
+          "os": "ubuntu-latest",
+          "work": "e462a5b3df05cba3dc5062de9b15e79092a1b893cfdf670a4ad6968ce43ad474"
         }
       ]
     },
@@ -47,7 +62,7 @@
       "name": "release",
       "dispatch": true,
       "at_once": {
-        "jobs": 12,
+        "jobs": 15,
         "macos": 1
       },
       "jobs": [
@@ -110,6 +125,21 @@
           "name": "link (macOS) aarch64-macos",
           "os": "ubuntu-latest",
           "work": "51ecf308e4a4175d5a7d73e84967a9f5524dd801a506103e655158ea8acd7445"
+        },
+        {
+          "name": "double precision",
+          "os": "ubuntu-latest",
+          "work": "697de7dd86433254b9ad04131cf93186b9ef823535234d0e869e247ce48fec29"
+        },
+        {
+          "name": "deterministic, wide layers, other asserts",
+          "os": "ubuntu-latest",
+          "work": "e58ef61f86ca70bd9e5a5de6357be8f7d44329880d43cab11167dbe9c67baf36"
+        },
+        {
+          "name": "instrumented, minimal, shared",
+          "os": "ubuntu-latest",
+          "work": "e462a5b3df05cba3dc5062de9b15e79092a1b893cfdf670a4ad6968ce43ad474"
         }
       ]
     },

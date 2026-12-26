@@ -12,5 +12,33 @@
     "aarch64-windows-gnu",
     "x86_64-macos",
     "aarch64-macos"
+  ],
+  "jobs": [
+    {
+      "name": "double precision",
+      "step": "test-configurations",
+      "args": [
+        "-Dconfiguration=double",
+        "-Dconfiguration=double-wide"
+      ]
+    },
+    {
+      "name": "deterministic, wide layers, other asserts",
+      "step": "test-configurations",
+      "args": [
+        "-Dconfiguration=deterministic",
+        "-Dconfiguration=wide-layers",
+        "-Dconfiguration=asserts-flipped"
+      ]
+    },
+    {
+      "name": "instrumented, minimal, shared",
+      "step": "test-configurations",
+      "args": [
+        "-Dconfiguration=instrumented",
+        "-Dconfiguration=minimal",
+        "-Dconfiguration=shared"
+      ]
+    }
   ]
 }
