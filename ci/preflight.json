@@ -1,8 +1,10 @@
 {
   "policy": "family",
-  "site": {"description": "Zig bindings for Jolt Physics: rigid and soft bodies, characters, vehicles, ragdolls and queries behind a C boundary checked against its header", "category": "graphics", "license": "MIT"},
-  "sources": ["src"],
-  "test_roots": ["src/zjolt.zig"],
+  "site": {
+    "description": "Rigid and soft body physics: Jolt Physics, with characters, vehicles, ragdolls and queries",
+    "category": "graphics",
+    "license": "MIT"
+  },
   "test_dependencies": ["shakedown", "zjolt_h"],
   "shipped": {
     "ffi": "the C boundary: the library compiles its translation units and installs its headers",
@@ -13,7 +15,7 @@
     "zig build docs -- usage": {
       "source": "examples/usage.zig",
       "region": "usage",
-      "imports": ["zjolt"]
+      "want_import": false
     }
   },
   "fuzz": {
@@ -21,11 +23,5 @@
       "parse": "a recording this package's own debug Recorder made, played back in the same tool"
     }
   },
-  "extra_checks": [
-    ["zig", "build", "check-consumer"],
-    ["zig", "build", "check-comments"],
-    ["zig", "build", "check-ignored"],
-    ["zig", "build", "check-refcounts"],
-    ["zig", "build", "check-coverage"]
-  ]
+  "checks": ["check-comments", "check-ignored", "check-refcounts", "check-coverage"]
 }

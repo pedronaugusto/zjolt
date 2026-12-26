@@ -355,7 +355,8 @@ fn optionsModule(b: *std.Build, options: Options) *std.Build.Module {
     const step = b.addOptions();
     const info = @typeInfo(Options).@"struct";
     inline for (info.field_names, info.field_types) |name, T| step.addOption(T, name, @field(options, name));
-    step.addOption([]const u8, "package_version", @import("build.zig.zon").version);
+    // Named for the package: Zig names the file by its bytes, and two packages at one version would share it.
+    step.addOption([]const u8, "zjolt_version", @import("build.zig.zon").version);
     return step.createModule();
 }
 
@@ -524,16 +525,17 @@ pub fn dev(b: *std.Build, tools: type) void {
 
     for (checks) |check| {
         const program = preflight.addCheck(b, p, check.name, check.source);
-        program.root_module.addImport("aegis", p.dependency("aegis", .{ .target = b.graph.host, .optimize = .debug }).module("aegis"));
+        program.root_module.addImport("aegis", p.dependency("aegis", .{ .target = preflight.toolTarget(b), .optimize = .debug }).module("aegis"));
     }
     // What of Jolt's public API has an entry point, against the tree compiled.
-    const coverage = tool(b, p, test_step, "check-coverage", "ci/coverage.zig", "Hold every public name of Jolt to an entry point or a recorded verdict");
+    const coverage = tool(b, p, preflight, test_step, "check-coverage", "ci/coverage.zig", "Hold every public name of Jolt to an entry point or a recorded verdict");
     coverage.addDirectoryArg2(joltTree(p), .{});
     coverage.addPassthruArgs();
     // Outside the gate: a rebuild per mutation.
-    const probe = tool(b, p, test_step, "probe", "ci/probes.zig", "Break each invariant in ci/probes/ and require the named failure (`bay dev probe [filter]`)");
+    const probe = tool(b, p, preflight, test_step, "probe", "ci/probes.zig", "Break each invariant in ci/probes/ and require the named failure (`bay dev probe [filter]`)");
     probe.addPassthruArgs();
 
+    preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
     preflight.addCi(b, p, .{
         .tests = test_step,
         .hardened = .{ .fuzz_step = "test-ubsan" },
@@ -544,17 +546,16 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
 }
 
 /// A host program under ci/, run from the repository root by a step of its
 /// name; its own tests run with the suite.
-fn tool(b: *std.Build, p: *std.Build, test_step: *std.Build.Step, name: []const u8, source: []const u8, description: []const u8) *std.Build.Step.Run {
+fn tool(b: *std.Build, p: *std.Build, preflight: type, test_step: *std.Build.Step, name: []const u8, source: []const u8, description: []const u8) *std.Build.Step.Run {
     const exe = b.addExecutable(.{
         .name = b.fmt("zjolt-{s}", .{name}),
-        .root_module = b.createModule(.{ .root_source_file = p.path(source), .target = b.graph.host, .optimize = .debug }),
+        .root_module = b.createModule(.{ .root_source_file = p.path(source), .target = preflight.toolTarget(b), .optimize = .debug }),
     });
-    exe.root_module.addImport("aegis", p.dependency("aegis", .{ .target = b.graph.host, .optimize = .debug }).module("aegis"));
+    exe.root_module.addImport("aegis", p.dependency("aegis", .{ .target = preflight.toolTarget(b), .optimize = .debug }).module("aegis"));
     const run = b.addRunArtifact(exe);
     run.setCwd(p.path("."));
     b.step(name, description).dependOn(&run.step);
@@ -587,7 +588,7 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
 }
 
 /// The repository checks: each is built, its tests run, then it runs over the
-/// tree from the repository root. ci/preflight.json runs each as an extra check.
+/// tree from the repository root. ci/preflight.json names each under `checks`.
 const checks = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "check-comments", .source = "ci/comments.zig" },
     .{ .name = "check-ignored", .source = "ci/ignored.zig" },

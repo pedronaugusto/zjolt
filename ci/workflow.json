@@ -5,19 +5,12 @@
     "x86_64-linux-musl",
     "aarch64-linux-musl",
     "x86_64-windows-gnu",
-    "x86_64-windows-msvc",
+    {
+      "target": "x86_64-windows-msvc",
+      "built_on": "x86_64-windows"
+    },
     "aarch64-windows-gnu",
     "x86_64-macos",
     "aarch64-macos"
-  ],
-  "toolchain": {
-    "tag": "v0.23.2",
-    "hashes": {
-      "linux-zig-0.17.1": "N-V-__8AABDXMwXKayY9rHJ2mxrBwDX-ZqYv0QU3U7YuPgxm",
-      "linux-arm-zig-0.17.1": "N-V-__8AAJhUEAXOJ1E7bEE-6YTFPyYHTphiu9rdz1Rxog01",
-      "macos-zig-0.17.1": "N-V-__8AADg0yQAy6nB31XdXj6mRcgxy1CrYIaw_jRixN45H",
-      "windows-zig-0.17.1": "N-V-__8AAAAy1wCX5MVtP4BBYmf4kxJrpmT_yFd6_WN-Jzob",
-      "windows-arm-zig-0.17.1": "N-V-__8AAADeuQC6hO4h7fppN09C5z9MhaYHIJOn38WHvUWQ"
-    }
-  }
+  ]
 }

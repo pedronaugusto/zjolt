@@ -20,6 +20,25 @@ the Zig API or in what the build guarantees.
   `CollisionEstimationResult.tangent2`,
   `CollisionEstimationResult.friction_impulse1` and
   `CollisionEstimationResult.friction_impulse2`.
+- The fields after the removed ones have moved, so a C program has to be
+  rebuilt against the new header:
+  `CollisionEstimationResult.angular_friction_impulse`,
+  `CollisionEstimationResult.num_contact_impulses`,
+  `CollisionEstimationResult.contact_impulses`,
+  `PhysicsSettings.constraint_warm_start`,
+  `PhysicsSettings.use_body_pair_contact_cache`,
+  `PhysicsSettings.use_manifold_reduction`,
+  `PhysicsSettings.use_large_island_splitter`,
+  `PhysicsSettings.allow_sleeping`, `PhysicsSettings.check_active_edges`,
+  `c.query.CollisionEstimationResult.angular_friction_impulse`,
+  `c.query.CollisionEstimationResult.num_contact_impulses`,
+  `c.query.CollisionEstimationResult.contact_impulses`,
+  `c.system.PhysicsSettings.constraint_warm_start`,
+  `c.system.PhysicsSettings.use_body_pair_contact_cache`,
+  `c.system.PhysicsSettings.use_manifold_reduction`,
+  `c.system.PhysicsSettings.use_large_island_splitter`,
+  `c.system.PhysicsSettings.allow_sleeping`,
+  `c.system.PhysicsSettings.check_active_edges`.
 - Ids are distinct types, enums over `u32`, so one kind cannot be passed for
   another; `GroupId.init(7)` and its like make one from a number. The "none"
   values are members: `SubShapeId.empty` for `sub_shape_id_empty` and
@@ -56,7 +75,8 @@ the Zig API or in what the build guarantees.
   `TransformedShape.worldSpaceSurfaceNormal`,
   `VehicleCombineFrictionCallback.combine`,
   `VehicleConstraint.wheelContactSubShapeId`,
-  `VehicleGroundContact.sub_shape_id`, `SubShapeIdCreator.id`.
+  `VehicleGroundContact.sub_shape_id`, `SubShapeIdCreator.id`,
+  `getSoftBodyFaceIndex`, `popSubShapeId`.
 - `CharacterId` is in `Character.hasCollidedWithCharacter`, `Character.id`,
   `CharacterCollisionHit.character_id`, `CharacterContact.character_id_b`,
   `RigidCharacter.id`.
@@ -85,6 +105,8 @@ the Zig API or in what the build guarantees.
   `ConvexHullBuilder.determineMaxError` returns `face` and `point` as
   optionals.
 - `reflect.profiler_enabled` no longer follows `-Dtrack_broadphase_stats`.
+- `options.package_version` is `options.zjolt_version`, so that it is
+  never the same file as another package's options, which one build refuses.
 - The same changes in the raw bindings under `c`:
   `c.body.CollisionGroup.group_id`, `c.body.CollisionGroup.sub_group_id`,
   `c.body.SubShapeId`, `c.body.zjoltBodyGetMaterial`,

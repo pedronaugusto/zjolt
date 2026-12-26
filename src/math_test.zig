@@ -16,7 +16,6 @@ const vec3 = zjolt.vec3;
 const rvec3 = zjolt.rvec3;
 const quat = zjolt.quat;
 const Vec3 = zjolt.Vec3;
-const RVec3 = zjolt.RVec3;
 const Real = zjolt.Real;
 const Mat44 = zjolt.Mat44;
 const RMat44 = zjolt.RMat44;
@@ -707,7 +706,6 @@ test "centerAngleAroundZero wraps whole turns into [-pi, pi] and leaves an in-ra
 //=============================================================================
 
 const Matrix2 = math_mod.Matrix2;
-const Vector2 = math_mod.Vector2;
 
 const mat2_a: Matrix2 = .{ .m = .{ 1, 3, 2, 4 } };
 const mat2_b: Matrix2 = .{ .m = .{ 5, 7, 6, 8 } };

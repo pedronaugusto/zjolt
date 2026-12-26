@@ -936,5 +936,5 @@ test "the published package version is the header's version" {
     const v = version();
     var buf: [32]u8 = undefined;
     const printed = try std.mem.print(&buf, "{f}", .{v});
-    try std.testing.expectEqualStrings(options.package_version, printed);
+    try std.testing.expectEqualStrings(options.zjolt_version, printed);
 }

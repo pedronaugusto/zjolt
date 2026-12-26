@@ -1,4 +1,5 @@
 {
+  "profile": "strict",
   "seams": [
     {"module": "src/c/", "rules": ["P007"], "reason": "the C boundary: every declaration is compared with the translated header by src/abi_test.zig, and foreign.zig is the one home of the pointer conversions"},
     {"file": "src/memory.zig", "rules": ["P007"], "reason": "the allocator bridge: Jolt frees with an address alone, so the length and alignment are read back from a header in front of it"}
