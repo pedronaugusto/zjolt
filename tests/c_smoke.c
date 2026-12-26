@@ -3459,6 +3459,12 @@ int main(void) {
     CHECK(zjoltVehicleConstraintHasWheelContact(vehicle, 0),
           "clearing the filters puts the floor back");
 
+    /* The drop leaves the front wheels bouncing. Let the chassis settle, so
+       that contact below depends on the tester alone. */
+    for (int i = 0; i < 120; ++i) {
+      CHECK_OK(zjoltPhysicsSystemStep(system, 1.0f / 60.0f, 1, NULL, jobs, NULL));
+    }
+
     /* Swapping the collision tester keeps the wheels on the ground. */
     CHECK(zjoltVehicleConstraintGetCollisionTesterKind(vehicle) ==
               ZJOLT_VEHICLE_COLLISION_TESTER_KIND_RAY,
