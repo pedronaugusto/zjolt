@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 26 Dec 2026 21:11:22 +0000
+Subject: [PATCH] JobSystemThreadPool: finished jobs do not use up the pool
+
+A job that the thread waiting on a barrier executed stays in the queue until a
+worker thread removes it. When the workers get no time, the queue fills with
+finished jobs until no job can be allocated, which asserts, or waits for a
+worker where asserts are off. AllocateJob frees the finished jobs at the front
+of the queue first.
+
+This is upstream's own fix, 444bd92a4a91 and 78f09c1ca274 (#2238, #2244),
+which v5.7.0 does not have.
+---
+ Jolt/Core/JobSystemThreadPool.cpp | 30 ++++++++++++++++++++++++++++--
+ Jolt/Core/JobSystemThreadPool.h   |  3 ++-
+ 2 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/Jolt/Core/JobSystemThreadPool.cpp b/Jolt/Core/JobSystemThreadPool.cpp
+index 9718a9a..f6413cf 100644
+--- a/Jolt/Core/JobSystemThreadPool.cpp
++++ b/Jolt/Core/JobSystemThreadPool.cpp
+@@ -106,13 +106,37 @@ void JobSystemThreadPool::StopThreads()
+ JobSystemThreadPool::Job *JobSystemThreadPool::AllocateJob(const char *inName, ColorArg inColor, const JobFunction &inJobFunction, uint32 inNumDependencies)
+ {
+ 	// Loop until we can get a job from the free list
++	// WARNING: If this loops forever, then inMaxJobs in the Init function is too low and needs to be increased
+ 	uint32 index;
++	bool reported = false;
+ 	for (;;)
+ 	{
+ 		index = mJobs.ConstructObject(inName, inColor, this, inJobFunction, inNumDependencies);
+ 		if (index != AvailableJobs::cInvalidObjectIndex)
+ 			break;
+-		JPH_ASSERT(false, "No jobs available!");
++
++		// Jobs that have finished executing (e.g. by a barrier) remain in the queue until a worker thread removes them.
++		// If the worker threads don't get scheduled, the queue could grow until we run out of jobs, so free the finished jobs at the front of the queue now.
++		bool freed_jobs = false;
++		while (Job *job = Dequeue(true))
++		{
++			job->Release(); // The job has already executed, so we only need to release the reference that was taken in Enqueue
++			freed_jobs = true;
++		}
++		if (freed_jobs)
++			continue; // Try to allocate a job again, maybe we can now get one
++
++		// Report the stall once, if this happens often, consider increasing inMaxJobs in the Init function
++		if (!reported)
++		{
++			Trace("JobSystemThreadPool: No jobs available, stalling! If this happens regularly consider increasing inMaxJobs in the Init function.");
++			reported = true;
++		}
++
++		// Wake up all threads so that they can execute and free the jobs that are in the queue
++		if (!mThreads.empty())
++			mSemaphore.Release((uint)mThreads.size());
++
+ 		std::this_thread::sleep_for(std::chrono::microseconds(100));
+ 	}
+ 	return &mJobs.Get(index);
+@@ -195,13 +219,15 @@ void JobSystemThreadPool::Enqueue(Job *inJob)
+ 	}
+ }
+ 
+-JobSystem::Job *JobSystemThreadPool::Dequeue()
++JobSystem::Job *JobSystemThreadPool::Dequeue(bool inOnlyIfDone)
+ {
+ 	for (;;)
+ 	{
+ 		uint64 head = mHead.load(std::memory_order_acquire);
+ 		uint64 tail = mTail.load(std::memory_order_acquire);
+ 		uint64 next = mJobs.Get(sGetIndex(head)).mNext.load(std::memory_order_acquire); // Node could be deleted but since we used a fixed freelist, the memory is still accessible
++		if (inOnlyIfDone && sGetIndex(next) != cNullIndex && !mJobs.Get(sGetIndex(next)).IsDone())
++			return nullptr; // First job in the queue has not finished yet (next could be stale, in which case we stop early, which is harmless)
+ 		if (head == mHead.load(std::memory_order_relaxed)) // Are head, tail and next consistent?
+ 		{
+ 			if (sGetIndex(head) == sGetIndex(tail)) // Is queue empty or tail falling behind?
+diff --git a/Jolt/Core/JobSystemThreadPool.h b/Jolt/Core/JobSystemThreadPool.h
+index 3ac0497..b5e7db2 100644
+--- a/Jolt/Core/JobSystemThreadPool.h
++++ b/Jolt/Core/JobSystemThreadPool.h
+@@ -87,7 +87,8 @@ private:
+ 	void					Enqueue(Job *inJob);
+ 
+ 	/// Take a job from the queue, returns nullptr when the queue is empty. The caller must Release() the returned job after executing it.
+-	Job *					Dequeue();
++	/// If inOnlyIfDone is true, it will also return nullptr when the first job in the queue has not finished executing yet.
++	Job *					Dequeue(bool inOnlyIfDone = false);
+ 
+ 	/// Start/stop the worker threads
+ 	void					StartThreads(int inNumThreads);

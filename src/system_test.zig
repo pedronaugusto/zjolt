@@ -202,6 +202,42 @@ test "JobSystem.setNumThreads resizes a thread pool created with hooks" {
     try std.testing.expectEqual(@as(u32, 2), jobs.maxConcurrency());
 }
 
+test "a step runs on when the thread pool's workers get no time" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    var started: std.Io.Event = .unset;
+    const Hooks = struct {
+        fn hold(user: ?*anyopaque, _: i32) callconv(.c) void {
+            const event: *std.Io.Event = @ptrCast(@alignCast(user.?));
+            event.waitUncancelable(std.testing.io);
+        }
+    };
+    const jobs = try zjolt.JobSystem.initThreadPool(.{
+        .max_jobs = 128,
+        .num_threads = 2,
+        .thread_init = Hooks.hold,
+        .thread_hooks_user = &started,
+    });
+    defer jobs.deinit();
+    defer started.set(std.testing.io);
+
+    const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(Layers) });
+    defer system.deinit();
+    const shape = try zjolt.Shape.initSphere(0.5, .{});
+    defer shape.release();
+    const ball = try system.bodies().createAndAdd(.{
+        .shape = shape,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(0, 10, 0),
+    }, .activate);
+
+    // This thread runs every job itself, and no worker takes the finished
+    // ones off the queue: together they are many times the pool's 128.
+    for (0..60) |_| try std.testing.expectEqual(zjolt.UpdateError.none, try system.step(1.0 / 60.0, 1, jobs));
+    try std.testing.expect(system.bodies().getPosition(ball).y < 6);
+}
+
 //=============================================================================
 // A host scratch allocator
 //=============================================================================
