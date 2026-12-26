@@ -531,7 +531,9 @@ pub fn dev(b: *std.Build, tools: type) void {
 
     preflight.addConsumerCheck(b, p, .{ .package = "zjolt", .program = p.path("ci/consumer.zig") });
     preflight.addCi(b, p, .{
-        .tests = test_step,
+        // A build that names configurations has those for its tests, so a job of
+        // them has the gate's runner.
+        .tests = if (chosen == null) test_step else configurations_step,
         .hardened = .{ .fuzz_step = "test-ubsan" },
         .bench = .{
             .programs = &.{.{ .name = "zjolt-bench", .source = "bench/binding.zig" }},

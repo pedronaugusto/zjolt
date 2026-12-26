@@ -7,7 +7,7 @@
       "name": "ci",
       "dispatch": true,
       "at_once": {
-        "jobs": 9,
+        "jobs": 10,
         "macos": 1
       },
       "jobs": [
@@ -44,17 +44,22 @@
         {
           "name": "double precision",
           "os": "ubuntu-latest",
-          "work": "697de7dd86433254b9ad04131cf93186b9ef823535234d0e869e247ce48fec29"
+          "work": "982558758dddc0eaf1a786ae974b5f5b85cea21aba5458dde6b20dec5d6e34f4"
         },
         {
-          "name": "deterministic, wide layers, other asserts",
+          "name": "deterministic, wide layers",
           "os": "ubuntu-latest",
-          "work": "e58ef61f86ca70bd9e5a5de6357be8f7d44329880d43cab11167dbe9c67baf36"
+          "work": "9aaf44b07082f259a70795b218f1c9007b0f78caac559ac6cc19c4f4a6eed693"
         },
         {
-          "name": "instrumented, minimal, shared",
+          "name": "shared, other asserts",
           "os": "ubuntu-latest",
-          "work": "e462a5b3df05cba3dc5062de9b15e79092a1b893cfdf670a4ad6968ce43ad474"
+          "work": "be631e9c8ec6e3e406c2b37fcb4626fd81ca58027b1cc796f8d133c5f6e911b8"
+        },
+        {
+          "name": "instrumented, minimal",
+          "os": "ubuntu-latest",
+          "work": "8ced5956631fad9acec313ce58d6465363744ffa85fb5a0f21a2d187dea8bf8b"
         }
       ]
     },
@@ -62,7 +67,7 @@
       "name": "release",
       "dispatch": true,
       "at_once": {
-        "jobs": 15,
+        "jobs": 16,
         "macos": 1
       },
       "jobs": [
@@ -129,17 +134,22 @@
         {
           "name": "double precision",
           "os": "ubuntu-latest",
-          "work": "697de7dd86433254b9ad04131cf93186b9ef823535234d0e869e247ce48fec29"
+          "work": "982558758dddc0eaf1a786ae974b5f5b85cea21aba5458dde6b20dec5d6e34f4"
         },
         {
-          "name": "deterministic, wide layers, other asserts",
+          "name": "deterministic, wide layers",
           "os": "ubuntu-latest",
-          "work": "e58ef61f86ca70bd9e5a5de6357be8f7d44329880d43cab11167dbe9c67baf36"
+          "work": "9aaf44b07082f259a70795b218f1c9007b0f78caac559ac6cc19c4f4a6eed693"
         },
         {
-          "name": "instrumented, minimal, shared",
+          "name": "shared, other asserts",
           "os": "ubuntu-latest",
-          "work": "e462a5b3df05cba3dc5062de9b15e79092a1b893cfdf670a4ad6968ce43ad474"
+          "work": "be631e9c8ec6e3e406c2b37fcb4626fd81ca58027b1cc796f8d133c5f6e911b8"
+        },
+        {
+          "name": "instrumented, minimal",
+          "os": "ubuntu-latest",
+          "work": "8ced5956631fad9acec313ce58d6465363744ffa85fb5a0f21a2d187dea8bf8b"
         }
       ]
     },

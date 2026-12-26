@@ -16,28 +16,34 @@
   "jobs": [
     {
       "name": "double precision",
-      "step": "test-configurations",
+      "step": "ci-test",
       "args": [
         "-Dconfiguration=double",
         "-Dconfiguration=double-wide"
       ]
     },
     {
-      "name": "deterministic, wide layers, other asserts",
-      "step": "test-configurations",
+      "name": "deterministic, wide layers",
+      "step": "ci-test",
       "args": [
         "-Dconfiguration=deterministic",
-        "-Dconfiguration=wide-layers",
+        "-Dconfiguration=wide-layers"
+      ]
+    },
+    {
+      "name": "shared, other asserts",
+      "step": "ci-test",
+      "args": [
+        "-Dconfiguration=shared",
         "-Dconfiguration=asserts-flipped"
       ]
     },
     {
-      "name": "instrumented, minimal, shared",
-      "step": "test-configurations",
+      "name": "instrumented, minimal",
+      "step": "ci-test",
       "args": [
         "-Dconfiguration=instrumented",
-        "-Dconfiguration=minimal",
-        "-Dconfiguration=shared"
+        "-Dconfiguration=minimal"
       ]
     }
   ]
