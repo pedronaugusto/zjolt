@@ -55,30 +55,37 @@ fn isExcluded(comptime name: []const u8) bool {
 // Building an argument nothing should accept
 //=============================================================================
 
-/// The most hostile value of type `T` a C caller could pass: null for any
-/// pointer, including `*T` where Zig promises non-null — a C caller makes no
-/// such promise, and this stands in for one. Runtime safety is off since a
-/// checked non-optional-pointer cast would fire here on purpose; the zero is
-/// laundered through a mutable variable, since a comptime-known one is a
-/// compile error, not a runtime one — exactly where a C caller lives.
-fn hostile(comptime T: type) T {
-    @setRuntimeSafety(false);
-    var zero: usize = 0;
-    _ = &zero;
+/// `T` as a C caller has it: any pointer may be null, and an enum is its
+/// integer. A null `*T` and an unnamed tag are no values of Zig's types: an
+/// optimised build may drop everything after a call that passes one, and end
+/// the sweep there in a trap.
+fn AsC(comptime T: type) type {
     return switch (@typeInfo(T)) {
-        .pointer => @ptrFromInt(zero),
-        .optional => null,
-        .@"enum" => @fromBackingInt(@intCast(zero)),
-        else => std.mem.zeroes(T),
+        .pointer => ?T,
+        .@"enum" => |info| info.tag_type,
+        else => T,
     };
 }
 
-fn hostileArgs(comptime Fn: type) std.meta.ArgsTuple(Fn) {
-    var args: std.meta.ArgsTuple(Fn) = undefined;
-    inline for (&args) |*arg| {
-        arg.* = hostile(@TypeOf(arg.*));
-    }
-    return args;
+/// The type a C caller calls the entry point `Fn` through. A result stays
+/// `Result`, which every one of them names.
+fn FnAsC(comptime Fn: type) type {
+    const info = @typeInfo(Fn).@"fn";
+    comptime var params: [info.param_types.len]type = undefined;
+    inline for (info.param_types, &params) |P, *param| param.* = AsC(P.?);
+    const Return = info.return_type.?;
+    const ReturnAsC = if (Return == core.Result) Return else AsC(Return);
+    return @Fn(&params, info.param_attrs[0..params.len], ReturnAsC, info.attrs);
+}
+
+/// `m`'s entry point `name`, as a C caller calls it.
+fn asC(comptime m: type, comptime name: []const u8) *const FnAsC(@TypeOf(@field(m, name))) {
+    return @ptrCast(&@field(m, name));
+}
+
+/// Null for every pointer and zero for the rest.
+fn hostileArgs(comptime Fn: type) std.meta.ArgsTuple(FnAsC(Fn)) {
+    return std.mem.zeroes(std.meta.ArgsTuple(FnAsC(Fn)));
 }
 
 /// Whether an entry point takes a pointer at all. One that does not has no
@@ -154,7 +161,7 @@ fn sweepBeforeInitModule(comptime m: type, comptime mi: usize) !usize {
         const Decl = @TypeOf(@field(m, name));
         if (@typeInfo(Decl).@"fn".return_type != core.Result) continue;
 
-        const got = @call(.auto, @field(m, name), hostileArgs(Decl));
+        const got = @call(.auto, asC(m, name), hostileArgs(Decl));
         if (got != .not_initialized) {
             std.debug.print(
                 "\n{s} returned .{s} before zjoltInit; every result-returning " ++
@@ -188,7 +195,7 @@ fn sweepNullsModule(comptime m: type, comptime mi: usize) !usize {
         const Decl = @TypeOf(@field(m, name));
         if (comptime !takesPointer(Decl)) continue;
 
-        const result = @call(.auto, @field(m, name), hostileArgs(Decl));
+        const result = @call(.auto, asC(m, name), hostileArgs(Decl));
 
         if (@TypeOf(result) == core.Result and result == .ok) {
             std.debug.print(
@@ -206,25 +213,24 @@ fn sweepNullsModule(comptime m: type, comptime mi: usize) !usize {
 //=============================================================================
 // Building an enum value nothing should accept
 //
-// Reading an unnamed enum tag is UB — the defect this sweep exists to catch.
-// `hostile()`'s `@enumFromInt(zero)` never probes it (zero is valid on every enum today); this builds one chosen to be invalid instead.
+// Reading an unnamed enum tag is UB in C++ — the defect this sweep exists to
+// catch. Zero never probes it, being valid on every enum today.
 //=============================================================================
 
-/// A tag no enumerator of `E` declares: one past its own highest —
-/// computed from `E` itself, not a shared fixed sentinel, so a future
-/// enumerator large enough to collide cannot silently defeat this.
-/// Same laundering as `hostile()`'s zero: a comptime-known out-of-range
-/// value is a compile error (the compiler sees it is unrepresentable),
-/// but a C caller's int32_t is a runtime value, which this must test.
-fn outOfRange(comptime E: type) E {
-    @setRuntimeSafety(false);
-    comptime var max: comptime_int = 0;
-    inline for (@typeInfo(E).@"enum".field_values) |value| {
-        if (value > max) max = value;
+/// A tag no enumerator of `E` declares: one past its own highest — computed
+/// from `E` itself, not a shared fixed sentinel, so a future enumerator large
+/// enough to collide cannot silently defeat this. An enum that names the
+/// integer's last value has none past it, and gets the highest it leaves out.
+fn outOfRange(comptime E: type) @typeInfo(E).@"enum".tag_type {
+    const info = @typeInfo(E).@"enum";
+    const last = std.math.maxInt(info.tag_type);
+    comptime var tag: comptime_int = 0;
+    inline for (info.field_values) |value| tag = @max(tag, value + 1);
+    if (tag > last) {
+        tag = last;
+        inline while (comptime std.mem.findScalar(comptime_int, info.field_values, tag) != null) tag -= 1;
     }
-    var raw: usize = max + 1;
-    _ = &raw;
-    return @fromBackingInt(@intCast(raw));
+    return tag;
 }
 
 /// True when `T` is an `extern struct` with at least one enum field — the
@@ -243,8 +249,8 @@ fn hasEnumField(comptime T: type) bool {
 
 /// The struct type backing storage must be built for, if `P` is a single-object
 /// pointer (or optional) to one with an enum field. Null otherwise: a struct
-/// with no enum (`hostile()`'s plain null already covers it), or a many-pointer
-/// like `[*]const T` (its length stays `hostile()`'s zero, so the array is
+/// with no enum (a plain null already covers it), or a many-pointer
+/// like `[*]const T` (its length stays zero, so the array is
 /// never indexed regardless of what backs it).
 fn structNeedingStorage(comptime P: type) ?type {
     return switch (@typeInfo(P)) {
@@ -257,17 +263,18 @@ fn structNeedingStorage(comptime P: type) ?type {
     };
 }
 
-/// A zeroed `T` with every enum field pushed out of range instead of left at
-/// its all-zero tag. Everything else stays zero, the same as `hostile()`
-/// elsewhere in this file — only the enum fields are the point of this sweep,
-/// and a host leaving the rest of a settings struct zeroed is unremarkable.
-fn poisoned(comptime T: type) T {
-    var out: T = std.mem.zeroes(T);
+/// Zeroes `out` and puts every enum field out of range, in memory alone: the
+/// value is one Zig's `T` cannot hold. The rest stays zero, as a host that
+/// zeroes a settings struct leaves it.
+fn poison(comptime T: type, out: *T) void {
+    @memset(std.mem.asBytes(out), 0);
     const info = @typeInfo(T).@"struct";
     inline for (info.field_names, info.field_types) |name, F| {
-        if (@typeInfo(F) == .@"enum") @field(out, name) = outOfRange(F);
+        if (@typeInfo(F) == .@"enum") {
+            const tag = outOfRange(F);
+            @memcpy(std.mem.asBytes(&@field(out, name)), std.mem.asBytes(&tag));
+        }
     }
-    return out;
 }
 
 /// Whether calling `Fn` through `enumHostileArgs` would put an out-of-range
@@ -298,11 +305,10 @@ fn liveHandleFor(comptime P: type, system: *core.PhysicsSystem) ?P {
     return @as(P, @ptrCast(system));
 }
 
-/// Per-parameter backing storage for one call: a `poisoned()` struct
-/// for every parameter `structNeedingStorage` needs, and a zero-sized
-/// placeholder elsewhere. Positionally keyed to `Fn`'s parameters.
-/// `enumHostileArgs`'s pointers into it are valid for the call's duration
-/// and no longer; the caller owns the storage and builds it per call.
+/// Per-parameter backing storage for one call: a `poison`ed struct for every
+/// parameter `structNeedingStorage` needs, and a zero-sized placeholder
+/// elsewhere. Positionally keyed to `Fn`'s parameters. `enumHostileArgs`'s
+/// pointers into it are valid while the caller's copy lives.
 fn StorageFor(comptime Fn: type) type {
     const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".field_types;
     comptime var types: [fields.len]type = undefined;
@@ -312,40 +318,30 @@ fn StorageFor(comptime Fn: type) type {
     return @Tuple(&types);
 }
 
-fn poisonedStorage(comptime Fn: type) StorageFor(Fn) {
-    var storage: StorageFor(Fn) = undefined;
+fn poisonStorage(comptime Fn: type, storage: *StorageFor(Fn)) void {
     const fields = @typeInfo(std.meta.ArgsTuple(Fn)).@"struct".field_types;
     inline for (fields, 0..) |F, i| {
-        if (structNeedingStorage(F)) |S| {
-            storage[i] = poisoned(S);
-        } else {
-            storage[i] = 0;
-        }
+        if (structNeedingStorage(F)) |S| poison(S, &storage[i]);
     }
-    return storage;
 }
 
-/// `hostileArgs`, except: an enum parameter gets `outOfRange` instead of
-/// `hostile()`'s always-valid zero; a struct-with-enum pointer points at the
-/// matching `storage` field (a `poisoned()` instance) instead of null, so the
-/// callee's own null check does not block this; and `*PhysicsSystem` gets
-/// `system` instead of null. `storage` is a pointer since what `args` points
-/// into must outlive this call — see `StorageFor`.
+/// `hostileArgs`, except: an enum parameter gets `outOfRange` instead of zero;
+/// a struct-with-enum pointer points at the matching `storage` field instead
+/// of null, so the callee's own null check does not block this; and
+/// `*PhysicsSystem` gets `system`.
 fn enumHostileArgs(
     comptime Fn: type,
     storage: *StorageFor(Fn),
     system: *core.PhysicsSystem,
-) std.meta.ArgsTuple(Fn) {
-    var args: std.meta.ArgsTuple(Fn) = undefined;
-    inline for (@typeInfo(@TypeOf(args)).@"struct".field_types, 0..) |F, i| {
+) std.meta.ArgsTuple(FnAsC(Fn)) {
+    var args = hostileArgs(Fn);
+    inline for (@typeInfo(std.meta.ArgsTuple(Fn)).@"struct".field_types, 0..) |F, i| {
         if (@typeInfo(F) == .@"enum") {
             args[i] = outOfRange(F);
         } else if (structNeedingStorage(F) != null) {
             args[i] = &storage[i];
         } else if (liveHandleFor(F, system)) |handle| {
             args[i] = handle;
-        } else {
-            args[i] = hostile(F);
         }
     }
     return args;
@@ -375,8 +371,9 @@ fn sweepEnumOutOfRangeModule(
         const Decl = @TypeOf(@field(m, name));
         if (comptime !takesEnum(Decl)) continue;
 
-        var storage = poisonedStorage(Decl);
-        _ = @call(.auto, @field(m, name), enumHostileArgs(Decl, &storage, system));
+        var storage: StorageFor(Decl) = undefined;
+        poisonStorage(Decl, &storage);
+        _ = @call(.auto, asC(m, name), enumHostileArgs(Decl, &storage, system));
         probed += 1;
     }
 
