@@ -176,30 +176,39 @@ test "JobSystem.setNumThreads resizes a thread pool created with hooks" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
 
-    var starts = std.atomic.Value(u32).init(0);
-
     const Hooks = struct {
-        fn onInit(user: ?*anyopaque, thread_index: i32) callconv(.c) void {
-            _ = thread_index;
-            const counter: *std.atomic.Value(u32) = @ptrCast(@alignCast(user.?));
-            _ = counter.fetchAdd(1, .monotonic);
+        starts: std.atomic.Value(u32) = .init(0),
+        exits: std.atomic.Value(u32) = .init(0),
+
+        fn onInit(user: ?*anyopaque, _: i32) callconv(.c) void {
+            const hooks: *@This() = @ptrCast(@alignCast(user.?));
+            _ = hooks.starts.fetchAdd(1, .monotonic);
+        }
+        fn onExit(user: ?*anyopaque, _: i32) callconv(.c) void {
+            const hooks: *@This() = @ptrCast(@alignCast(user.?));
+            _ = hooks.exits.fetchAdd(1, .monotonic);
         }
     };
+    var hooks: Hooks = .{};
 
-    const jobs = try zjolt.JobSystem.initThreadPool(.{
-        .num_threads = 2,
-        .thread_init = Hooks.onInit,
-        .thread_hooks_user = &starts,
-    });
-    defer jobs.deinit();
+    {
+        const jobs = try zjolt.JobSystem.initThreadPool(.{
+            .num_threads = 2,
+            .thread_init = Hooks.onInit,
+            .thread_exit = Hooks.onExit,
+            .thread_hooks_user = &hooks,
+        });
+        defer jobs.deinit();
 
-    // `setNumThreads` stops (joining) the original threads before starting
-    // the replacement, so by the time it returns every original worker has
-    // certainly run its init hook to completion — asserting before this
-    // point would race against thread startup instead of proving anything.
-    try jobs.setNumThreads(1);
-    try std.testing.expectEqual(@as(u32, 2), starts.load(.monotonic));
-    try std.testing.expectEqual(@as(u32, 2), jobs.maxConcurrency());
+        // Both first workers are joined before the new one is made, and that
+        // one ends with the pool. Whether it has begun by now is not known,
+        // so the starts are counted at the end.
+        try jobs.setNumThreads(1);
+        try std.testing.expectEqual(@as(u32, 2), hooks.exits.load(.monotonic));
+        try std.testing.expectEqual(@as(u32, 2), jobs.maxConcurrency());
+    }
+    try std.testing.expectEqual(@as(u32, 3), hooks.starts.load(.monotonic));
+    try std.testing.expectEqual(@as(u32, 3), hooks.exits.load(.monotonic));
 }
 
 test "a step runs on when the thread pool's workers get no time" {
