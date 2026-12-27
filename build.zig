@@ -290,6 +290,7 @@ const Options = struct {
     shared: bool = false,
     enable_asserts: bool,
     sanitize_c: bool = false,
+    sanitize_thread: bool = false,
     double_precision: bool = false,
     object_layer_bits: u8 = 16,
     cross_platform_deterministic: bool = false,
@@ -332,6 +333,7 @@ pub fn build(b: *std.Build) void {
     }
     addSources(lib.root_module, jolt, options);
     lib.root_module.sanitize_c = if (options.sanitize_c) .full else .off;
+    if (options.sanitize_thread) lib.root_module.sanitize_thread = true;
 
     // Consumers get the public headers without reaching into the source tree.
     // zjolt.h is the umbrella; the rest are its parts, one per concern.
@@ -376,6 +378,9 @@ fn readOptions(b: *std.Build, optimize: std.lang.Optimize) Options {
         // consumer who forgot to forward `optimize` a link failure naming a
         // __ubsan symbol.
         .sanitize_c = b.option(bool, "sanitize_c", "Compile the C and C++ with Zig's undefined-behaviour sanitizer") orelse false,
+        // The program that links the library has to be sanitized too: its
+        // compilation is what brings the runtime.
+        .sanitize_thread = b.option(bool, "sanitize_thread", "Compile the C and C++ with ThreadSanitizer, for a program that is built with it") orelse false,
         .double_precision = b.option(bool, "double_precision", "Store world positions as doubles (JPH_DOUBLE_PRECISION), for large worlds") orelse false,
         .object_layer_bits = b.option(u8, "object_layer_bits", "Width of an object layer, 16 or 32 (JPH_OBJECT_LAYER_BITS)") orelse 16,
         .cross_platform_deterministic = b.option(bool, "cross_platform_deterministic", "Trade speed for bit-identical results across platforms (JPH_CROSS_PLATFORM_DETERMINISTIC)") orelse false,
@@ -547,6 +552,13 @@ pub fn dev(b: *std.Build, tools: type) void {
     test_step.dependOn(ubsan_step);
     suite.add(.{ .name = "ubsan", .options = .{ .enable_asserts = asserts, .sanitize_c = true } }, ubsan_step, check_step);
     suite.add(.{ .name = "default", .options = .{ .enable_asserts = asserts } }, test_step, check_step);
+    // ThreadSanitizer sees the atomics Jolt orders its jobs by only where the
+    // C++ is compiled for it: with the Zig alone sanitized, every copy Jolt makes
+    // in one job and reads in the next is reported as a race.
+    const tsan_step = b.step("test-tsan", "Run the zjolt tests with them and the C++ under ThreadSanitizer (Linux and macOS)");
+    // The C smoke test and the example have one thread, and stay out.
+    const tsan_arm: Arm = .{ .name = "tsan", .options = .{ .enable_asserts = asserts, .sanitize_thread = true } };
+    tsan_step.dependOn(&b.addRunArtifact(suite.zigTests(tsan_arm, suite.package(tsan_arm.options).artifact("zjolt"))).step);
 
     // The options that change the width of a type in the ABI have to be run,
     // not merely built: a compile proves the macros agree, only a run proves
@@ -586,7 +598,7 @@ pub fn dev(b: *std.Build, tools: type) void {
         // A build that names configurations has those for its tests, so a job of
         // them has the gate's runner.
         .tests = if (chosen == null) test_step else configurations_step,
-        .hardened = .{ .fuzz_step = "test-ubsan" },
+        .hardened = .{ .fuzz_step = "test-ubsan", .tsan_step = "test-tsan" },
         .bench = .{
             .programs = &.{.{ .name = "zjolt-bench", .source = "bench/binding.zig" }},
             .imports = preflight.Bench.importsFrom(benchImports),
@@ -672,6 +684,7 @@ const Suite = struct {
             .shared = options.shared,
             .enable_asserts = options.enable_asserts,
             .sanitize_c = options.sanitize_c,
+            .sanitize_thread = options.sanitize_thread,
             .double_precision = options.double_precision,
             .object_layer_bits = options.object_layer_bits,
             .cross_platform_deterministic = options.cross_platform_deterministic,
@@ -741,6 +754,7 @@ const Suite = struct {
         // bundles by itself only into a Debug compilation.
         tests.bundle_ubsan_rt = arm.options.sanitize_c;
         tests.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        if (arm.options.sanitize_thread) tests.root_module.sanitize_thread = true;
         // The ABI check reads the installed umbrella header translated as
         // `zjolt_h`, on the test module alone, never on the shipped one.
         // ZJoltReal and ZJoltObjectLayer change width with the build: the
@@ -769,6 +783,7 @@ const Suite = struct {
         applyBuildMacros(probe.root_module, arm.options);
         probe.root_module.addCSourceFile(.{ .file = suite.p.path("tests/hook_probe.cpp"), .flags = cxxFlags(suite.target) });
         probe.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        if (arm.options.sanitize_thread) probe.root_module.sanitize_thread = true;
         return probe;
     }
 

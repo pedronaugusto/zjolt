@@ -15,6 +15,10 @@
 
 #include <Jolt/Core/IssueReporting.h>
 
+// Jolt's own list of the races it knows to be harmless, which one source of a
+// program built with ThreadSanitizer includes. Empty in any other build.
+#include <Jolt/Core/TSANSuppressions.h>
+
 extern "C" {
 
 /// `JPH::Trace` as it stands right now, as an opaque address: a test compares

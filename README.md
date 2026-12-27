@@ -219,6 +219,7 @@ can be installed and is not covered.
 | `-Dcross_platform_deterministic` | `false` | Trades speed for bit-identical results across platforms. |
 | `-Denable_asserts` | on in Debug | Keeps Jolt's internal assertions. |
 | `-Dsanitize_c` | `false` | Compiles the C and C++ with Zig's undefined-behaviour sanitizer. Off by default so the sanitizer runtime is never forced into a consumer's link; zjolt's own Debug runs turn it on. |
+| `-Dsanitize_thread` | `false` | Compiles the C and C++ with ThreadSanitizer, on Linux and macOS. For a program that is itself built with it: with the program alone sanitized, the sanitizer does not see Jolt's atomics and reports races that are none. |
 | `-Dshared` | `false` | Builds the C library as a shared object. |
 | `-Ddebug_renderer` | `false` | Compiles Jolt's debug-draw geometry collection (`JPH_DEBUG_RENDERER`). |
 | `-Dprofile` | `false` | Compiles Jolt's profiler (`JPH_PROFILE_ENABLED`), which instruments every `JPH_PROFILE` scope in Jolt's own source. |
