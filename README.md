@@ -64,7 +64,7 @@ world's limits it ran into, if any; this world is far from all of them.
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zjolt?ref=v0.2.1
+zig fetch --save git+https://github.com/pedronaugusto/zjolt?ref=v0.3.0
 ```
 
 Import the Zig module:

@@ -8,6 +8,8 @@ the Zig API or in what the build guarantees.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Breaking
 
 - Zig 0.17.1 is required.
@@ -241,6 +243,9 @@ the Zig API or in what the build guarantees.
   is as long as the faces need, each the default material.
 - `StreamBufferReader` and `StreamRewindableBuffer` stay at the end of
   their bytes when read past it. A second such read indexed out of bounds.
+- A step on a busy machine no longer stops at "No jobs available!". When the
+  thread pool's workers got no time, jobs that were already done used up the
+  pool. Without asserts the step waited until a worker ran.
 - `-Dtrack_broadphase_stats` compiles without Jolt's profiler, and no longer
   turns it on.
 
