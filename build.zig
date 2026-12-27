@@ -7,7 +7,7 @@ fn joltTree(b: *std.Build) std.Build.LazyPath {
     return retrofit.patched(b, b.dependency("jolt", .{}).path(""), b.path("patches/jolt"));
 }
 
-/// The translation units of Jolt that zjolt compiles: `Jolt/Jolt.cmake`'s
+/// The files of Jolt that zjolt compiles: `Jolt/Jolt.cmake`'s
 /// unconditional list, written out so that a new pin cannot change what is
 /// compiled without a line here. Its GPU compute backends are left out, since
 /// each needs an SDK; a host that has one supplies it through
@@ -175,6 +175,51 @@ const object_stream_sources = [_][]const u8{
     "Jolt/ObjectStream/TypeDeclarations.cpp",
 };
 
+/// The parts of Jolt that are compiled as one source each, which includes the
+/// part's files: every file starts with the same headers, and they are most of
+/// its compile. A source belongs to the first part whose directory it is in.
+const jolt_parts = [_]struct { name: []const u8, directory: []const u8 }{
+    .{ .name = "shape.cpp", .directory = "Jolt/Physics/Collision/Shape/" },
+    .{ .name = "collision.cpp", .directory = "Jolt/Physics/Collision/" },
+    .{ .name = "constraints.cpp", .directory = "Jolt/Physics/Constraints/" },
+    .{ .name = "vehicle.cpp", .directory = "Jolt/Physics/Vehicle/" },
+    .{ .name = "body.cpp", .directory = "Jolt/Physics/Body/" },
+    .{ .name = "character.cpp", .directory = "Jolt/Physics/Character/" },
+    .{ .name = "softbody.cpp", .directory = "Jolt/Physics/SoftBody/" },
+    .{ .name = "hair.cpp", .directory = "Jolt/Physics/Hair/" },
+    .{ .name = "physics.cpp", .directory = "Jolt/Physics/" },
+    .{ .name = "objectstream.cpp", .directory = "Jolt/ObjectStream/" },
+    .{ .name = "jolt.cpp", .directory = "Jolt/" },
+};
+
+/// The part of `jolt_parts` that `source` belongs to.
+fn partOfSource(comptime source: []const u8) usize {
+    for (jolt_parts, 0..) |part, i| {
+        if (std.mem.startsWith(u8, source, part.directory)) return i;
+    }
+    @compileError("build.zig lists `" ++ source ++ "`, which is in no directory of `jolt_parts`.");
+}
+
+/// One source for each part of Jolt that `sources` are in.
+fn fused(b: *std.Build, comptime sources: []const []const u8) struct { root: std.Build.LazyPath, files: []const []const u8 } {
+    const texts = comptime texts: {
+        @setEvalBranchQuota(100_000);
+        var texts: [jolt_parts.len][]const u8 = @splat("");
+        for (sources) |source| {
+            const part = partOfSource(source);
+            texts[part] = texts[part] ++ "#include <" ++ source ++ ">\n";
+        }
+        break :texts texts;
+    };
+    const written = b.addWriteFiles();
+    var files: std.ArrayList([]const u8) = .empty;
+    inline for (jolt_parts, texts) |part, text| if (text.len != 0) {
+        _ = written.add(part.name, text);
+        files.append(b.allocator, part.name) catch @panic("OOM");
+    };
+    return .{ .root = written.getDirectory(), .files = files.items };
+}
+
 /// The public headers, installed for consumers. `ffi/zjolt.h` is the umbrella
 /// that includes the rest; `ffi/zjolt_internal.h` is deliberately absent,
 /// being implementation-private.
@@ -274,6 +319,9 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
     });
     if (target.result.abi != .msvc) lib.root_module.link_libcpp = true;
+    // A program links the functions it calls, and not the whole of each source.
+    lib.link_function_sections = true;
+    lib.link_data_sections = true;
     const jolt = joltTree(b);
     lib.root_module.addIncludePath(jolt); // Jolt includes itself as <Jolt/...>.
     lib.root_module.addIncludePath(b.path("ffi"));
@@ -363,9 +411,13 @@ fn optionsModule(b: *std.Build, options: Options) *std.Build.Module {
 /// Jolt's and the boundary's translation units, for the module's own target.
 fn addSources(module: *std.Build.Module, jolt: std.Build.LazyPath, options: Options) void {
     const flags = cxxFlags(module.resolved_target.?);
-    module.addCSourceFiles(.{ .root = jolt, .files = &jolt_sources, .flags = flags });
+    const parts = if (options.object_stream)
+        fused(module.owner, &(jolt_sources ++ object_stream_sources))
+    else
+        fused(module.owner, &jolt_sources);
+    module.addCSourceFiles(.{ .root = parts.root, .files = parts.files, .flags = flags });
+    // The shaders and what runs them on the CPU stay sources of their own.
     if (options.cpu_compute) module.addCSourceFiles(.{ .root = jolt, .files = &cpu_compute_sources, .flags = flags });
-    if (options.object_stream) module.addCSourceFiles(.{ .root = jolt, .files = &object_stream_sources, .flags = flags });
     module.addCSourceFiles(.{ .files = &zjolt_ffi_sources, .flags = flags });
 }
 

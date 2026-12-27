@@ -248,6 +248,9 @@ the Zig API or in what the build guarantees.
   at a time. It was most of the time a rollback took.
 - Jolt is a dependency pinned by hash, with the patches in `patches/jolt`
   applied by the build, where it was a copy in the package.
+- Jolt compiles a part at a time, each from one source that includes the
+  part's files, so the C library builds in less time. Its code is in sections,
+  so a program still links only what it calls.
 
 ## [0.2.1] - 2026-09-04
 
