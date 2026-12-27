@@ -749,14 +749,27 @@ const Suite = struct {
         header.addIncludePath(p.path("ffi"));
         header.addIncludePath(configHeader(b, arm.options).dirname());
         tests.root_module.addImport("zjolt_h", header.createModule());
-        // tests/hook_probe.cpp reads Jolt's own trace and assert-failure
-        // globals, which no entry point reports. C++, because only a C++
-        // compiler knows how a C++ global's name is spelled on the target.
-        tests.root_module.addIncludePath(joltTree(p));
-        applyBuildMacros(tests.root_module, arm.options);
-        if (suite.target.result.abi != .msvc) tests.root_module.link_libcpp = true;
-        tests.root_module.addCSourceFile(.{ .file = p.path("tests/hook_probe.cpp"), .flags = cxxFlags(suite.target) });
+        tests.root_module.linkLibrary(suite.hookProbe(arm));
         return tests;
+    }
+
+    /// tests/hook_probe.cpp, which reads Jolt's own trace and assert-failure
+    /// globals: no entry point reports them. C++, because only a C++ compiler
+    /// knows how a C++ global's name is spelled on the target. A library, not a
+    /// source of the tests: the fuzzer instruments the tests' module, and refuses
+    /// a program whose C++ is counted, as Clang lists no address that it reads.
+    fn hookProbe(suite: Suite, arm: Arm) *std.Build.Step.Compile {
+        const b = suite.b;
+        const probe = b.addLibrary(.{
+            .name = b.fmt("zjolt-hook-probe-{s}", .{arm.name}),
+            .root_module = b.createModule(.{ .target = suite.target, .optimize = suite.optimize, .link_libc = true }),
+        });
+        if (suite.target.result.abi != .msvc) probe.root_module.link_libcpp = true;
+        probe.root_module.addIncludePath(joltTree(suite.p));
+        applyBuildMacros(probe.root_module, arm.options);
+        probe.root_module.addCSourceFile(.{ .file = suite.p.path("tests/hook_probe.cpp"), .flags = cxxFlags(suite.target) });
+        probe.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
+        return probe;
     }
 
     /// The C boundary on its own, with no Zig in the picture: plain C11 through
