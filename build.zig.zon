@@ -29,8 +29,8 @@
             .hash = "N-V-__8AAJgyLAKn0VQnc3MlGUbJ7hXrEJNoZ4uxMLtBWrxJ",
         },
         .retrofit = .{
-            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.2.0#aac29b8cc2cffa40607bd92ae3d610af19b0d56a",
-            .hash = "retrofit-0.2.0-5ZQtkQm4AQDYwvvvDVKQNbRbuY9UQxaqC_F2tj-gNIVY",
+            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.2.1#69d4fb5f018a1cbfcd4407a32bf87439c531941e",
+            .hash = "retrofit-0.2.1-5ZQtkVQnAgBGd3XtO5i-3Ulj-jx2rEiYmAy19cjghDKd",
         },
         .aegis = .{
             .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.6.0#4316d55f13214f2c2ede08677e947c0dd57b1993",
