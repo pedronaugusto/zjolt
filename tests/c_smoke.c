@@ -2621,7 +2621,8 @@ int main(void) {
     ZJoltRagdoll *ragdoll = NULL;
     CHECK_OK(zjoltRagdollSettingsCreateRagdoll(settings, system, 3, 0,
                                                &ragdoll));
-    zjoltRagdollAddToPhysicsSystem(ragdoll, ZJOLT_ACTIVATION_ACTIVATE, true);
+    CHECK_OK(zjoltRagdollAddToPhysicsSystem(
+        ragdoll, ZJOLT_ACTIVATION_ACTIVATE, true));
 
     CHECK(zjoltRagdollGetRagdollSettings(ragdoll) == settings,
           "and the ragdoll hands back the settings that spawned it");

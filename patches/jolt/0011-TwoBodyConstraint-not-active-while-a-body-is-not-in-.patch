@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 09:39:03 +0000
+Subject: [PATCH] TwoBodyConstraint: not active while a body is not in the
+ world
+
+A constraint between a body that is active and a dynamic body that was not added,
+or was removed, was seen as active. Building the islands then activates the body
+that is not in the broad phase, which asserts, and simulates it where asserts
+are off.
+---
+ Jolt/Physics/Constraints/TwoBodyConstraint.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/Jolt/Physics/Constraints/TwoBodyConstraint.h b/Jolt/Physics/Constraints/TwoBodyConstraint.h
+index 24630eb..e7541c4 100644
+--- a/Jolt/Physics/Constraints/TwoBodyConstraint.h
++++ b/Jolt/Physics/Constraints/TwoBodyConstraint.h
+@@ -35,7 +35,7 @@ public:
+ 	virtual EConstraintType		GetType() const override				{ return EConstraintType::TwoBodyConstraint; }
+ 
+ 	/// Solver interface
+-	virtual bool				IsActive() const override				{ return Constraint::IsActive() && (mBody1->IsActive() || mBody2->IsActive()) && (mBody2->IsDynamic() || mBody1->IsDynamic()); }
++	virtual bool				IsActive() const override				{ return Constraint::IsActive() && (mBody1->IsActive() || mBody2->IsActive()) && (mBody2->IsDynamic() || mBody1->IsDynamic()) && sIsInWorld(*mBody1) && sIsInWorld(*mBody2); }
+ #ifdef JPH_DEBUG_RENDERER
+ 	virtual void				DrawConstraintReferenceFrame(DebugRenderer *inRenderer) const override;
+ #endif // JPH_DEBUG_RENDERER
+@@ -57,6 +57,9 @@ public:
+ 	virtual uint				BuildIslandSplits(LargeIslandSplitter &ioSplitter) const override;
+ 
+ protected:
++	/// Check that a body can be simulated: building the islands activates the bodies of an active constraint, which a body that is not in the broad phase can't be
++	static bool					sIsInWorld(const Body &inBody)		{ return inBody.IsInBroadPhase() || inBody.IsStatic(); }
++
+ 	/// The two bodies involved
+ 	Body *						mBody1;
+ 	Body *						mBody2;

@@ -678,11 +678,15 @@ ZJOLT_API ZJoltResult zjoltRigidCharacterCreate(
 /// whether or not the character was ever added to the physics system.
 ZJOLT_API void zjoltRigidCharacterDestroy(ZJoltRigidCharacter *character);
 
-ZJOLT_API void zjoltRigidCharacterAddToPhysicsSystem(
+/// As zjoltBodyAdd and zjoltBodyRemove on the character's body, refusals and
+/// all.
+ZJOLT_API ZJoltResult zjoltRigidCharacterAddToPhysicsSystem(
     ZJoltRigidCharacter *character, ZJoltActivation activation);
 ZJOLT_API void zjoltRigidCharacterRemoveFromPhysicsSystem(
     ZJoltRigidCharacter *character);
-ZJOLT_API void zjoltRigidCharacterActivate(ZJoltRigidCharacter *character);
+/// As zjoltBodyActivate on the character's body, refusals and all.
+ZJOLT_API ZJoltResult zjoltRigidCharacterActivate(
+    ZJoltRigidCharacter *character);
 
 /// Call once after every ZJoltPhysicsSystem step so ground state reflects
 /// where the character ended up.

@@ -120,7 +120,7 @@ pub extern fn zjoltBodyApplyBodyCreationSettings(system: *PhysicsSystem, body: B
 
 pub extern fn zjoltBodyDestroy(system: *PhysicsSystem, body: BodyId) void;
 
-pub extern fn zjoltBodyAdd(system: *PhysicsSystem, body: BodyId, activation: Activation) void;
+pub extern fn zjoltBodyAdd(system: *PhysicsSystem, body: BodyId, activation: Activation) Result;
 
 pub extern fn zjoltBodyRemove(system: *PhysicsSystem, body: BodyId) void;
 
@@ -128,7 +128,7 @@ pub extern fn zjoltBodyIsAdded(system: *const PhysicsSystem, body: BodyId) bool;
 
 pub extern fn zjoltBodyIsActive(system: *const PhysicsSystem, body: BodyId) bool;
 
-pub extern fn zjoltBodyActivate(system: *PhysicsSystem, body: BodyId) void;
+pub extern fn zjoltBodyActivate(system: *PhysicsSystem, body: BodyId) Result;
 
 pub extern fn zjoltBodyDeactivate(system: *PhysicsSystem, body: BodyId) void;
 

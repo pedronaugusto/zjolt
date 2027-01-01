@@ -580,7 +580,7 @@ test "a rigid character counts toward the same completeness check" {
         .layer = Layers.moving,
     });
     defer rigid.deinit();
-    rigid.addToPhysicsSystem(.activate);
+    try rigid.addToPhysicsSystem(.activate);
     defer rigid.removeFromPhysicsSystem();
 
     try world.stepFor(1.5);

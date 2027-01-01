@@ -228,10 +228,14 @@ pub const BodyInterface = struct {
         c.zjoltBodyDestroy(self.handle, body);
     }
 
-    pub fn add(self: BodyInterface, body: BodyId, activation: Activation) void {
-        c.zjoltBodyAdd(self.handle, body, activation);
+    /// Puts the body in the simulation. `error.BodyNotFound` for an id that
+    /// names no live body, `error.InvalidArgument` for a body already in it.
+    pub fn add(self: BodyInterface, body: BodyId, activation: Activation) err.Error!void {
+        try err.check(c.zjoltBodyAdd(self.handle, body, activation));
     }
 
+    /// Takes the body out of the simulation and keeps it. Nothing to do for
+    /// one that is not in it, or is gone.
     pub fn remove(self: BodyInterface, body: BodyId) void {
         c.zjoltBodyRemove(self.handle, body);
     }
@@ -244,10 +248,14 @@ pub const BodyInterface = struct {
         return c.zjoltBodyIsActive(self.handle, body);
     }
 
-    pub fn activate(self: BodyInterface, body: BodyId) void {
-        c.zjoltBodyActivate(self.handle, body);
+    /// Wakes a body that sleeps, and restarts the sleep timer of one that
+    /// does not. `error.BodyNotFound` for an id that names no live body,
+    /// `error.InvalidArgument` for a body that was not added.
+    pub fn activate(self: BodyInterface, body: BodyId) err.Error!void {
+        try err.check(c.zjoltBodyActivate(self.handle, body));
     }
 
+    /// Puts the body to sleep; nothing for one that is not added, or is gone.
     pub fn deactivate(self: BodyInterface, body: BodyId) void {
         c.zjoltBodyDeactivate(self.handle, body);
     }
@@ -536,6 +544,9 @@ pub const BodyInterface = struct {
     // Velocity and forces
     //-------------------------------------------------------------------------
 
+    /// Wakes the body, unless the velocity is zero. One that is not added yet
+    /// keeps it without being woken. Does nothing to a static body, or to one
+    /// that is gone.
     pub fn setLinearVelocity(self: BodyInterface, body: BodyId, velocity: math.Vec3) void {
         c.zjoltBodySetLinearVelocity(self.handle, body, &velocity);
     }
@@ -546,6 +557,9 @@ pub const BodyInterface = struct {
         return out;
     }
 
+    /// Wakes the body, unless the velocity is zero. One that is not added yet
+    /// keeps it without being woken. Does nothing to a static body, or to one
+    /// that is gone.
     pub fn setAngularVelocity(self: BodyInterface, body: BodyId, velocity: math.Vec3) void {
         c.zjoltBodySetAngularVelocity(self.handle, body, &velocity);
     }
@@ -556,7 +570,8 @@ pub const BodyInterface = struct {
         return out;
     }
 
-    /// Sets both in one lock rather than two.
+    /// Sets both in one lock rather than two. As `setLinearVelocity` for a body
+    /// that is not added yet, or is gone.
     pub fn setLinearAndAngularVelocity(
         self: BodyInterface,
         body: BodyId,
@@ -580,11 +595,13 @@ pub const BodyInterface = struct {
     }
 
     /// Adds to the current linear velocity, clamped the same way
-    /// `setLinearVelocity` is.
+    /// `setLinearVelocity` is, and as it for a body that is not added yet, or
+    /// is gone.
     pub fn addLinearVelocity(self: BodyInterface, body: BodyId, linear_velocity: math.Vec3) void {
         c.zjoltBodyAddLinearVelocity(self.handle, body, &linear_velocity);
     }
 
+    /// As `addLinearVelocity`, for both.
     pub fn addLinearAndAngularVelocity(
         self: BodyInterface,
         body: BodyId,
@@ -604,11 +621,15 @@ pub const BodyInterface = struct {
         return out;
     }
 
-    /// Accumulates until the next step consumes it.
+    /// Accumulates until the next step consumes it. Wakes a dynamic body. One
+    /// that is not added yet keeps it without being woken. Does nothing to any
+    /// other, or to one that is gone.
     pub fn addForce(self: BodyInterface, body: BodyId, force: math.Vec3) void {
         c.zjoltBodyAddForce(self.handle, body, &force);
     }
 
+    /// As `addForce`, at a point in world space: one that is not added yet keeps
+    /// it without being woken.
     pub fn addForceAtPoint(
         self: BodyInterface,
         body: BodyId,
@@ -618,6 +639,8 @@ pub const BodyInterface = struct {
         c.zjoltBodyAddForceAtPoint(self.handle, body, &force, &point);
     }
 
+    /// As `addForce`, for a torque: one that is not added yet keeps it without
+    /// being woken.
     pub fn addTorque(self: BodyInterface, body: BodyId, torque: math.Vec3) void {
         c.zjoltBodyAddTorque(self.handle, body, &torque);
     }
@@ -625,7 +648,8 @@ pub const BodyInterface = struct {
     /// As calling `addForce` then `addTorque`, but under the same body lock
     /// and the same activation check — the two separate calls can straddle a
     /// concurrent step and leave it seeing only the force applied this
-    /// sub-step; this cannot.
+    /// sub-step; this cannot. One that is not added yet keeps both without being
+    /// woken.
     pub fn addForceAndTorque(
         self: BodyInterface,
         body: BodyId,
@@ -664,10 +688,14 @@ pub const BodyInterface = struct {
     }
 
     /// Changes velocity immediately, unlike a force.
+    /// Wakes a dynamic body. One that is not added yet keeps it without being
+    /// woken. Does nothing to any other, or to one that is gone.
     pub fn addImpulse(self: BodyInterface, body: BodyId, impulse: math.Vec3) void {
         c.zjoltBodyAddImpulse(self.handle, body, &impulse);
     }
 
+    /// As `addImpulse`, at a point in world space: one that is not added yet
+    /// keeps it without being woken.
     pub fn addImpulseAtPoint(
         self: BodyInterface,
         body: BodyId,
@@ -677,6 +705,8 @@ pub const BodyInterface = struct {
         c.zjoltBodyAddImpulseAtPoint(self.handle, body, &impulse, &point);
     }
 
+    /// As `addImpulse`, for the spin: one that is not added yet keeps it without
+    /// being woken.
     pub fn addAngularImpulse(self: BodyInterface, body: BodyId, impulse: math.Vec3) void {
         c.zjoltBodyAddAngularImpulse(self.handle, body, &impulse);
     }

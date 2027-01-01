@@ -553,11 +553,10 @@ ZJOLT_API uint32_t zjoltConstraintGetRefCount(const ZJoltConstraint *constraint)
 //===----------------------------------------------------------------------===//
 
 /// Starts simulating `constraint` in `system`, and takes a reference of its
-/// own — see Ownership at the top of this file.
-///
-/// Refuses, rather than aborting, when the constraint is already in a
-/// system (Jolt asserts on a second add) or its bodies are not part of
-/// this system (Jolt would index the wrong body manager).
+/// own — see Ownership at the top of this file. It does nothing until both of
+/// its bodies are added, and while one of them is taken out. Refused when it is
+/// already in a system (Jolt asserts on a second add) or its bodies are not
+/// part of this one (Jolt would index the wrong body manager).
 ZJOLT_API ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
                                          ZJoltConstraint *constraint);
 
@@ -603,16 +602,14 @@ ZJOLT_API void zjoltConstraintSetEnabled(ZJoltConstraint *constraint,
                                          bool enabled);
 ZJOLT_API bool zjoltConstraintIsEnabled(const ZJoltConstraint *constraint);
 
-/// Whether the solver will actually touch it this step: enabled, and at least
-/// one of its two bodies awake and dynamic.
+/// Whether the solver will actually touch it this step: enabled, both bodies
+/// in the simulation, and at least one of them awake and dynamic.
 ZJOLT_API bool zjoltConstraintIsActive(const ZJoltConstraint *constraint);
 
 /// Wakes both of `constraint`'s bodies — the pairwise counterpart of
 /// zjoltBodyActivate, for when the caller has the joint rather than
-/// either body it names.
-///
-/// Same two refusals as zjoltConstraintAdd: no bodies to wake if not a
-/// two-body constraint, and a body mismatch would wake the wrong body.
+/// either body it names. Refused for what is not a two-body constraint, for
+/// bodies of another system, and while one of the two is not added.
 ZJOLT_API ZJoltResult zjoltConstraintActivate(ZJoltPhysicsSystem *system,
                                               ZJoltConstraint *constraint);
 

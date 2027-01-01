@@ -1357,16 +1357,18 @@ pub const RigidCharacter = struct {
         c.zjoltRigidCharacterDestroy(self.handle);
     }
 
-    pub fn addToPhysicsSystem(self: RigidCharacter, activation: c.Activation) void {
-        c.zjoltRigidCharacterAddToPhysicsSystem(self.handle, activation);
+    /// As `BodyInterface.add` on the character's body, refusals and all.
+    pub fn addToPhysicsSystem(self: RigidCharacter, activation: c.Activation) err.Error!void {
+        try err.check(c.zjoltRigidCharacterAddToPhysicsSystem(self.handle, activation));
     }
 
     pub fn removeFromPhysicsSystem(self: RigidCharacter) void {
         c.zjoltRigidCharacterRemoveFromPhysicsSystem(self.handle);
     }
 
-    pub fn activate(self: RigidCharacter) void {
-        c.zjoltRigidCharacterActivate(self.handle);
+    /// As `BodyInterface.activate` on the character's body, refusals and all.
+    pub fn activate(self: RigidCharacter) err.Error!void {
+        try err.check(c.zjoltRigidCharacterActivate(self.handle));
     }
 
     /// Call once after every `PhysicsSystem.step` so ground state reflects

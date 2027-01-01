@@ -212,14 +212,18 @@ void zjoltBodyDestroy(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   iface.DestroyBody(id);
 }
 
-void zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                  ZJoltActivation activation) {
+ZJoltResult zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                         ZJoltActivation activation) {
+  ZJOLT_ENTER();
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->AddBody(zjolt::ToJolt(body), ToJoltActivation(raw_activation));
+  if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody found(system, body, zjolt::Require::LiveAndNotAdded);
+  if (!found) return found.Refusal();
+  system->system.GetBodyInterfaceNoLock().AddBody(
+      found->GetID(), ToJoltActivation(raw_activation));
+  return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodyRemove(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
@@ -240,10 +244,13 @@ bool zjoltBodyIsActive(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   return iface->IsActive(zjolt::ToJolt(body));
 }
 
-void zjoltBodyActivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->ActivateBody(zjolt::ToJolt(body));
+ZJoltResult zjoltBodyActivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
+  ZJOLT_ENTER();
+  if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody found(system, body, zjolt::Require::LiveAndAdded);
+  if (!found) return found.Refusal();
+  system->system.GetBodyInterfaceNoLock().ActivateBody(found->GetID());
+  return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodyDeactivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
@@ -783,33 +790,42 @@ void zjoltBodyGetPointVelocity(const ZJoltPhysicsSystem *system,
 
 void zjoltBodyAddForce(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                        const ZJoltVec3 *force) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || force == nullptr) return;
-  iface->AddForce(zjolt::ToJolt(body), zjolt::ToJolt(*force));
+  if (system == nullptr || force == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::RestartSleepTimer,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddForce(zjolt::ToJolt(*force));
+                  });
 }
 
 void zjoltBodyAddForceAtPoint(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                              const ZJoltVec3 *force, const ZJoltRVec3 *point) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || force == nullptr || point == nullptr) return;
-  iface->AddForce(zjolt::ToJolt(body), zjolt::ToJolt(*force),
-                  zjolt::ToJoltR(*point));
+                              const ZJoltVec3 *force,
+                              const ZJoltRVec3 *point) {
+  if (system == nullptr || force == nullptr || point == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::RestartSleepTimer,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddForce(zjolt::ToJolt(*force),
+                                    zjolt::ToJoltR(*point));
+                  });
 }
 
 void zjoltBodyAddTorque(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                         const ZJoltVec3 *torque) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || torque == nullptr) return;
-  iface->AddTorque(zjolt::ToJolt(body), zjolt::ToJolt(*torque));
+  if (system == nullptr || torque == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::RestartSleepTimer,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddTorque(zjolt::ToJolt(*torque));
+                  });
 }
 
 void zjoltBodyAddForceAndTorque(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltVec3 *force,
                                 const ZJoltVec3 *torque) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || force == nullptr || torque == nullptr) return;
-  iface->AddForceAndTorque(zjolt::ToJolt(body), zjolt::ToJolt(*force),
-                           zjolt::ToJolt(*torque));
+  if (system == nullptr || force == nullptr || torque == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::RestartSleepTimer,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddForce(zjolt::ToJolt(*force));
+                    pushed.AddTorque(zjolt::ToJolt(*torque));
+                  });
 }
 
 // Neither of these has a BodyInterface wrapper -- Body::GetAccumulatedForce/
@@ -853,26 +869,32 @@ void zjoltBodyResetTorque(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
 
 void zjoltBodyAddImpulse(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                          const ZJoltVec3 *impulse) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || impulse == nullptr) return;
-  iface->AddImpulse(zjolt::ToJolt(body), zjolt::ToJolt(*impulse));
+  if (system == nullptr || impulse == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::IfAsleep,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddImpulse(zjolt::ToJolt(*impulse));
+                  });
 }
 
 void zjoltBodyAddImpulseAtPoint(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltVec3 *impulse,
                                 const ZJoltRVec3 *point) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || impulse == nullptr || point == nullptr) return;
-  iface->AddImpulse(zjolt::ToJolt(body), zjolt::ToJolt(*impulse),
-                    zjolt::ToJoltR(*point));
+  if (system == nullptr || impulse == nullptr || point == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::IfAsleep,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddImpulse(zjolt::ToJolt(*impulse),
+                                      zjolt::ToJoltR(*point));
+                  });
 }
 
 void zjoltBodyAddAngularImpulse(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltVec3 *angular_impulse) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || angular_impulse == nullptr) return;
-  iface->AddAngularImpulse(zjolt::ToJolt(body),
-                           zjolt::ToJolt(*angular_impulse));
+  if (system == nullptr || angular_impulse == nullptr) return;
+  zjolt::PushBody(system, body, zjolt::Wake::IfAsleep,
+                  [&](JPH::Body &pushed) {
+                    pushed.AddAngularImpulse(
+                        zjolt::ToJolt(*angular_impulse));
+                  });
 }
 
 bool zjoltBodyApplyBuoyancyImpulse(ZJoltPhysicsSystem *system,
@@ -884,15 +906,19 @@ bool zjoltBodyApplyBuoyancyImpulse(ZJoltPhysicsSystem *system,
                                    const ZJoltVec3 *fluid_velocity,
                                    const ZJoltVec3 *gravity,
                                    float delta_time) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || surface_position == nullptr ||
+  if (system == nullptr || surface_position == nullptr ||
       surface_normal == nullptr || fluid_velocity == nullptr ||
       gravity == nullptr)
     return false;
-  return iface->ApplyBuoyancyImpulse(
-      zjolt::ToJolt(body), zjolt::ToJoltR(*surface_position),
-      zjolt::ToJolt(*surface_normal), buoyancy, linear_drag, angular_drag,
-      zjolt::ToJolt(*fluid_velocity), zjolt::ToJolt(*gravity), delta_time);
+  const zjolt::WriteBody found(system, body);
+  if (!found || !found->IsDynamic() || !found->IsRigidBody()) return false;
+  if (!found->ApplyBuoyancyImpulse(
+          zjolt::ToJoltR(*surface_position), zjolt::ToJolt(*surface_normal),
+          buoyancy, linear_drag, angular_drag, zjolt::ToJolt(*fluid_velocity),
+          zjolt::ToJolt(*gravity), delta_time))
+    return false;
+  zjolt::WakePushed(system, *found, zjolt::Wake::RestartSleepTimer);
+  return true;
 }
 
 //===----------------------------------------------------------------------===//

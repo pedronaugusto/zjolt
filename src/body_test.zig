@@ -526,7 +526,7 @@ test "getUseManifoldReductionWithBody is AND of both bodies, getEnhancedInternal
         .object_layer = Layers.moving,
         .enhanced_internal_edge_removal = true,
     });
-    bodies.add(a, .dont_activate);
+    try bodies.add(a, .dont_activate);
     try std.testing.expect(bodies.getEnhancedInternalEdgeRemoval(a));
     try std.testing.expect(!bodies.getEnhancedInternalEdgeRemoval(b));
     // OR: either body asking for it is enough.
@@ -572,7 +572,7 @@ test "applyBodyCreationSettings overwrites an unadded body's state, and refuses 
 
     // Refused once the body is added -- Jolt's own assert is
     // `IsRigidBody() && !IsInBroadPhase()`.
-    bodies.add(ball, .dont_activate);
+    try bodies.add(ball, .dont_activate);
     try std.testing.expectError(
         zjolt.Error.InvalidArgument,
         bodies.applyBodyCreationSettings(ball, .{ .shape = shape, .object_layer = Layers.moving }),
@@ -831,7 +831,7 @@ test "unassignId frees the id but keeps the body alive for assignId, and the bul
     try std.testing.expectApproxEqAbs(original_position.z, position.z, 1e-6);
     try std.testing.expectEqual(@as(u64, 0xC0FFEE), bodies.getUserData(reassigned));
 
-    bodies.add(reassigned, .dont_activate);
+    try bodies.add(reassigned, .dont_activate);
     try std.testing.expect(bodies.isAdded(reassigned));
 
     // Bulk form: one live body and one already-destroyed id in the same call.

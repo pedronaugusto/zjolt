@@ -1020,14 +1020,15 @@ pub const Ragdoll = struct {
     }
 
     /// Adds every body and constraint to the system passed to
-    /// `RagdollSettings.createRagdoll`.
-    pub fn addToPhysicsSystem(self: Ragdoll, activation: body_mod.Activation, lock_bodies: bool) void {
-        c.zjoltRagdollAddToPhysicsSystem(self.handle, activation, lock_bodies);
+    /// `RagdollSettings.createRagdoll`. `error.InvalidArgument`, and nothing
+    /// added, if a body of it is in the system already.
+    pub fn addToPhysicsSystem(self: Ragdoll, activation: body_mod.Activation, lock_bodies: bool) err.Error!void {
+        try err.check(c.zjoltRagdollAddToPhysicsSystem(self.handle, activation, lock_bodies));
     }
 
     /// Takes them back out again, leaving the ragdoll alive and addable
-    /// again. Not idempotent — remove at most once per `addToPhysicsSystem` —
-    /// and not something `release` needs done for it.
+    /// again. Nothing to do for a ragdoll that is not in the system, and not
+    /// something `release` needs done for it.
     pub fn removeFromPhysicsSystem(self: Ragdoll, lock_bodies: bool) void {
         c.zjoltRagdollRemoveFromPhysicsSystem(self.handle, lock_bodies);
     }
@@ -1115,8 +1116,10 @@ pub const Ragdoll = struct {
         c.zjoltRagdollSetGroupId(self.handle, group_id, lock_bodies);
     }
 
-    pub fn activate(self: Ragdoll, lock_bodies: bool) void {
-        c.zjoltRagdollActivate(self.handle, lock_bodies);
+    /// Wakes every part. `error.InvalidArgument` for a ragdoll that was not
+    /// added.
+    pub fn activate(self: Ragdoll, lock_bodies: bool) err.Error!void {
+        try err.check(c.zjoltRagdollActivate(self.handle, lock_bodies));
     }
 
     /// Every body of the ragdoll at once — what makes it launch, carry a

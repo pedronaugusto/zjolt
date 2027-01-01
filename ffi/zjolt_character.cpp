@@ -1581,14 +1581,13 @@ void zjoltRigidCharacterDestroy(ZJoltRigidCharacter *character) {
   zjolt::HandleDestroyed();
 }
 
-void zjoltRigidCharacterAddToPhysicsSystem(ZJoltRigidCharacter *character,
-                                           ZJoltActivation activation) {
-  // Converted here, at the entry point that receives it from the host — see
-  // zjolt::RawEnum in zjolt_internal.h.
-  const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  impl->AddToPhysicsSystem(ToJoltActivation(raw_activation));
+ZJoltResult zjoltRigidCharacterAddToPhysicsSystem(
+    ZJoltRigidCharacter *character, ZJoltActivation activation) {
+  ZJOLT_ENTER();
+  const JPH::Character *impl = Impl(character);
+  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  return zjoltBodyAdd(character->owner, zjolt::ToC(impl->GetBodyID()),
+                      activation);
 }
 
 void zjoltRigidCharacterRemoveFromPhysicsSystem(ZJoltRigidCharacter *character) {
@@ -1597,10 +1596,11 @@ void zjoltRigidCharacterRemoveFromPhysicsSystem(ZJoltRigidCharacter *character) 
   impl->RemoveFromPhysicsSystem();
 }
 
-void zjoltRigidCharacterActivate(ZJoltRigidCharacter *character) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  impl->Activate();
+ZJoltResult zjoltRigidCharacterActivate(ZJoltRigidCharacter *character) {
+  ZJOLT_ENTER();
+  const JPH::Character *impl = Impl(character);
+  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  return zjoltBodyActivate(character->owner, zjolt::ToC(impl->GetBodyID()));
 }
 
 void zjoltRigidCharacterPostSimulation(ZJoltRigidCharacter *character,
@@ -1643,9 +1643,10 @@ void zjoltRigidCharacterAddLinearVelocity(ZJoltRigidCharacter *character,
 
 void zjoltRigidCharacterAddImpulse(ZJoltRigidCharacter *character,
                                    const ZJoltVec3 *impulse) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || impulse == nullptr) return;
-  impl->AddImpulse(zjolt::ToJolt(*impulse));
+  const JPH::Character *impl = Impl(character);
+  if (impl == nullptr) return;
+  zjoltBodyAddImpulse(character->owner, zjolt::ToC(impl->GetBodyID()),
+                      impulse);
 }
 
 ZJoltBodyId zjoltRigidCharacterGetBodyId(const ZJoltRigidCharacter *character) {

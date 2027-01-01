@@ -132,14 +132,26 @@ ZJOLT_API ZJoltResult zjoltBodyApplyBodyCreationSettings(
 /// touching whatever body was created next.
 ZJOLT_API void zjoltBodyDestroy(ZJoltPhysicsSystem *system, ZJoltBodyId body);
 
-ZJOLT_API void zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                            ZJoltActivation activation);
+/// Puts the body in the simulation. ZJOLT_RESULT_BODY_NOT_FOUND for an id
+/// that names no live body, ZJOLT_RESULT_INVALID_ARGUMENT for a body that is
+/// in it already.
+ZJOLT_API ZJoltResult zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                                   ZJoltActivation activation);
+
+/// Takes the body out of the simulation and keeps it. Nothing to do for one
+/// that is not in it, or is gone.
 ZJOLT_API void zjoltBodyRemove(ZJoltPhysicsSystem *system, ZJoltBodyId body);
 ZJOLT_API bool zjoltBodyIsAdded(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body);
 ZJOLT_API bool zjoltBodyIsActive(const ZJoltPhysicsSystem *system,
                                  ZJoltBodyId body);
-ZJOLT_API void zjoltBodyActivate(ZJoltPhysicsSystem *system, ZJoltBodyId body);
+
+/// Wakes a body that sleeps, and restarts the sleep timer of one that does
+/// not. ZJOLT_RESULT_BODY_NOT_FOUND for an id that names no live body,
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a body that was not added.
+ZJOLT_API ZJoltResult zjoltBodyActivate(ZJoltPhysicsSystem *system,
+                                        ZJoltBodyId body);
+/// Puts the body to sleep; nothing for one that is not added, or is gone.
 ZJOLT_API void zjoltBodyDeactivate(ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body);
 
@@ -376,18 +388,25 @@ ZJOLT_API void zjoltBodySetPositionRotationAndVelocity(
     const ZJoltQuat *rotation, const ZJoltVec3 *linear_velocity,
     const ZJoltVec3 *angular_velocity);
 
+/// Wakes the body, unless the velocity is zero. One that is not added yet keeps
+/// it without being woken. Does nothing to a static body, or to one that is
+/// gone.
 ZJOLT_API void zjoltBodySetLinearVelocity(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *velocity);
 ZJOLT_API void zjoltBodyGetLinearVelocity(const ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body, ZJoltVec3 *out);
+/// Wakes the body, unless the velocity is zero. One that is not added yet keeps
+/// it without being woken. Does nothing to a static body, or to one that is
+/// gone.
 ZJOLT_API void zjoltBodySetAngularVelocity(ZJoltPhysicsSystem *system,
                                            ZJoltBodyId body,
                                            const ZJoltVec3 *velocity);
 ZJOLT_API void zjoltBodyGetAngularVelocity(const ZJoltPhysicsSystem *system,
                                            ZJoltBodyId body, ZJoltVec3 *out);
 
-/// Sets both in one lock rather than two.
+/// Sets both in one lock rather than two. As zjoltBodySetLinearVelocity for a
+/// body that is not added yet, or is gone.
 ZJOLT_API void zjoltBodySetLinearAndAngularVelocity(
     ZJoltPhysicsSystem *system, ZJoltBodyId body,
     const ZJoltVec3 *linear_velocity, const ZJoltVec3 *angular_velocity);
@@ -397,10 +416,12 @@ ZJOLT_API void zjoltBodyGetLinearAndAngularVelocity(
     ZJoltVec3 *out_linear_velocity, ZJoltVec3 *out_angular_velocity);
 
 /// Adds to the current linear velocity, clamped the same way
-/// zjoltBodySetLinearVelocity is.
+/// zjoltBodySetLinearVelocity is, and as it for a body that is not added yet,
+/// or is gone.
 ZJOLT_API void zjoltBodyAddLinearVelocity(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *linear_velocity);
+/// As zjoltBodyAddLinearVelocity, for both.
 ZJOLT_API void zjoltBodyAddLinearAndAngularVelocity(
     ZJoltPhysicsSystem *system, ZJoltBodyId body,
     const ZJoltVec3 *linear_velocity, const ZJoltVec3 *angular_velocity);
@@ -414,20 +435,26 @@ ZJOLT_API void zjoltBodyGetPointVelocity(const ZJoltPhysicsSystem *system,
                                          const ZJoltRVec3 *point,
                                          ZJoltVec3 *out);
 
-/// Forces and torques accumulate until the next step consumes them; impulses
-/// change velocity immediately. `point` is in world space.
+/// Accumulates until the next step consumes it. Wakes a DYNAMIC body. One that
+/// is not added yet keeps it without being woken. Does nothing to any other, or
+/// to one that is gone.
 ZJOLT_API void zjoltBodyAddForce(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                  const ZJoltVec3 *force);
+/// As zjoltBodyAddForce, at a point in world space: one that is not added yet
+/// keeps it without being woken.
 ZJOLT_API void zjoltBodyAddForceAtPoint(ZJoltPhysicsSystem *system,
                                         ZJoltBodyId body,
                                         const ZJoltVec3 *force,
                                         const ZJoltRVec3 *point);
+/// As zjoltBodyAddForce, for a torque: one that is not added yet keeps it
+/// without being woken.
 ZJOLT_API void zjoltBodyAddTorque(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                   const ZJoltVec3 *torque);
 /// As calling zjoltBodyAddForce then zjoltBodyAddTorque, but under the SAME
 /// body lock and the SAME activation check — the two separate calls can
 /// straddle a concurrent step and leave it seeing only the force applied
-/// this sub-step; this cannot.
+/// this sub-step; this cannot. One that is not added yet keeps both without
+/// being woken.
 ZJOLT_API void zjoltBodyAddForceAndTorque(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *force,
@@ -451,13 +478,20 @@ ZJOLT_API void zjoltBodyResetForce(ZJoltPhysicsSystem *system,
 ZJOLT_API void zjoltBodyResetTorque(ZJoltPhysicsSystem *system,
                                     ZJoltBodyId body);
 
+/// Changes velocity immediately, unlike a force. Wakes a DYNAMIC body. One that
+/// is not added yet keeps it without being woken. Does nothing to any other, or
+/// to one that is gone.
 ZJOLT_API void zjoltBodyAddImpulse(ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body,
                                    const ZJoltVec3 *impulse);
+/// As zjoltBodyAddImpulse, at a point in world space: one that is not added yet
+/// keeps it without being woken.
 ZJOLT_API void zjoltBodyAddImpulseAtPoint(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *impulse,
                                           const ZJoltRVec3 *point);
+/// As zjoltBodyAddImpulse, for the spin: one that is not added yet keeps it
+/// without being woken.
 ZJOLT_API void zjoltBodyAddAngularImpulse(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *angular_impulse);

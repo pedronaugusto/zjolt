@@ -7,6 +7,8 @@
 const std = @import("std");
 const zjolt = @import("zjolt.zig");
 const fixture = @import("integration_test.zig");
+const constraint = @import("constraint.zig");
+const Chain = @import("ragdoll_test.zig").Chain;
 
 const Layers = fixture.Layers;
 const World = fixture.World;
@@ -60,12 +62,12 @@ test "destroying a body a second time leaves alone the body that has its slot" {
     const bodies = scene.bodies();
 
     const first = try scene.ball(5, .dynamic);
-    bodies.add(first, .activate);
+    try bodies.add(first, .activate);
     bodies.destroy(first);
     bodies.destroy(first);
 
     const second = try scene.ball(5, .dynamic);
-    bodies.add(second, .activate);
+    try bodies.add(second, .activate);
     try std.testing.expectEqual(slotOf(first), slotOf(second));
     bodies.destroy(first);
     bodies.remove(first);
@@ -88,4 +90,165 @@ test "destroying what was never a body does nothing" {
         try std.testing.expectError(error.BodyNotFound, scene.bodies().unassignId(id));
     }
     try std.testing.expectEqual(before, scene.world.system.numBodies());
+}
+
+//=============================================================================
+// In the simulation, or not yet
+//=============================================================================
+
+test "a body is added once, and only one that is added is woken" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+    const ball = try scene.ball(5, .dynamic);
+
+    try std.testing.expectError(error.InvalidArgument, bodies.activate(ball));
+    try std.testing.expect(!bodies.isActive(ball));
+
+    try bodies.add(ball, .dont_activate);
+    try std.testing.expectError(error.InvalidArgument, bodies.add(ball, .activate));
+    try std.testing.expect(!bodies.isActive(ball));
+    try bodies.activate(ball);
+    try std.testing.expect(bodies.isActive(ball));
+
+    bodies.remove(ball);
+    bodies.remove(ball);
+    try std.testing.expectError(error.InvalidArgument, bodies.activate(ball));
+
+    bodies.destroy(ball);
+    try std.testing.expectError(error.BodyNotFound, bodies.add(ball, .activate));
+    try std.testing.expectError(error.BodyNotFound, bodies.activate(ball));
+}
+
+test "a push on a body that is not added yet is kept until it is" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+
+    const Push = struct {
+        fn all(to: zjolt.BodyInterface, id: zjolt.BodyId) void {
+            const side = zjolt.vec3(10, 0, 0);
+            const at = zjolt.rvec3(0, 5, 0);
+            to.addImpulse(id, side);
+            to.addImpulseAtPoint(id, side, at);
+            to.addAngularImpulse(id, side);
+            to.addForce(id, side);
+            to.addForceAtPoint(id, side, at);
+            to.addTorque(id, side);
+            to.addForceAndTorque(id, side, side);
+        }
+    };
+
+    const early = try scene.ball(5, .dynamic);
+    Push.all(bodies, early);
+    try std.testing.expect(!bodies.isActive(early));
+    try std.testing.expect(bodies.getLinearVelocity(early).x > 0);
+    try scene.world.stepFor(0.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 5), @as(f32, @floatCast(bodies.getPosition(early).y)), 1e-5);
+
+    // The same pushes on a body that is in wake it.
+    const late = try scene.ball(15, .dynamic);
+    try bodies.add(late, .dont_activate);
+    Push.all(bodies, late);
+    try std.testing.expect(bodies.isActive(late));
+    try std.testing.expectEqual(bodies.getLinearVelocity(late), bodies.getLinearVelocity(early));
+
+    try bodies.add(early, .activate);
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.getPosition(early).x > 0);
+}
+
+test "a joint does nothing until both its bodies are in the simulation" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+    const system = scene.world.system;
+
+    const upper = try scene.ball(7, .dynamic);
+    const lower = try scene.ball(5, .dynamic);
+    try bodies.add(upper, .activate);
+
+    const joint = try zjolt.Constraint.initDistance(system, upper, lower, .{
+        .point1 = zjolt.rvec3(0, 7, 0),
+        .point2 = zjolt.rvec3(0, 5, 0),
+    });
+    defer joint.release();
+    try joint.addTo(system);
+    defer joint.removeFrom(system) catch unreachable;
+
+    try std.testing.expect(!joint.isActive());
+    try std.testing.expectError(error.InvalidArgument, joint.activate(system));
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(!bodies.isActive(lower));
+    try std.testing.expect(bodies.getPosition(upper).y < 7);
+
+    try bodies.add(lower, .activate);
+    try joint.activate(system);
+    try std.testing.expect(joint.isActive());
+    try scene.world.stepFor(0.1);
+
+    // Out again under the joint, as a game hides one of two linked things.
+    bodies.remove(upper);
+    try std.testing.expect(!joint.isActive());
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(!bodies.isActive(upper));
+}
+
+test "a rigid character that is not in the simulation is pushed but not woken" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+
+    const walker = try zjolt.RigidCharacter.init(scene.world.system, .{
+        .shape = scene.sphere,
+        .position = zjolt.rvec3(0, 3, 0),
+        .layer = Layers.moving,
+    });
+    defer walker.deinit();
+
+    walker.addImpulse(zjolt.vec3(100, 0, 0));
+    try std.testing.expect(walker.getLinearVelocity().x > 0);
+    try std.testing.expectError(error.InvalidArgument, walker.activate());
+
+    try walker.addToPhysicsSystem(.activate);
+    try std.testing.expectError(error.InvalidArgument, walker.addToPhysicsSystem(.activate));
+    try walker.activate();
+    try scene.world.stepFor(0.1);
+
+    walker.removeFromPhysicsSystem();
+    walker.removeFromPhysicsSystem();
+    walker.addImpulse(zjolt.vec3(1, 0, 0));
+    try scene.world.stepFor(0.1);
+}
+
+test "a ragdoll goes in once, and comes out of where it is" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const empty = constraint.count(system);
+
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    var ragdoll = try chain.settings.createRagdoll(system, 1, 0);
+    defer ragdoll.release();
+
+    ragdoll.removeFromPhysicsSystem(true);
+    try ragdoll.addImpulse(zjolt.vec3(10, 0, 0), true);
+    try std.testing.expect(!ragdoll.isActive(true));
+    try std.testing.expectError(error.InvalidArgument, ragdoll.activate(true));
+    try scene.world.stepFor(0.1);
+
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    try std.testing.expectError(error.InvalidArgument, ragdoll.addToPhysicsSystem(.activate, true));
+    try std.testing.expectEqual(empty + 1, constraint.count(system));
+    try ragdoll.activate(true);
+    try scene.world.stepFor(0.1);
+
+    // One part taken out by its id: the rest still comes out whole.
+    var ids: [2]zjolt.BodyId = undefined;
+    _ = try ragdoll.getBodyIds(&ids);
+    scene.bodies().remove(ids[1]);
+    try scene.world.stepFor(0.1);
+    ragdoll.removeFromPhysicsSystem(true);
+    try std.testing.expect(!scene.bodies().isAdded(ids[0]));
+    try std.testing.expectEqual(empty, constraint.count(system));
 }

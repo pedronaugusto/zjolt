@@ -856,7 +856,7 @@ test "a rigid character answers the same three questions about itself" {
         .layer = Layers.moving,
     });
     defer character.deinit();
-    character.addToPhysicsSystem(.activate);
+    try character.addToPhysicsSystem(.activate);
     defer character.removeFromPhysicsSystem();
 
     try world.stepFor(2.0);
@@ -936,7 +936,7 @@ test "a single function reads ground state and the supporting volume through eit
         .layer = Layers.moving,
     });
     defer rigid_character.deinit();
-    rigid_character.addToPhysicsSystem(.activate);
+    try rigid_character.addToPhysicsSystem(.activate);
     defer rigid_character.removeFromPhysicsSystem();
 
     const settings = zjolt.defaultCharacterUpdateSettings();

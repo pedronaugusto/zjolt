@@ -1921,6 +1921,31 @@ class CheckedBody {
 using ReadBody = CheckedBody<JPH::BodyLockRead>;
 using WriteBody = CheckedBody<JPH::BodyLockWrite>;
 
+/// What a push does to the sleep of the body it lands on: an impulse wakes one
+/// that sleeps, a force also restarts the clock of one that is awake.
+enum class Wake { IfAsleep, RestartSleepTimer };
+
+/// Wakes a body that was pushed, under its write lock. One that is not added
+/// keeps the push and stays as it is: Jolt would put it on the list of active
+/// bodies all the same, and step a body the broad phase does not know.
+inline void WakePushed(ZJoltPhysicsSystem *system, const JPH::Body &body,
+                       Wake wake) {
+  if (!body.IsInBroadPhase()) return;
+  if (wake == Wake::IfAsleep && body.IsActive()) return;
+  system->system.GetBodyInterfaceNoLock().ActivateBody(body.GetID());
+}
+
+/// Forces and impulses: `push(body)` on a live dynamic body, nothing for any
+/// other, as Jolt's own calls.
+template <typename Push>
+void PushBody(ZJoltPhysicsSystem *system, ZJoltBodyId id, Wake wake,
+              Push push) {
+  const WriteBody found(system, id);
+  if (!found || !found->IsDynamic()) return;
+  push(*found);
+  WakePushed(system, *found, wake);
+}
+
 }  // namespace zjolt
 
 namespace zjolt {

@@ -520,25 +520,40 @@ ZJoltResult NarrowTwoBody(const ZJoltConstraint *constraint,
   return ZJOLT_RESULT_OK;
 }
 
-/// Whether both of a constraint's bodies live in `system`.
-///
-/// Adding one whose bodies belong to a different system hands Jolt's island
-/// builder body indices from a body manager it is not looking at —
-/// out-of-bounds, silent without asserts. Compares the POINTER the id resolves
-/// to here against the one the constraint holds, for an exact answer.
-bool BodiesBelongTo(const ZJoltPhysicsSystem *system,
-                    const JPH::TwoBodyConstraint *constraint) {
-  const JPH::Body *bodies[2] = {constraint->GetBody1(), constraint->GetBody2()};
-  JPH::BodyID ids[2] = {bodies[0]->GetID(), bodies[1]->GetID()};
+/// The two bodies of a constraint under one write lock, for a check and the
+/// call it guards.
+class LockedPair {
+ public:
+  LockedPair(const ZJoltPhysicsSystem *system,
+             const JPH::TwoBodyConstraint *constraint)
+      : bodies_{constraint->GetBody1(), constraint->GetBody2()},
+        ids_{bodies_[0]->GetID(), bodies_[1]->GetID()},
+        lock_(system->system.GetBodyLockInterface(), ids_, 2) {}
 
-  JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterface(), ids, 2);
-  for (int i = 0; i < 2; ++i) {
-    // The world body is nobody's, and belongs to every system equally.
-    if (bodies[i] == &JPH::Body::sFixedToWorld) continue;
-    if (lock.GetBody(i) != bodies[i]) return false;
+  /// Refuses bodies that do not live in `system`: Jolt's island builder would
+  /// take their indices for those of its own, out of bounds and silent without
+  /// asserts. Compares the POINTER an id resolves to here against the one the
+  /// constraint holds, for an exact answer. The world is every system's.
+  ZJoltResult Check(zjolt::Require require) const {
+    for (int i = 0; i < 2; ++i) {
+      if (bodies_[i] == &JPH::Body::sFixedToWorld) continue;
+      const JPH::Body *body = lock_.GetBody(i);
+      if (body != bodies_[i]) {
+        return zjolt::SetError(
+            ZJOLT_RESULT_INVALID_ARGUMENT,
+            "the constraint's bodies do not belong to this physics system");
+      }
+      if (!zjolt::Satisfies(body, require))
+        return zjolt::RefuseBody(body, require);
+    }
+    return ZJOLT_RESULT_OK;
   }
-  return true;
-}
+
+ private:
+  const JPH::Body *bodies_[2];
+  JPH::BodyID ids_[2];
+  JPH::BodyLockMultiWrite lock_;
+};
 
 
 /// A six-DOF axis, checked to be one.
@@ -850,11 +865,9 @@ ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
   const JPH::TwoBodyConstraint *two =
       static_cast<const JPH::TwoBodyConstraint *>(base);
 
-  if (!BodiesBelongTo(system, two)) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "the constraint's bodies do not belong to this physics system");
-  }
+  const LockedPair pair(system, two);
+  const ZJoltResult checked = pair.Check(zjolt::Require::Live);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   // ConstraintManager::Add asserts the constraint is not already in a list,
   // and in a build without asserts it overwrites the index that says where it
@@ -954,13 +967,10 @@ ZJoltResult zjoltConstraintActivate(ZJoltPhysicsSystem *system,
   const JPH::TwoBodyConstraint *two =
       static_cast<const JPH::TwoBodyConstraint *>(base);
 
-  if (!BodiesBelongTo(system, two)) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "the constraint's bodies do not belong to this physics system");
-  }
-
-  system->system.GetBodyInterface().ActivateConstraint(two);
+  const LockedPair pair(system, two);
+  const ZJoltResult checked = pair.Check(zjolt::Require::LiveAndAdded);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  system->system.GetBodyInterfaceNoLock().ActivateConstraint(two);
   return ZJOLT_RESULT_OK;
 }
 

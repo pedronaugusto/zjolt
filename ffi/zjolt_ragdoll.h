@@ -670,14 +670,15 @@ ZJOLT_API void zjoltRagdollRelease(const ZJoltRagdoll *ragdoll);
 ZJOLT_API uint32_t zjoltRagdollGetRefCount(const ZJoltRagdoll *ragdoll);
 
 /// Adds every body and constraint to the system passed to
-/// zjoltRagdollSettingsCreateRagdoll.
-ZJOLT_API void zjoltRagdollAddToPhysicsSystem(ZJoltRagdoll *ragdoll,
-                                              ZJoltActivation activation,
-                                              bool lock_bodies);
+/// zjoltRagdollSettingsCreateRagdoll. ZJOLT_RESULT_INVALID_ARGUMENT, and
+/// nothing added, if a body of it is in the system already.
+ZJOLT_API ZJoltResult zjoltRagdollAddToPhysicsSystem(ZJoltRagdoll *ragdoll,
+                                                     ZJoltActivation activation,
+                                                     bool lock_bodies);
 
 /// Takes them back out again, leaving the ragdoll alive and addable again.
-/// Not idempotent — remove at most once per zjoltRagdollAddToPhysicsSystem —
-/// and not something zjoltRagdollRelease needs done for it.
+/// Nothing to do for a ragdoll that is not in the system, and not something
+/// zjoltRagdollRelease needs done for it.
 ZJOLT_API void zjoltRagdollRemoveFromPhysicsSystem(ZJoltRagdoll *ragdoll,
                                                    bool lock_bodies);
 
@@ -732,7 +733,10 @@ ZJOLT_API ZJoltResult zjoltRagdollGetRootTransform(const ZJoltRagdoll *ragdoll,
 ZJOLT_API void zjoltRagdollSetGroupId(ZJoltRagdoll *ragdoll, uint32_t group_id,
                                       bool lock_bodies);
 
-ZJOLT_API void zjoltRagdollActivate(ZJoltRagdoll *ragdoll, bool lock_bodies);
+/// Wakes every part. ZJOLT_RESULT_INVALID_ARGUMENT for a ragdoll that was not
+/// added.
+ZJOLT_API ZJoltResult zjoltRagdollActivate(ZJoltRagdoll *ragdoll,
+                                           bool lock_bodies);
 
 /// Every body of the ragdoll at once, which is what makes a ragdoll launch,
 /// carry a dead runner's momentum, or take a hit as one thing rather than as
@@ -748,7 +752,8 @@ ZJOLT_API ZJoltResult zjoltRagdollAddLinearVelocity(
 
 /// Adds `impulse` at the centre of mass of EVERY body — the SAME impulse
 /// once per body, not one impulse shared out across the ragdoll, so a heavier
-/// part gains less velocity than a lighter one. Jolt's own AddImpulse.
+/// part gains less velocity than a lighter one. A ragdoll that was not added
+/// takes it without being woken, as zjoltBodyAddImpulse.
 ZJOLT_API ZJoltResult zjoltRagdollAddImpulse(
     ZJoltRagdoll *ragdoll, const ZJoltVec3 *impulse, bool lock_bodies);
 ZJOLT_API bool zjoltRagdollIsActive(const ZJoltRagdoll *ragdoll,

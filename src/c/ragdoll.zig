@@ -263,7 +263,7 @@ pub extern fn zjoltRagdollRelease(ragdoll: *const Ragdoll) void;
 
 pub extern fn zjoltRagdollGetRefCount(ragdoll: *const Ragdoll) u32;
 
-pub extern fn zjoltRagdollAddToPhysicsSystem(ragdoll: *Ragdoll, activation: Activation, lock_bodies: bool) void;
+pub extern fn zjoltRagdollAddToPhysicsSystem(ragdoll: *Ragdoll, activation: Activation, lock_bodies: bool) Result;
 
 pub extern fn zjoltRagdollRemoveFromPhysicsSystem(ragdoll: *Ragdoll, lock_bodies: bool) void;
 
@@ -279,7 +279,7 @@ pub extern fn zjoltRagdollGetRootTransform(ragdoll: *const Ragdoll, out_position
 
 pub extern fn zjoltRagdollSetGroupId(ragdoll: *Ragdoll, group_id: group.GroupId, lock_bodies: bool) void;
 
-pub extern fn zjoltRagdollActivate(ragdoll: *Ragdoll, lock_bodies: bool) void;
+pub extern fn zjoltRagdollActivate(ragdoll: *Ragdoll, lock_bodies: bool) Result;
 
 pub extern fn zjoltRagdollSetLinearAndAngularVelocity(ragdoll: *Ragdoll, linear_velocity: *const Vec3, angular_velocity: *const Vec3, lock_bodies: bool) Result;
 

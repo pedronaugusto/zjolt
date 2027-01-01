@@ -11,6 +11,7 @@
 
 #include <Jolt/ObjectStream/ObjectStreamIn.h>
 #include <Jolt/ObjectStream/ObjectStreamOut.h>
+#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Collision/CollisionGroup.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
@@ -152,6 +153,51 @@ JPH::Ragdoll *Impl(ZJoltRagdoll *ragdoll) {
 }
 const JPH::Ragdoll *Impl(const ZJoltRagdoll *ragdoll) {
   return ragdoll != nullptr ? ragdoll->impl.GetPtr() : nullptr;
+}
+
+/// Every body of a ragdoll under one write lock, so that what is checked still
+/// holds for the call it guards. Takes no lock when the caller has it already.
+class LockedParts {
+ public:
+  LockedParts(const ZJoltRagdoll *ragdoll, bool lock_bodies)
+      : count_(static_cast<int>(ragdoll->impl->GetBodyIDs().size())),
+        lock_(lock_bodies
+                  ? static_cast<const JPH::BodyLockInterface &>(
+                        ragdoll->owner->system.GetBodyLockInterface())
+                  : ragdoll->owner->system.GetBodyLockInterfaceNoLock(),
+              ragdoll->impl->GetBodyIDs().data(), count_) {}
+
+  /// The error for the first body that is not what the call needs, if any.
+  ZJoltResult Check(zjolt::Require require) const {
+    for (int i = 0; i < count_; ++i) {
+      const JPH::Body *body = lock_.GetBody(i);
+      if (!zjolt::Satisfies(body, require))
+        return zjolt::RefuseBody(body, require);
+    }
+    return ZJOLT_RESULT_OK;
+  }
+
+  int count() const { return count_; }
+  JPH::Body *operator[](int i) const { return lock_.GetBody(i); }
+
+ private:
+  int count_;
+  JPH::BodyLockMultiWrite lock_;
+};
+
+/// Takes out of the system what of the ragdoll is in it, constraints first, so
+/// it asks nothing of a ragdoll that was never added or lost a body by its id.
+void TakeOut(ZJoltRagdoll *ragdoll, bool lock_bodies) {
+  const LockedParts parts(ragdoll, lock_bodies);
+  JPH::PhysicsSystem &system = ragdoll->owner->system;
+  JPH::Ragdoll *impl = ragdoll->impl.GetPtr();
+  for (int i = 0; i < static_cast<int>(impl->GetConstraintCount()); ++i) {
+    JPH::Constraint *constraint = impl->GetConstraint(i);
+    if (system.IsConstraintAdded(constraint))
+      system.RemoveConstraint(constraint);
+  }
+  for (const JPH::BodyID &id : impl->GetBodyIDs())
+    system.GetBodyInterfaceNoLock().RemoveBody(id);
 }
 
 /// The Jolt mapper inside a handle, or NULL for a NULL handle. A member
@@ -1685,21 +1731,11 @@ void zjoltRagdollRelease(const ZJoltRagdoll *ragdoll) {
   std::atomic_thread_fence(std::memory_order_acquire);
 
   ZJoltRagdoll *handle = const_cast<ZJoltRagdoll *>(ragdoll);
-  JPH::Ragdoll *impl = handle->impl.GetPtr();
 
   // Dropping `impl` runs ~Ragdoll, destroying the bodies in place, so the broad
-  // phase must clear them first. Checked, not assumed: RemoveFromPhysicsSystem
-  // is unsafe on a ragdoll never added (it removes constraints before bodies,
-  // and ConstraintManager::Remove asserts each was added).
-  // AddToPhysicsSystem/RemoveFromPhysicsSystem move every part as one batch, so
-  // the first body answers for all; empty parts need no check.
-  const JPH::Array<JPH::BodyID> &ids = impl->GetBodyIDs();
-  if (!ids.empty() &&
-      handle->owner->system.GetBodyInterface().IsAdded(ids.front())) {
-    // Locking: a release comes from outside the simulation, and there is no
-    // narrower promise about where the bodies are.
-    impl->RemoveFromPhysicsSystem(true);
-  }
+  // phase must clear them first. Locking: a release comes from outside the
+  // simulation, and there is no narrower promise about where the bodies are.
+  TakeOut(handle, true);
 
   handle->impl = nullptr;
   zjolt::Delete(handle);
@@ -1711,22 +1747,26 @@ uint32_t zjoltRagdollGetRefCount(const ZJoltRagdoll *ragdoll) {
   return ragdoll->refs.load(std::memory_order_relaxed);
 }
 
-void zjoltRagdollAddToPhysicsSystem(ZJoltRagdoll *ragdoll,
-                                    ZJoltActivation activation,
-                                    bool lock_bodies) {
+ZJoltResult zjoltRagdollAddToPhysicsSystem(ZJoltRagdoll *ragdoll,
+                                           ZJoltActivation activation,
+                                           bool lock_bodies) {
+  ZJOLT_ENTER();
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
   JPH::Ragdoll *impl = Impl(ragdoll);
-  if (impl == nullptr) return;
-  impl->AddToPhysicsSystem(ToJoltActivation(raw_activation), lock_bodies);
+  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const LockedParts parts(ragdoll, lock_bodies);
+  const ZJoltResult checked = parts.Check(zjolt::Require::LiveAndNotAdded);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  impl->AddToPhysicsSystem(ToJoltActivation(raw_activation), false);
+  return ZJOLT_RESULT_OK;
 }
 
 void zjoltRagdollRemoveFromPhysicsSystem(ZJoltRagdoll *ragdoll,
                                          bool lock_bodies) {
-  JPH::Ragdoll *impl = Impl(ragdoll);
-  if (impl == nullptr) return;
-  impl->RemoveFromPhysicsSystem(lock_bodies);
+  if (ragdoll == nullptr) return;
+  TakeOut(ragdoll, lock_bodies);
 }
 
 ZJoltResult zjoltRagdollGetBodyIds(const ZJoltRagdoll *ragdoll,
@@ -1807,10 +1847,15 @@ void zjoltRagdollSetGroupId(ZJoltRagdoll *ragdoll, uint32_t group_id,
                    lock_bodies);
 }
 
-void zjoltRagdollActivate(ZJoltRagdoll *ragdoll, bool lock_bodies) {
+ZJoltResult zjoltRagdollActivate(ZJoltRagdoll *ragdoll, bool lock_bodies) {
+  ZJOLT_ENTER();
   JPH::Ragdoll *impl = Impl(ragdoll);
-  if (impl == nullptr) return;
-  impl->Activate(lock_bodies);
+  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const LockedParts parts(ragdoll, lock_bodies);
+  const ZJoltResult checked = parts.Check(zjolt::Require::LiveAndAdded);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  impl->Activate(false);
+  return ZJOLT_RESULT_OK;
 }
 
 ZJoltResult zjoltRagdollSetLinearAndAngularVelocity(
@@ -1859,9 +1904,13 @@ ZJoltResult zjoltRagdollAddImpulse(ZJoltRagdoll *ragdoll,
                                    bool lock_bodies) {
   ZJOLT_ENTER();
   if (!zjolt::Present(ragdoll, impulse)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  JPH::Ragdoll *impl = Impl(ragdoll);
-  if (impl == nullptr) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  impl->AddImpulse(zjolt::ToJolt(*impulse), lock_bodies);
+  const LockedParts parts(ragdoll, lock_bodies);
+  for (int i = 0; i < parts.count(); ++i) {
+    JPH::Body *body = parts[i];
+    if (body == nullptr || !body->IsDynamic()) continue;
+    body->AddImpulse(zjolt::ToJolt(*impulse));
+    zjolt::WakePushed(ragdoll->owner, *body, zjolt::Wake::IfAsleep);
+  }
   return ZJOLT_RESULT_OK;
 }
 

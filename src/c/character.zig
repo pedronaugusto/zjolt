@@ -316,11 +316,11 @@ pub extern fn zjoltRigidCharacterCreate(system: *PhysicsSystem, desc: *const Rig
 
 pub extern fn zjoltRigidCharacterDestroy(character: ?*RigidCharacter) void;
 
-pub extern fn zjoltRigidCharacterAddToPhysicsSystem(character: *RigidCharacter, activation: Activation) void;
+pub extern fn zjoltRigidCharacterAddToPhysicsSystem(character: *RigidCharacter, activation: Activation) Result;
 
 pub extern fn zjoltRigidCharacterRemoveFromPhysicsSystem(character: *RigidCharacter) void;
 
-pub extern fn zjoltRigidCharacterActivate(character: *RigidCharacter) void;
+pub extern fn zjoltRigidCharacterActivate(character: *RigidCharacter) Result;
 
 pub extern fn zjoltRigidCharacterPostSimulation(character: *RigidCharacter, max_separation_distance: f32) void;
 

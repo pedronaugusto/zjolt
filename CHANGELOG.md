@@ -8,11 +8,27 @@ the Zig API or in what the build guarantees.
 
 ## [Unreleased]
 
+### Breaking
+
+- `BodyInterface.add`, `BodyInterface.activate`, `RigidCharacter.activate`,
+  `RigidCharacter.addToPhysicsSystem`, `Ragdoll.activate` and
+  `Ragdoll.addToPhysicsSystem` return an error: write `try` before them. A body
+  that is gone is `error.BodyNotFound`; one that is added twice, or activated
+  before it is added, is `error.InvalidArgument`. In C,
+  `c.body.zjoltBodyAdd`, `c.body.zjoltBodyActivate`,
+  `c.character.zjoltRigidCharacterActivate`,
+  `c.character.zjoltRigidCharacterAddToPhysicsSystem`,
+  `c.ragdoll.zjoltRagdollActivate` and
+  `c.ragdoll.zjoltRagdollAddToPhysicsSystem` return a `ZJoltResult`.
+
 ### Fixed
 
 - A call with the id of a body that is gone no longer reaches the body that has
   its slot now, and none of them writes through a freed pointer. Destroying and
   removing what is gone, and setting a property of it, do nothing.
+- A force, an impulse or a velocity on a body that is not added yet is kept
+  until it is, without waking it. A joint does nothing while one of its bodies
+  is out of the simulation.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us.
 

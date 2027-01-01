@@ -30,7 +30,7 @@ const World = fixture.World;
 /// A root joint and one child, joined by a swing-twist constraint at the
 /// midpoint between them. The smallest chain that has a parent-child
 /// relationship at all.
-const Chain = struct {
+pub const Chain = struct {
     skeleton: zjolt.Skeleton,
     settings: zjolt.RagdollSettings,
     root_shape: zjolt.Shape,
@@ -40,7 +40,7 @@ const Chain = struct {
     const child_position = zjolt.rvec3(0, 7, 0);
     const joint_position = zjolt.rvec3(0, 6.5, 0);
 
-    fn build(root_motion: zjolt.MotionType) !Chain {
+    pub fn build(root_motion: zjolt.MotionType) !Chain {
         var skeleton = try zjolt.Skeleton.init();
         errdefer skeleton.release();
         const root_index = try skeleton.addJoint("root", null);
@@ -102,7 +102,7 @@ const Chain = struct {
         };
     }
 
-    fn deinit(self: *Chain) void {
+    pub fn deinit(self: *Chain) void {
         self.settings.release();
         self.skeleton.release();
         self.root_shape.release();
@@ -147,7 +147,7 @@ test "a ragdoll added to a world settles under gravity without exploding" {
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var after_buf: [8]zjolt.BodyId = undefined;
     const after = try world.system.getBodies(&after_buf);
@@ -210,7 +210,7 @@ test "driveToPoseUsingMotors moves the pose toward the target rather than away" 
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var after_buf: [8]zjolt.BodyId = undefined;
     const after = try world.system.getBodies(&after_buf);
@@ -295,7 +295,7 @@ test "releasing a still-added ragdoll removes it before destroying its bodies" {
     // zjolt owns. `deinit` refuses while one is outstanding.
     try std.testing.expectEqual(handles_before + 1, zjolt.liveHandleCount());
 
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var after_buf: [8]zjolt.BodyId = undefined;
     const after = try world.system.getBodies(&after_buf);
@@ -349,7 +349,7 @@ test "a spawned ragdoll reports its parts, its template and where its root is" {
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     // Two parts, one constraint: the root joint has no parent to be attached
     // to, so it has no constraint of its own.
@@ -399,7 +399,7 @@ test "setGroupId moves every part into a new collision group" {
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var ids: [2]zjolt.BodyId = undefined;
     const parts = try ragdoll.getBodyIds(&ids);
@@ -600,7 +600,7 @@ fn runChain(
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var id_buf: [2]zjolt.BodyId = undefined;
     const ids = try ragdoll.getBodyIds(&id_buf);
@@ -798,7 +798,7 @@ fn launchedDistanceX(
 
     var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
     defer ragdoll.release();
-    ragdoll.addToPhysicsSystem(.activate, true);
+    try ragdoll.addToPhysicsSystem(.activate, true);
 
     var id_buf: [2]zjolt.BodyId = undefined;
     const ids = try ragdoll.getBodyIds(&id_buf);

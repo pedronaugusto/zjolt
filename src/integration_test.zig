@@ -1110,7 +1110,7 @@ test "a body created with a custom id carries exactly that id" {
     try std.testing.expectEqual(@as(zjolt.BodyId, 43), second);
     try std.testing.expect(bodies.isAdded(second));
 
-    bodies.add(id, .activate);
+    try bodies.add(id, .activate);
     try world.stepFor(0.5);
     try std.testing.expect(bodies.getPosition(id).y < 5);
 }
@@ -2772,7 +2772,7 @@ test "a mutable compound reflects a runtime edit on the next step" {
     try std.testing.expectEqual(@as(u32, 2), shelf.childCount());
     bodies.notifyShapeChanged(platform, previous_center_of_mass, false, .activate);
 
-    bodies.activate(ball);
+    try bodies.activate(ball);
     try world.stepFor(2.0);
 
     // Down to the floor, because there is nothing above it any more.
