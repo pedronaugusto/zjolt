@@ -526,7 +526,8 @@ class LockedPair {
  public:
   LockedPair(const ZJoltPhysicsSystem *system,
              const JPH::TwoBodyConstraint *constraint)
-      : bodies_{constraint->GetBody1(), constraint->GetBody2()},
+      : system_(system),
+        bodies_{constraint->GetBody1(), constraint->GetBody2()},
         ids_{bodies_[0]->GetID(), bodies_[1]->GetID()},
         lock_(system->system.GetBodyLockInterface(), ids_, 2) {}
 
@@ -543,13 +544,14 @@ class LockedPair {
             ZJOLT_RESULT_INVALID_ARGUMENT,
             "the constraint's bodies do not belong to this physics system");
       }
-      if (!zjolt::Satisfies(body, require))
-        return zjolt::RefuseBody(body, require);
+      if (!zjolt::Satisfies(system_, body, require))
+        return zjolt::RefuseBody(system_, body, require);
     }
     return ZJOLT_RESULT_OK;
   }
 
  private:
+  const ZJoltPhysicsSystem *system_;
   const JPH::Body *bodies_[2];
   JPH::BodyID ids_[2];
   JPH::BodyLockMultiWrite lock_;

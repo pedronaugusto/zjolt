@@ -787,6 +787,8 @@ ZJoltResult zjoltPhysicsSystemCreate(const ZJoltPhysicsSystemDesc *desc,
                       system->object_vs_broad_phase_filter,
                       system->object_layer_pair_filter);
 
+  system->staged.resize(desc->max_bodies);
+
   // Captured now, because clearing a combine callback later has to put
   // something back and `SetCombineFriction(nullptr)` is not it — the solver
   // calls the pointer unconditionally. Reading Jolt's own defaults out of a

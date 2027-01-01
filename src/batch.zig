@@ -56,10 +56,11 @@ pub const Batch = struct {
         ));
     }
 
-    /// Sorts and stages a batch without touching the system's own state.
-    ///
-    /// This is the half that can run on a worker thread while the simulation
-    /// steps; `finalize` is the half that cannot.
+    /// Sorts and stages a batch: the half that can run on a worker thread, or
+    /// on several, while the simulation steps; `finalize` is the half that
+    /// cannot. Until then do not move a staged body or change its shape: the
+    /// tree is built for the place it has now. `add` and `setObjectLayer`
+    /// refuse it, and destroying it takes it out of the batch.
     pub fn prepare(self: Batch, bodies: []const body_mod.BodyId) err.Error!AddBatch {
         var handle: *c.BodyAddBatch = undefined;
         try err.check(c.zjoltBodyAddBatchPrepare(
@@ -118,14 +119,19 @@ pub const Batch = struct {
     /// entry per entry in `bodies`, in the same order, allocated with
     /// `allocator` and owned by the caller; an id that does not currently
     /// name a live body gets `null` instead of failing the whole batch, the
-    /// same reasoning `destroy` uses.
+    /// same reasoning `destroy` uses. All or nothing otherwise: an error, as
+    /// for an id that is there twice, leaves every body as it was.
     pub fn unassignIds(
         self: Batch,
         allocator: std.mem.Allocator,
         bodies: []const body_mod.BodyId,
     ) err.Error![]?body_mod.UnassignedBody {
+        // Both before the call: a body without an id has no other owner than
+        // what is returned here.
         const raw = try allocator.alloc(?*c.UnassignedBody, bodies.len);
         defer allocator.free(raw);
+        const out = try allocator.alloc(?body_mod.UnassignedBody, bodies.len);
+        errdefer allocator.free(out);
 
         try err.check(c.zjoltBodyUnassignIds(
             self.handle,
@@ -134,7 +140,6 @@ pub const Batch = struct {
             raw.ptr,
         ));
 
-        const out = try allocator.alloc(?body_mod.UnassignedBody, bodies.len);
         for (raw, out) |maybe_handle, *slot| {
             slot.* = if (maybe_handle) |handle|
                 .{ .handle = handle, .owner = self.handle }

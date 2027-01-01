@@ -1581,6 +1581,8 @@ void zjoltRigidCharacterDestroy(ZJoltRigidCharacter *character) {
   Unregister(character->owner == nullptr ? nullptr
                                          : &character->owner->rigid_characters,
              character);
+  if (character->owner != nullptr)
+    zjolt::Unstage(character->owner, character->impl->GetBodyID());
   // Dropping the Ref runs Character's destructor, which destroys the body.
   character->impl = nullptr;
   zjolt::Delete(character);

@@ -44,6 +44,11 @@ the Zig API or in what the build guarantees.
 - What only a rigid or a moving body can do no longer crashes on a soft or a
   static one: it does nothing, or is an error where the call has one.
 - A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
+- Several threads may prepare batches at the same time, as the docs say. A
+  staged body that is destroyed leaves its batch, and a batch that names a body
+  twice is refused.
+- `Batch.unassignIds` that fails leaves every body with its id, where it lost
+  them.
 - A second `init`, which is refused, no longer replaces the allocator of the
   first.
 - A wheeled vehicle without a differential, the default, steps in a build with

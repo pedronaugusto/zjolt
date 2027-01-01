@@ -27,9 +27,11 @@ ZJOLT_API ZJoltResult zjoltBodyAddBatch(ZJoltPhysicsSystem *system,
                                         uint32_t count,
                                         ZJoltActivation activation);
 
-/// Stages a batch for exactly one of Finalize/Abort; until then bodies are
-/// tagged but not in the tree. Owned by the system — aborted with it if
-/// still outstanding on destroy (not counted by zjoltLiveHandleCount).
+/// Stages a batch for exactly one of Finalize/Abort. Owned by the system and
+/// aborted with it (not counted by zjoltLiveHandleCount). Any thread may call
+/// this, several at once, during a step too. Until then, do not move a staged
+/// body or change its shape; add and set-object-layer refuse it, and destroying
+/// it takes it out of the batch.
 ZJOLT_API ZJoltResult zjoltBodyAddBatchPrepare(ZJoltPhysicsSystem *system,
                                                const ZJoltBodyId *bodies,
                                                uint32_t count,
@@ -61,6 +63,7 @@ ZJOLT_API ZJoltResult zjoltBodyDestroyBatch(ZJoltPhysicsSystem *system,
 /// Bulk zjoltBodyUnassignId: writes each id's still-alive object to
 /// `out_bodies` in order (NULL if stale). Each non-NULL entry owns itself;
 /// release via zjoltUnassignedBodyAssignId or zjoltUnassignedBodyDestroy.
+/// An error, as for an id that is there twice, leaves every body as it was.
 ZJOLT_API ZJoltResult zjoltBodyUnassignIds(ZJoltPhysicsSystem *system,
                                            const ZJoltBodyId *bodies,
                                            uint32_t count,

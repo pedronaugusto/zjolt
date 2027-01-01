@@ -344,6 +344,145 @@ test "a soft body refuses what only a rigid body can do" {
 }
 
 //=============================================================================
+// Batches
+//=============================================================================
+
+test "a batch that names a body twice is refused whole" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const batch = scene.world.system.batch();
+    const ball = try scene.ball(5, .dynamic);
+    const twice = [_]zjolt.BodyId{ ball, ball };
+
+    try std.testing.expectError(error.InvalidArgument, batch.add(&twice, .activate));
+    try scene.bodies().add(ball, .activate);
+    try std.testing.expectError(error.InvalidArgument, batch.remove(&twice));
+    try std.testing.expectError(error.InvalidArgument, batch.destroy(&twice));
+    try std.testing.expectError(error.InvalidArgument, batch.unassignIds(std.testing.allocator, &twice));
+    try std.testing.expect(scene.bodies().isAdded(ball));
+    try scene.world.stepFor(0.1);
+}
+
+test "a staged body is not added or moved to another layer, and can be destroyed" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+    const batch = scene.world.system.batch();
+
+    var ids: [5]zjolt.BodyId = undefined;
+    for (&ids, 0..) |*id, i| id.* = try scene.ball(@floatFromInt(3 + 2 * i), .dynamic);
+    const staged = try batch.prepare(&ids);
+
+    try std.testing.expectError(error.InvalidArgument, bodies.add(ids[0], .activate));
+    try std.testing.expectError(error.InvalidArgument, batch.add(ids[0..1], .activate));
+    try std.testing.expectError(error.InvalidArgument, batch.prepare(ids[0..1]));
+    try std.testing.expectError(error.InvalidArgument, bodies.setObjectLayer(ids[0], Layers.static));
+    try scene.world.stepFor(0.1);
+
+    // Out of the batch by each of the ways a body goes, and its slot taken by
+    // the next one.
+    bodies.destroy(ids[1]);
+    const other = try scene.ball(20, .dynamic);
+    try std.testing.expectEqual(slotOf(ids[1]), slotOf(other));
+    bodies.destroy(ids[1]);
+    try bodies.add(other, .activate);
+    try batch.destroy(ids[2..3]);
+    const loose = try bodies.unassignId(ids[3]);
+    try loose.destroy();
+
+    try batch.finalize(staged, .activate);
+    try std.testing.expectError(error.InvalidArgument, batch.finalize(staged, .activate));
+    for (ids, [_]bool{ true, false, false, false, true }) |id, added|
+        try std.testing.expectEqual(added, bodies.isAdded(id));
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.getPosition(ids[4]).y < 11);
+    try std.testing.expect(bodies.isActive(other));
+
+    // All of a batch gone, then finalized; and aborted with one gone.
+    const last = [_]zjolt.BodyId{ try scene.ball(30, .dynamic), try scene.ball(33, .dynamic) };
+    const emptied = try batch.prepare(last[0..1]);
+    bodies.destroy(last[0]);
+    try batch.finalize(emptied, .activate);
+    const dropped = try batch.prepare(last[1..]);
+    try batch.abort(dropped);
+    try bodies.add(last[1], .activate);
+}
+
+test "several threads prepare batches while the world steps" {
+    if (@import("builtin").single_threaded) return error.SkipZigTest;
+    var scene: Scene = try .init();
+    defer scene.deinit();
+
+    // Each thread has a batch of its own for every body, all of them pending at
+    // once, and then throws them away again.
+    const each = 100;
+    const Loader = struct {
+        fn run(world: *const Scene, ids: *const [each]zjolt.BodyId, failed: *std.atomic.Value(bool)) void {
+            for (0..10) |_| load(world.world.system.batch(), ids) catch {
+                failed.store(true, .monotonic);
+                return;
+            };
+        }
+
+        fn load(batch: zjolt.Batch, ids: *const [each]zjolt.BodyId) !void {
+            var staged: [each]zjolt.AddBatch = undefined;
+            for (ids, &staged) |*id, *out| out.* = try batch.prepare(id[0..1]);
+            for (staged) |one| try batch.abort(one);
+        }
+    };
+
+    var ids: [4][each]zjolt.BodyId = undefined;
+    for (&ids, 0..) |*group, x| for (group, 0..) |*id, y| {
+        id.* = try scene.bodies().create(.{
+            .shape = scene.sphere,
+            .object_layer = Layers.moving,
+            .position = zjolt.rvec3(@floatFromInt(3 * x), @floatFromInt(3 * y), 0),
+        });
+    };
+    var failed: std.atomic.Value(bool) = .init(false);
+    var threads: [4]std.Thread = undefined;
+    for (&threads, &ids) |*thread, *group|
+        thread.* = try .spawn(.{}, Loader.run, .{ &scene, group, &failed });
+    for (0..20) |_| try scene.world.stepFor(1.0 / 60.0);
+    for (threads) |thread| thread.join();
+    try std.testing.expect(!failed.load(.monotonic));
+
+    for (&ids) |*group| try scene.world.system.batch().add(group, .activate);
+    try scene.world.stepFor(0.1);
+}
+
+test "a failed unassign leaves every body with its id" {
+    var jolt_memory: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+    try zjolt.init(.{ .allocator = jolt_memory.allocator() });
+    defer zjolt.deinit();
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    var world: World = try .init();
+    defer world.deinit();
+    const bodies = world.system.bodies();
+    const batch = world.system.batch();
+    var ids: [3]zjolt.BodyId = undefined;
+    for (&ids) |*id| id.* = try bodies.create(.{ .shape = sphere, .object_layer = Layers.moving });
+
+    // The two lists of the result, then each of the three handles. Before the
+    // handles the call takes two lists of its own from the same memory.
+    for (0..2) |allowed| {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = allowed });
+        try std.testing.expectError(error.OutOfMemory, batch.unassignIds(failing.allocator(), &ids));
+    }
+    for (2..5) |allowed| {
+        jolt_memory.fail_index = jolt_memory.alloc_index + allowed;
+        defer jolt_memory.fail_index = std.math.maxInt(usize);
+        try std.testing.expectError(error.OutOfMemory, batch.unassignIds(std.testing.allocator, &ids));
+    }
+    for (ids) |id| try bodies.setObjectLayer(id, Layers.moving);
+
+    const loose = try batch.unassignIds(std.testing.allocator, &ids);
+    defer std.testing.allocator.free(loose);
+    for (loose) |body| try body.?.destroy();
+}
+
+//=============================================================================
 // Object layers
 //=============================================================================
 

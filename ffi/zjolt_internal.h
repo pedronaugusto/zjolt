@@ -11,6 +11,7 @@
 
 #include <Jolt/Core/JobSystem.h>
 #include <Jolt/Core/Memory.h>
+#include <Jolt/Core/Mutex.h>
 #include <Jolt/Core/StreamIn.h>
 #include <Jolt/Core/StreamOut.h>
 #include <Jolt/Core/TempAllocator.h>
@@ -1878,6 +1879,17 @@ struct ZJoltPhysicsSystem {
   /// Defined in zjolt_batch.cpp.
   JPH::Array<ZJoltBodyAddBatch *> pending_batches;
 
+  /// The pending batch that each body is staged in, by the body's index, or
+  /// null. Written under `batch_mutex`, which is taken before a body's lock
+  /// and never while one is held.
+  struct Staged {
+    Staged() = default;
+    Staged(const Staged &other) : batch(other.batch.load()) {}
+    std::atomic<ZJoltBodyAddBatch *> batch{nullptr};
+  };
+  JPH::Array<Staged> staged;
+  JPH::Mutex batch_mutex;
+
   /// Every character created against this system and not yet destroyed,
   /// borrowed. Neither kind is saved by JPH::PhysicsSystem::SaveState, so
   /// zjoltPhysicsSystemSaveState reads these lists to refuse a save it was
@@ -1931,15 +1943,23 @@ enum class Require {
   Live,
   /// A live body in the simulation: ready to be removed or woken.
   LiveAndAdded,
-  /// A live body outside the simulation: ready to be added.
+  /// A live body outside the simulation and staged in no batch: ready to be
+  /// added.
   LiveAndNotAdded,
 };
 
-inline bool Satisfies(const JPH::Body *body, Require require) {
+/// Whether a batch that is prepared, and neither finalized nor aborted, holds
+/// this body.
+inline bool IsStaged(const ZJoltPhysicsSystem *system, const JPH::Body &body) {
+  return system->staged[body.GetID().GetIndex()].batch.load() != nullptr;
+}
+
+inline bool Satisfies(const ZJoltPhysicsSystem *system, const JPH::Body *body,
+                      Require require) {
   if (body == nullptr) return false;
   switch (require) {
     case Require::LiveAndNotAdded:
-      return !body->IsInBroadPhase();
+      return !body->IsInBroadPhase() && !IsStaged(system, *body);
     case Require::LiveAndAdded:
       return body->IsInBroadPhase();
     case Require::Live:
@@ -1950,15 +1970,19 @@ inline bool Satisfies(const JPH::Body *body, Require require) {
 
 /// The error for a body that does not satisfy `require`; `body` is null for an
 /// id that names none.
-inline ZJoltResult RefuseBody(const JPH::Body *body, Require require) {
+inline ZJoltResult RefuseBody(const ZJoltPhysicsSystem *system,
+                              const JPH::Body *body, Require require) {
   if (body == nullptr) {
     return SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
                     "body id does not name a live body in this system");
   }
   return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                  require == Require::LiveAndNotAdded
-                      ? "the body is already added to the system"
-                      : "the body is not added to the system");
+                  require == Require::LiveAndAdded
+                      ? "the body is not added to the system"
+                  : IsStaged(system, *body)
+                      ? "the body is in a batch that is prepared and neither "
+                        "finalized nor aborted"
+                      : "the body is already added to the system");
 }
 
 /// One body under its own lock, if it is what the call needs. `Lock` is
@@ -1969,22 +1993,26 @@ class CheckedBody {
  public:
   CheckedBody(const ZJoltPhysicsSystem *system, ZJoltBodyId id,
               Require require = Require::Live)
-      : lock_(system->system.GetBodyLockInterface(), ToJolt(id)),
+      : system_(system),
+        lock_(system->system.GetBodyLockInterface(), ToJolt(id)),
         require_(require),
-        held_(Satisfies(Found(), require)) {}
+        held_(Satisfies(system, Found(), require)) {}
 
   explicit operator bool() const { return held_; }
   auto &operator*() const { return lock_.GetBody(); }
   auto *operator->() const { return &lock_.GetBody(); }
 
   /// Why this is not the body the call needs.
-  ZJoltResult Refusal() const { return RefuseBody(Found(), require_); }
+  ZJoltResult Refusal() const {
+    return RefuseBody(system_, Found(), require_);
+  }
 
  private:
   const JPH::Body *Found() const {
     return lock_.Succeeded() ? &lock_.GetBody() : nullptr;
   }
 
+  const ZJoltPhysicsSystem *system_;
   Lock lock_;
   Require require_;
   bool held_;
@@ -2050,6 +2078,11 @@ namespace zjolt {
 /// outlived its system would leave bodies marked as being in a broad-phase
 /// layer they were never inserted into.
 void AbortPendingBatches(ZJoltPhysicsSystem *system);
+
+/// Takes a body out of the batch it is staged in, if there is one; the rest of
+/// the batch stays. Before every destroy and unassign, and never with a body
+/// lock held.
+void Unstage(ZJoltPhysicsSystem *system, const JPH::BodyID &id);
 
 }  // namespace zjolt
 

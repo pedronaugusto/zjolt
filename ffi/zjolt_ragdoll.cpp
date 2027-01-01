@@ -160,7 +160,8 @@ const JPH::Ragdoll *Impl(const ZJoltRagdoll *ragdoll) {
 class LockedParts {
  public:
   LockedParts(const ZJoltRagdoll *ragdoll, bool lock_bodies)
-      : count_(static_cast<int>(ragdoll->impl->GetBodyIDs().size())),
+      : system_(ragdoll->owner),
+        count_(static_cast<int>(ragdoll->impl->GetBodyIDs().size())),
         lock_(lock_bodies
                   ? static_cast<const JPH::BodyLockInterface &>(
                         ragdoll->owner->system.GetBodyLockInterface())
@@ -171,8 +172,8 @@ class LockedParts {
   ZJoltResult Check(zjolt::Require require) const {
     for (int i = 0; i < count_; ++i) {
       const JPH::Body *body = lock_.GetBody(i);
-      if (!zjolt::Satisfies(body, require))
-        return zjolt::RefuseBody(body, require);
+      if (!zjolt::Satisfies(system_, body, require))
+        return zjolt::RefuseBody(system_, body, require);
     }
     return ZJOLT_RESULT_OK;
   }
@@ -181,6 +182,7 @@ class LockedParts {
   JPH::Body *operator[](int i) const { return lock_.GetBody(i); }
 
  private:
+  const ZJoltPhysicsSystem *system_;
   int count_;
   JPH::BodyLockMultiWrite lock_;
 };
@@ -1741,7 +1743,9 @@ void zjoltRagdollRelease(const ZJoltRagdoll *ragdoll) {
   // phase must clear them first. Locking: a release comes from outside the
   // simulation, and there is no narrower promise about where the bodies are.
   TakeOut(handle, true);
-
+  // Dropping the Ref runs Ragdoll's destructor, which destroys the bodies.
+  for (const JPH::BodyID &id : handle->impl->GetBodyIDs())
+    zjolt::Unstage(handle->owner, id);
   handle->impl = nullptr;
   zjolt::Delete(handle);
   zjolt::HandleDestroyed();

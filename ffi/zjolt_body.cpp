@@ -211,9 +211,10 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
 
 void zjoltBodyDestroy(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return;
+  const JPH::BodyID id = zjolt::ToJolt(body);
+  zjolt::Unstage(system, id);
   const zjolt::WriteBody found(system, body);
   if (!found) return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
   JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
   iface.RemoveBody(id);  // nothing to do for a body that is not added
   iface.DestroyBody(id);
@@ -981,6 +982,8 @@ ZJoltResult zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
   if (checked != ZJOLT_RESULT_OK) return checked;
   const zjolt::WriteBody found(system, body);
   if (!found) return found.Refusal();
+  if (zjolt::IsStaged(system, *found))
+    return zjolt::RefuseBody(system, &*found, zjolt::Require::LiveAndNotAdded);
   system->system.GetBodyInterfaceNoLock().SetObjectLayer(found->GetID(),
                                                          jolt_layer);
   return ZJOLT_RESULT_OK;
@@ -1822,13 +1825,14 @@ ZJoltResult zjoltBodyUnassignId(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   ZJoltUnassignedBody *handle = zjolt::New<ZJoltUnassignedBody>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
 
+  const JPH::BodyID id = zjolt::ToJolt(body);
+  zjolt::Unstage(system, id);
   {
     const zjolt::WriteBody found(system, body);
     if (!found) {
       zjolt::Delete(handle);
       return found.Refusal();
     }
-    const JPH::BodyID id = zjolt::ToJolt(body);
     JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
     iface.RemoveBody(id);  // nothing to do for a body that is not added
     handle->body = iface.UnassignBodyID(id);

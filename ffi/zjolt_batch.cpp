@@ -9,8 +9,8 @@
 // BodyManager::ActivateBodies/DestroyBodies skip only the ALL-ONES invalid
 // id, then dereference `mBodies[index]` directly — a stale id whose slot
 // was recycled hits an assert, a freed slot hits a freelist-tagged
-// pointer. Every entry point here validates ids under a lock first, and
-// either refuses the batch or drops the id, per the header's contract.
+// pointer. Every entry point here checks the ids and acts on them under one
+// lock, and either refuses the batch or drops the id, per the header.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"
@@ -29,50 +29,68 @@
 
 struct ZJoltBodyAddBatch {
   JPH::Array<JPH::BodyID> ids;
+  /// The subtree of `ids`. Null for no ids, and after Unstage took a body out:
+  /// finalize then builds it again for those that are left.
   JPH::BodyInterface::AddState state = nullptr;
   ZJoltPhysicsSystem *owner = nullptr;
 };
 
 namespace {
 
-/// Copies `bodies` into `out`, checking each under one multi-body read lock.
-///
-/// `strict` sets what a failing id means: refuse the whole batch, or drop
-/// it. Refuse when a partial result is worse than none (half a level
-/// inserted into the broad phase); drop when the caller's list is simply
-/// older than the world, e.g. ids collected last frame.
-ZJoltResult GatherBodies(ZJoltPhysicsSystem *system, const ZJoltBodyId *bodies,
-                         uint32_t count, zjolt::Require require, bool strict,
-                         JPH::Array<JPH::BodyID> &out) {
-  out.clear();
-  if (count == 0) return ZJOLT_RESULT_OK;
+/// The bodies a batch call names, write-locked together from the check to the
+/// end of the call that acts on them, which therefore goes through
+/// GetBodyInterfaceNoLock.
+class LockedBodies {
+ public:
+  LockedBodies(ZJoltPhysicsSystem *system, const ZJoltBodyId *bodies,
+               uint32_t count)
+      : system_(system),
+        ids_(Copy(bodies, count)),
+        lock_(system->system.GetBodyLockInterface(), ids_.data(),
+              static_cast<int>(count)) {}
 
-  out.reserve(count);
-  for (uint32_t i = 0; i < count; ++i) out.push_back(zjolt::ToJolt(bodies[i]));
-
-  JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterface(), out.data(),
-                              static_cast<int>(out.size()));
-
-  size_t kept = 0;
-  for (uint32_t i = 0; i < count; ++i) {
-    const JPH::Body *body = lock.GetBody(static_cast<int>(i));
-    if (zjolt::Satisfies(body, require)) {
-      out[kept++] = out[i];
-      continue;
+  /// `strict` sets what an id that fails means: refuse the whole batch, or
+  /// leave it out. Refuse when a partial result is worse than none (half a
+  /// level inserted into the broad phase); leave out when the caller's list is
+  /// simply older than the world, e.g. ids collected last frame.
+  ZJoltResult Check(zjolt::Require require, bool strict,
+                    JPH::Array<JPH::BodyID> &out) const {
+    out.clear();
+    out.reserve(ids_.size());
+    for (size_t i = 0; i < ids_.size(); ++i) {
+      const JPH::Body *body = lock_.GetBody(static_cast<int>(i));
+      if (zjolt::Satisfies(system_, body, require))
+        out.push_back(ids_[i]);
+      else if (strict)
+        return zjolt::RefuseBody(system_, body, require);
     }
-    if (!strict) continue;
-    return zjolt::RefuseBody(body, require);
+    return ZJOLT_RESULT_OK;
   }
-  out.resize(kept);
-  return ZJOLT_RESULT_OK;
-}
+
+  /// Whether the id at `index` of the batch names a body.
+  bool IsLive(uint32_t index) const {
+    return lock_.GetBody(static_cast<int>(index)) != nullptr;
+  }
+
+ private:
+  static JPH::Array<JPH::BodyID> Copy(const ZJoltBodyId *bodies,
+                                      uint32_t count) {
+    JPH::Array<JPH::BodyID> ids;
+    ids.reserve(count);
+    for (uint32_t i = 0; i < count; ++i) ids.push_back(zjolt::ToJolt(bodies[i]));
+    return ids;
+  }
+
+  ZJoltPhysicsSystem *system_;
+  const JPH::Array<JPH::BodyID> ids_;
+  const JPH::BodyLockMultiWrite lock_;
+};
 
 /// Refuses a batch that names the same body twice.
 ///
-/// Jolt does not catch it: AddBodiesPrepare checks each id against the
-/// broad phase before inserting any, so both copies pass, and
-/// AddBodiesFinalize inserts the body twice. Sorting first makes
-/// duplicates adjacent for free — Jolt sorts by broad-phase layer anyway.
+/// Jolt does not catch it: each id passes its own check before any is acted
+/// on, and the second copy is then added, removed or destroyed again. Sorts
+/// `ids`, which Jolt does too.
 ZJoltResult RefuseDuplicates(JPH::Array<JPH::BodyID> &ids) {
   if (ids.size() < 2) return ZJOLT_RESULT_OK;
   JPH::QuickSort(ids.begin(), ids.end());
@@ -102,12 +120,41 @@ void ForgetBatch(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch) {
   }
 }
 
-/// True when `batch` was prepared on `system` and is still outstanding.
-bool OwnsBatch(const ZJoltPhysicsSystem *system,
-               const ZJoltBodyAddBatch *batch) {
+/// ZJOLT_RESULT_OK when `batch` was prepared on `system` and is still
+/// outstanding. Under `batch_mutex`, as everything that reads the list.
+ZJoltResult CheckOwned(const ZJoltPhysicsSystem *system,
+                       const ZJoltBodyAddBatch *batch) {
   for (const ZJoltBodyAddBatch *pending : system->pending_batches)
-    if (pending == batch) return true;
-  return false;
+    if (pending == batch) return ZJOLT_RESULT_OK;
+  return zjolt::SetError(
+      ZJOLT_RESULT_INVALID_ARGUMENT,
+      "that batch was not prepared on this physics system, or has already "
+      "been finalized or aborted");
+}
+
+/// Builds the subtree of a batch's ids, which Jolt also sorts here.
+void BuildState(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch) {
+  if (batch->ids.empty()) return;
+  batch->state = system->system.GetBodyInterface().AddBodiesPrepare(
+      batch->ids.data(), static_cast<int>(batch->ids.size()));
+}
+
+/// Undoes BuildState. The bodies it was built for have to be live.
+void DropState(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch) {
+  if (batch->state == nullptr) return;
+  system->system.GetBodyInterface().AddBodiesAbort(
+      batch->ids.data(), static_cast<int>(batch->ids.size()), batch->state);
+  batch->state = nullptr;
+}
+
+/// Ends the staging of every body that is still in `batch`, and the batch.
+void EndBatch(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch) {
+  for (const JPH::BodyID &id : batch->ids) {
+    ZJoltBodyAddBatch *expected = batch;
+    system->staged[id.GetIndex()].batch.compare_exchange_strong(expected,
+                                                                nullptr);
+  }
+  zjolt::Delete(batch);
 }
 
 /// The shared body of zjoltBodyAddBatchFinalize, reached from there and from
@@ -118,13 +165,18 @@ bool OwnsBatch(const ZJoltPhysicsSystem *system,
 ZJoltResult FinalizeBatch(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch,
                           int32_t raw_activation) {
   if (!zjolt::Present(system, batch)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (!OwnsBatch(system, batch)) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "that batch was not prepared on this physics system, or has already "
-        "been finalized or aborted");
-  }
+  const std::lock_guard<JPH::Mutex> staging(system->batch_mutex);
+  const ZJoltResult owned = CheckOwned(system, batch);
+  if (owned != ZJOLT_RESULT_OK) return owned;
 
+  if (batch->state == nullptr) {
+    JPH::Array<JPH::BodyID> left;
+    for (const JPH::BodyID &id : batch->ids)
+      if (system->staged[id.GetIndex()].batch.load() == batch)
+        left.push_back(id);
+    batch->ids.swap(left);
+    BuildState(system, batch);
+  }
   if (!batch->ids.empty()) {
     system->system.GetBodyInterface().AddBodiesFinalize(
         batch->ids.data(), static_cast<int>(batch->ids.size()), batch->state,
@@ -132,7 +184,7 @@ ZJoltResult FinalizeBatch(ZJoltPhysicsSystem *system, ZJoltBodyAddBatch *batch,
   }
 
   ForgetBatch(system, batch);
-  zjolt::Delete(batch);
+  EndBatch(system, batch);
   return ZJOLT_RESULT_OK;
 }
 
@@ -142,13 +194,24 @@ namespace zjolt {
 
 void AbortPendingBatches(ZJoltPhysicsSystem *system) {
   for (ZJoltBodyAddBatch *batch : system->pending_batches) {
-    if (!batch->ids.empty()) {
-      system->system.GetBodyInterface().AddBodiesAbort(
-          batch->ids.data(), static_cast<int>(batch->ids.size()), batch->state);
-    }
-    Delete(batch);
+    DropState(system, batch);
+    EndBatch(system, batch);
   }
   system->pending_batches.clear();
+}
+
+void Unstage(ZJoltPhysicsSystem *system, const JPH::BodyID &id) {
+  const uint32_t index = id.GetIndex();
+  if (index >= system->staged.size()) return;
+  std::atomic<ZJoltBodyAddBatch *> &staged = system->staged[index].batch;
+  if (staged.load() == nullptr) return;
+
+  const std::lock_guard<JPH::Mutex> staging(system->batch_mutex);
+  ZJoltBodyAddBatch *batch = staged.load();
+  // The slot may be that of a later body than the one this id named.
+  if (batch == nullptr || !ReadBody(system, ToC(id))) return;
+  DropState(system, batch);
+  staged.store(nullptr);
 }
 
 }  // namespace zjolt
@@ -171,18 +234,20 @@ ZJoltResult zjoltBodyAddBatchPrepare(ZJoltPhysicsSystem *system,
   if (batch == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
   batch->owner = system;
 
-  ZJoltResult result = GatherBodies(system, bodies, count,
-                                    zjolt::Require::LiveAndNotAdded, true, batch->ids);
-  if (result == ZJOLT_RESULT_OK) result = RefuseDuplicates(batch->ids);
-  if (result != ZJOLT_RESULT_OK) {
-    zjolt::Delete(batch);
-    return result;
+  const std::lock_guard<JPH::Mutex> staging(system->batch_mutex);
+  {
+    const LockedBodies locked(system, bodies, count);
+    ZJoltResult result = locked.Check(zjolt::Require::LiveAndNotAdded,
+                                      /*strict=*/true, batch->ids);
+    if (result == ZJOLT_RESULT_OK) result = RefuseDuplicates(batch->ids);
+    if (result != ZJOLT_RESULT_OK) {
+      zjolt::Delete(batch);
+      return result;
+    }
+    for (const JPH::BodyID &id : batch->ids)
+      system->staged[id.GetIndex()].batch.store(batch);
   }
-
-  if (!batch->ids.empty()) {
-    batch->state = system->system.GetBodyInterface().AddBodiesPrepare(
-        batch->ids.data(), static_cast<int>(batch->ids.size()));
-  }
+  BuildState(system, batch);
 
   system->pending_batches.push_back(batch);
   *out = batch;
@@ -202,20 +267,13 @@ ZJoltResult zjoltBodyAddBatchAbort(ZJoltPhysicsSystem *system,
                                    ZJoltBodyAddBatch *batch) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, batch)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (!OwnsBatch(system, batch)) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "that batch was not prepared on this physics system, or has already "
-        "been finalized or aborted");
-  }
+  const std::lock_guard<JPH::Mutex> staging(system->batch_mutex);
+  const ZJoltResult owned = CheckOwned(system, batch);
+  if (owned != ZJOLT_RESULT_OK) return owned;
 
-  if (!batch->ids.empty()) {
-    system->system.GetBodyInterface().AddBodiesAbort(
-        batch->ids.data(), static_cast<int>(batch->ids.size()), batch->state);
-  }
-
+  DropState(system, batch);
   ForgetBatch(system, batch);
-  zjolt::Delete(batch);
+  EndBatch(system, batch);
   return ZJOLT_RESULT_OK;
 }
 
@@ -247,14 +305,15 @@ ZJoltResult zjoltBodyRemoveBatch(ZJoltPhysicsSystem *system,
 
   // Jolt shuffles the array it is given; this one is ours, so the caller's is
   // untouched and may have been a temporary.
+  const LockedBodies locked(system, bodies, count);
   JPH::Array<JPH::BodyID> ids;
-  const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, true, ids);
-  if (gathered != ZJOLT_RESULT_OK) return gathered;
-  if (ids.empty()) return ZJOLT_RESULT_OK;
+  ZJoltResult checked =
+      locked.Check(zjolt::Require::LiveAndAdded, /*strict=*/true, ids);
+  if (checked == ZJOLT_RESULT_OK) checked = RefuseDuplicates(ids);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
-  system->system.GetBodyInterface().RemoveBodies(ids.data(),
-                                                 static_cast<int>(ids.size()));
+  system->system.GetBodyInterfaceNoLock().RemoveBodies(
+      ids.data(), static_cast<int>(ids.size()));
   return ZJOLT_RESULT_OK;
 }
 
@@ -265,15 +324,15 @@ ZJoltResult zjoltBodyDestroyBatch(ZJoltPhysicsSystem *system,
   if (count != 0 && !zjolt::Present(bodies))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  for (uint32_t i = 0; i < count; ++i)
+    zjolt::Unstage(system, zjolt::ToJolt(bodies[i]));
+
   // Ids that no longer name a body are dropped rather than refused: a list
   // built last frame outliving one of its bodies is ordinary, and a destroy
   // that refuses the whole set over it would leave the rest alive.
+  const LockedBodies locked(system, bodies, count);
   JPH::Array<JPH::BodyID> live;
-  const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, zjolt::Require::Live, false, live);
-  if (gathered != ZJOLT_RESULT_OK) return gathered;
-  if (live.empty()) return ZJOLT_RESULT_OK;
-
+  locked.Check(zjolt::Require::Live, /*strict=*/false, live);
   const ZJoltResult duplicated = RefuseDuplicates(live);
   if (duplicated != ZJOLT_RESULT_OK) return duplicated;
 
@@ -281,21 +340,10 @@ ZJoltResult zjoltBodyDestroyBatch(ZJoltPhysicsSystem *system,
   // and inactive, so anything still added has to be removed first. Splitting
   // the set is cheaper than removing them one at a time.
   JPH::Array<JPH::BodyID> added;
-  {
-    JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterface(),
-                                live.data(), static_cast<int>(live.size()));
-    for (size_t i = 0; i < live.size(); ++i) {
-      const JPH::Body *body = lock.GetBody(static_cast<int>(i));
-      if (body != nullptr && body->IsInBroadPhase()) added.push_back(live[i]);
-    }
-  }
-  if (!added.empty()) {
-    system->system.GetBodyInterface().RemoveBodies(
-        added.data(), static_cast<int>(added.size()));
-  }
-
-  system->system.GetBodyInterface().DestroyBodies(
-      live.data(), static_cast<int>(live.size()));
+  locked.Check(zjolt::Require::LiveAndAdded, /*strict=*/false, added);
+  JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
+  iface.RemoveBodies(added.data(), static_cast<int>(added.size()));
+  iface.DestroyBodies(live.data(), static_cast<int>(live.size()));
   return ZJOLT_RESULT_OK;
 }
 
@@ -309,42 +357,36 @@ ZJoltResult zjoltBodyUnassignIds(ZJoltPhysicsSystem *system,
   for (uint32_t i = 0; i < count; ++i) out_bodies[i] = nullptr;
   if (count == 0) return ZJOLT_RESULT_OK;
 
-  JPH::Array<JPH::BodyID> ids;
-  ids.reserve(count);
-  for (uint32_t i = 0; i < count; ++i) ids.push_back(zjolt::ToJolt(bodies[i]));
+  for (uint32_t i = 0; i < count; ++i)
+    zjolt::Unstage(system, zjolt::ToJolt(bodies[i]));
 
-  // Liveness is checked under one multi-body read lock -- bounds- and
-  // generation-checked -- before any id reaches BodyManager::RemoveBodies,
-  // which (via UnassignBodyID) indexes its table directly, the same hazard
-  // this file already documents for the other plural body calls.
-  JPH::Array<bool> live(count, false);
-  {
-    JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterface(),
-                                ids.data(), static_cast<int>(count));
-    for (uint32_t i = 0; i < count; ++i)
-      live[i] = lock.GetBody(static_cast<int>(i)) != nullptr;
+  const LockedBodies locked(system, bodies, count);
+  JPH::Array<JPH::BodyID> live;
+  locked.Check(zjolt::Require::Live, /*strict=*/false, live);
+  const ZJoltResult duplicated = RefuseDuplicates(live);
+  if (duplicated != ZJOLT_RESULT_OK) return duplicated;
+
+  // Every handle before the first body: a body without an id has no other
+  // owner than its handle, so there is no way back from half of them.
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!locked.IsLive(i)) continue;
+    out_bodies[i] = zjolt::New<ZJoltUnassignedBody>();
+    if (out_bodies[i] != nullptr) continue;
+    for (uint32_t made = 0; made < i; ++made) {
+      zjolt::Delete(out_bodies[made]);
+      out_bodies[made] = nullptr;
+    }
+    return ZJOLT_RESULT_OUT_OF_MEMORY;
   }
 
-  JPH::BodyInterface &iface = system->system.GetBodyInterface();
+  JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
   for (uint32_t i = 0; i < count; ++i) {
-    if (!live[i]) continue;
-
-    ZJoltUnassignedBody *handle = zjolt::New<ZJoltUnassignedBody>();
-    if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
-
-    if (iface.IsAdded(ids[i])) iface.RemoveBody(ids[i]);
-    JPH::Body *unassigned = iface.UnassignBodyID(ids[i]);
-    if (unassigned == nullptr) {
-      // Lost a race with a concurrent destroy since the check above; leave
-      // this slot NULL rather than fail bodies already handed back.
-      zjolt::Delete(handle);
-      continue;
-    }
-
-    handle->body = unassigned;
-    handle->owner = system;
+    if (out_bodies[i] == nullptr) continue;
+    const JPH::BodyID id = zjolt::ToJolt(bodies[i]);
+    iface.RemoveBody(id);  // nothing to do for a body that is not added
+    out_bodies[i]->body = iface.UnassignBodyID(id);
+    out_bodies[i]->owner = system;
     zjolt::HandleCreated();
-    out_bodies[i] = handle;
   }
   return ZJOLT_RESULT_OK;
 }
@@ -360,13 +402,10 @@ ZJoltResult zjoltBodyActivateBatch(ZJoltPhysicsSystem *system,
   if (count != 0 && !zjolt::Present(bodies))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const LockedBodies locked(system, bodies, count);
   JPH::Array<JPH::BodyID> ids;
-  const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, false, ids);
-  if (gathered != ZJOLT_RESULT_OK) return gathered;
-  if (ids.empty()) return ZJOLT_RESULT_OK;
-
-  system->system.GetBodyInterface().ActivateBodies(
+  locked.Check(zjolt::Require::LiveAndAdded, /*strict=*/false, ids);
+  system->system.GetBodyInterfaceNoLock().ActivateBodies(
       ids.data(), static_cast<int>(ids.size()));
   return ZJOLT_RESULT_OK;
 }
@@ -379,13 +418,10 @@ ZJoltResult zjoltBodyDeactivateBatch(ZJoltPhysicsSystem *system,
   if (count != 0 && !zjolt::Present(bodies))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const LockedBodies locked(system, bodies, count);
   JPH::Array<JPH::BodyID> ids;
-  const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, false, ids);
-  if (gathered != ZJOLT_RESULT_OK) return gathered;
-  if (ids.empty()) return ZJOLT_RESULT_OK;
-
-  system->system.GetBodyInterface().DeactivateBodies(
+  locked.Check(zjolt::Require::LiveAndAdded, /*strict=*/false, ids);
+  system->system.GetBodyInterfaceNoLock().DeactivateBodies(
       ids.data(), static_cast<int>(ids.size()));
   return ZJOLT_RESULT_OK;
 }
