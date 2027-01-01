@@ -605,12 +605,17 @@ typedef struct ZJoltBodyAddBatch ZJoltBodyAddBatch;
 // ADDITIONAL constructor — why ZJoltJobSystem stayed opaque.
 //===----------------------------------------------------------------------===//
 
-/// Jolt's own recommended sizing for a physics job system.
+/// Jolt's own recommended sizing for a physics job system. Each world that
+/// steps at the same time takes one barrier, and at most 12 jobs and 12 more
+/// for each thread for each of its collision steps. A step that does not get
+/// what it takes is refused, and may be tried again when another has ended.
 #define ZJOLT_MAX_PHYSICS_JOBS 2048
 #define ZJOLT_MAX_PHYSICS_BARRIERS 8
 
 /// `num_threads` of -1 means one worker per hardware thread minus the calling
-/// thread.
+/// thread. `max_jobs` is rounded up to a power of two. The pool keeps one job for
+/// itself, and the smallest step takes 17 and 4 for each thread, the calling one
+/// included: fewer are refused.
 ZJOLT_API ZJoltResult zjoltJobSystemCreateThreadPool(uint32_t max_jobs,
                                                      uint32_t max_barriers,
                                                      int32_t num_threads,
@@ -641,7 +646,8 @@ ZJOLT_API ZJoltResult zjoltJobSystemSetNumThreads(ZJoltJobSystem *job_system,
                                                   int32_t num_threads);
 
 /// Runs every job on the calling thread. Slower, but makes a step reproducible
-/// without pinning a thread count — which is what the tests use.
+/// without pinning a thread count — which is what the tests use. `max_jobs` is
+/// rounded up to a power of two, and refused below 17.
 ZJOLT_API ZJoltResult zjoltJobSystemCreateSingleThreaded(uint32_t max_jobs,
                                                          ZJoltJobSystem **out);
 

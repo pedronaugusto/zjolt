@@ -14,6 +14,10 @@
 #include <Jolt/Physics/IslandBuilder.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsStepListener.h>
+#include <Jolt/Physics/PhysicsUpdateContext.h>
+
+#include <algorithm>
+#include <mutex>
 
 /// A standalone JPH::IslandBuilder a host drives itself; see the section
 /// comment in zjolt_system.h. `initialized`/`finalized` track what Jolt's own
@@ -564,11 +568,73 @@ ZJoltResult ValidateHostTempAllocator(const ZJoltTempAllocator *temp_allocator) 
   return ZJOLT_RESULT_OK;
 }
 
+/// The jobs and the barrier of one step, held for as long as it runs.
+class StepReservation {
+ public:
+  StepReservation(const ZJoltPhysicsSystem *system, uint32_t collision_steps,
+                  ZJoltJobSystem *job_system)
+      : job_system_(job_system) {
+    const auto concurrency = static_cast<uint32_t>(
+        std::min(job_system->impl->GetMaxConcurrency(),
+                 JPH::PhysicsUpdateContext::cMaxConcurrency));
+    uint64_t each = static_cast<uint32_t>(
+        system->system.GetNumJobsPerCollisionStep(
+            static_cast<int>(concurrency)));
+    if (system->has_soft_bodies.load()) each += 2 * concurrency + 1;
+    // The collision steps run one after the other, but for what one adds while
+    // it runs: jobs for fast bodies, and to find collisions.
+    const uint64_t jobs = collision_steps * each + 2 * concurrency;
+    if (jobs > JPH::cMaxPhysicsJobs) {
+      refusal_ = "collision_steps takes more jobs than the 2048 that one step "
+                 "can have";
+      return;
+    }
+
+    const std::lock_guard<JPH::Mutex> lock(job_system->mutex);
+    if (jobs > job_system->max_jobs - job_system->jobs_taken) {
+      refusal_ = "max_jobs of the job system is too low for this step and the "
+                 "other worlds that step on it now";
+      return;
+    }
+    if (job_system->barriers_taken == job_system->max_barriers) {
+      refusal_ = "max_barriers of the job system is lower than the number of "
+                 "worlds that step on it at the same time";
+      return;
+    }
+    jobs_ = static_cast<uint32_t>(jobs);
+    job_system->jobs_taken += jobs_;
+    ++job_system->barriers_taken;
+  }
+
+  ~StepReservation() {
+    if (refusal_ != nullptr) return;
+    const std::lock_guard<JPH::Mutex> lock(job_system_->mutex);
+    job_system_->jobs_taken -= jobs_;
+    --job_system_->barriers_taken;
+  }
+
+  StepReservation(const StepReservation &) = delete;
+  StepReservation &operator=(const StepReservation &) = delete;
+
+  /// Why the step cannot run, or null.
+  const char *refusal() const { return refusal_; }
+
+ private:
+  ZJoltJobSystem *job_system_;
+  uint32_t jobs_ = 0;
+  const char *refusal_ = nullptr;
+};
+
 /// The step itself, once the scratch it runs on is settled -- a system's own
 /// or one supplied for this call.
 ZJoltResult RunStep(ZJoltPhysicsSystem *system, float delta_time,
                     int32_t collision_steps, JPH::TempAllocator &temp,
                     ZJoltJobSystem *job_system, uint32_t *out_error) {
+  const StepReservation reservation(
+      system, static_cast<uint32_t>(collision_steps), job_system);
+  if (reservation.refusal() != nullptr)
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           reservation.refusal());
   const JPH::EPhysicsUpdateError error =
       system->system.Update(delta_time, collision_steps, &temp,
                             job_system->impl);

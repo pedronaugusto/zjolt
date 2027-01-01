@@ -449,6 +449,7 @@ ZJoltResult zjoltSceneCreateBodies(const ZJoltScene *scene,
     if (checked != ZJOLT_RESULT_OK) return checked;
   }
 
+  if (jolt->GetNumSoftBodies() > 0) system->has_soft_bodies.store(true);
   if (!jolt->CreateBodies(&system->system)) {
     return zjolt::SetError(
         ZJOLT_RESULT_OUT_OF_MEMORY,

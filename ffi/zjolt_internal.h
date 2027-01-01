@@ -1631,6 +1631,16 @@ struct ZJoltJobSystem {
   JPH::JobSystem *impl;
   void (*destroy)(JPH::JobSystem *impl);
   ZJoltJobSystemKind kind;
+
+  /// What it can hold at once. A kind that has no such limit says UINT32_MAX.
+  uint32_t max_jobs = UINT32_MAX;
+  uint32_t max_barriers = UINT32_MAX;
+  /// What the steps that run now took of it, under `mutex`. Jolt waits for
+  /// ever on a job system that is out of jobs, and writes through a null
+  /// pointer on one that is out of barriers, so a step asks here first.
+  uint32_t jobs_taken = 0;
+  uint32_t barriers_taken = 0;
+  JPH::Mutex mutex;
 };
 
 /// Forwards Jolt's three broad-phase questions to the host's C callbacks.
@@ -1889,6 +1899,9 @@ struct ZJoltPhysicsSystem {
   };
   JPH::Array<Staged> staged;
   JPH::Mutex batch_mutex;
+
+  /// Whether a soft body was ever created here. A step then takes more jobs.
+  std::atomic<bool> has_soft_bodies{false};
 
   /// Every character created against this system and not yet destroyed,
   /// borrowed. Neither kind is saved by JPH::PhysicsSystem::SaveState, so

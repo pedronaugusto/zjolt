@@ -32,6 +32,10 @@ the Zig API or in what the build guarantees.
   ragdoll or the bodies of a scene are made. In C,
   `c.body.zjoltBodySetObjectLayer` and `c.character.zjoltRigidCharacterSetLayer`
   return a `ZJoltResult`.
+- `JobSystem.initThreadPool` and `JobSystem.initSingleThreaded` refuse a
+  `max_jobs` that no step fits in, and a step that does not get its jobs and a
+  barrier is `error.InvalidArgument`. Give `max_barriers` of at least the number
+  of worlds that step at the same time; the README says how many jobs they take.
 
 ### Fixed
 
@@ -53,6 +57,10 @@ the Zig API or in what the build guarantees.
   first.
 - A wheeled vehicle without a differential, the default, steps in a build with
   assertions.
+- More worlds on one job system than it has barriers for are an error, where
+  they could wait for ever.
+- A `max_jobs` that is not a power of two is rounded up to one. Jolt mixed the
+  jobs of such a job system up.
 - An assertion that trips with no `assert_failed` hook prints itself, its file
   and its line to stderr before the process ends.
 - Adding and removing a constraint takes constant time. With 8000 of them each

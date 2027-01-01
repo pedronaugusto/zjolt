@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 09:57:12 +0000
+Subject: [PATCH] PhysicsSystem: the number of jobs of an update can be asked
+
+Update works out how many jobs it creates from what is in the world, and a job
+system that is too small for them waits for ever. The count is now a function,
+so that a caller can compare it with the job system before the update.
+---
+ Jolt/Physics/PhysicsSystem.cpp | 73 ++++++++++++++++++++++++----------
+ Jolt/Physics/PhysicsSystem.h   | 17 ++++++++
+ 2 files changed, 68 insertions(+), 22 deletions(-)
+
+diff --git a/Jolt/Physics/PhysicsSystem.cpp b/Jolt/Physics/PhysicsSystem.cpp
+index 34dd307..bc12419 100644
+--- a/Jolt/Physics/PhysicsSystem.cpp
++++ b/Jolt/Physics/PhysicsSystem.cpp
+@@ -173,6 +173,49 @@ void PhysicsSystem::GatherIslandStats()
+ }
+ #endif // JPH_TRACK_SIMULATION_STATS
+ 
++PhysicsSystem::JobCounts PhysicsSystem::GetJobCounts(int inMaxConcurrency) const
++{
++	JobCounts counts;
++	int num_active_rigid_bodies = (int)mBodyManager.GetNumActiveBodies(EBodyType::RigidBody);
++
++	// Calculate how many step listener jobs we spawn
++	counts.mStepListener = mStepListeners.empty()? 0 : max(1, min((int)mStepListeners.size() / mPhysicsSettings.mStepListenersBatchSize / mPhysicsSettings.mStepListenerBatchesPerJob, inMaxConcurrency));
++
++	// Number of gravity jobs depends on the amount of active bodies.
++	// Launch max 1 job per batch of active bodies
++	// Leave 1 thread for update broadphase prepare and 1 for determine active constraints
++	counts.mApplyGravity = max(1, min((num_active_rigid_bodies + cApplyGravityBatchSize - 1) / cApplyGravityBatchSize, inMaxConcurrency - 2));
++
++	// Number of determine active constraints jobs to run depends on number of constraints.
++	// Leave 1 thread for update broadphase prepare and 1 for apply gravity
++	counts.mDetermineActiveConstraints = max(1, min(((int)mConstraintManager.GetNumConstraints() + cDetermineActiveConstraintsBatchSize - 1) / cDetermineActiveConstraintsBatchSize, inMaxConcurrency - 2));
++
++	// Number of setup velocity constraints jobs to run depends on number of constraints.
++	counts.mSetupVelocityConstraints = max(1, min(((int)mConstraintManager.GetNumConstraints() + cSetupVelocityConstraintsBatchSize - 1) / cSetupVelocityConstraintsBatchSize, inMaxConcurrency));
++
++	// Number of find collisions jobs to run depends on number of active bodies.
++	// Note that when we have more than 1 thread, we always spawn at least 2 find collisions jobs so that the first job can wait for build islands from constraints
++	// (which may activate additional bodies that need to be processed) while the second job can start processing collision work.
++	counts.mFindCollisions = max(inMaxConcurrency == 1? 1 : 2, min((num_active_rigid_bodies + cActiveBodiesBatchSize - 1) / cActiveBodiesBatchSize, inMaxConcurrency));
++
++	// Number of integrate velocity jobs depends on number of active bodies.
++	counts.mIntegrateVelocity = max(1, min((num_active_rigid_bodies + cIntegrateVelocityBatchSize - 1) / cIntegrateVelocityBatchSize, inMaxConcurrency));
++
++	return counts;
++}
++
++int PhysicsSystem::GetNumJobsPerCollisionStep(int inMaxConcurrency) const
++{
++	// Update broadphase prepare and finalize, build islands from constraints, finalize islands, contact removed callbacks, body set island index,
++	// start next step, pre and post integrate velocity, resolve CCD contacts, soft body prepare
++	constexpr int cNumSingleJobs = 11;
++
++	// Solve velocity constraints, solve position constraints
++	const JobCounts counts = GetJobCounts(inMaxConcurrency);
++	return cNumSingleJobs + 2 * inMaxConcurrency
++		+ counts.mStepListener + counts.mApplyGravity + counts.mDetermineActiveConstraints + counts.mSetupVelocityConstraints + counts.mFindCollisions + counts.mIntegrateVelocity;
++}
++
+ EPhysicsUpdateError PhysicsSystem::Update(float inDeltaTime, int inCollisionSteps, TempAllocator *inTempAllocator, JobSystem *inJobSystem)
+ {
+ 	JPH_PROFILE_FUNCTION();
+@@ -249,28 +292,14 @@ EPhysicsUpdateError PhysicsSystem::Update(float inDeltaTime, int inCollisionStep
+ 	// Get max number of concurrent jobs
+ 	int max_concurrency = context.GetMaxConcurrency();
+ 
+-	// Calculate how many step listener jobs we spawn
+-	int num_step_listener_jobs = mStepListeners.empty()? 0 : max(1, min((int)mStepListeners.size() / mPhysicsSettings.mStepListenersBatchSize / mPhysicsSettings.mStepListenerBatchesPerJob, max_concurrency));
+-
+-	// Number of gravity jobs depends on the amount of active bodies.
+-	// Launch max 1 job per batch of active bodies
+-	// Leave 1 thread for update broadphase prepare and 1 for determine active constraints
+-	int num_apply_gravity_jobs = max(1, min(((int)num_active_rigid_bodies + cApplyGravityBatchSize - 1) / cApplyGravityBatchSize, max_concurrency - 2));
+-
+-	// Number of determine active constraints jobs to run depends on number of constraints.
+-	// Leave 1 thread for update broadphase prepare and 1 for apply gravity
+-	int num_determine_active_constraints_jobs = max(1, min(((int)mConstraintManager.GetNumConstraints() + cDetermineActiveConstraintsBatchSize - 1) / cDetermineActiveConstraintsBatchSize, max_concurrency - 2));
+-
+-	// Number of setup velocity constraints jobs to run depends on number of constraints.
+-	int num_setup_velocity_constraints_jobs = max(1, min(((int)mConstraintManager.GetNumConstraints() + cSetupVelocityConstraintsBatchSize - 1) / cSetupVelocityConstraintsBatchSize, max_concurrency));
+-
+-	// Number of find collisions jobs to run depends on number of active bodies.
+-	// Note that when we have more than 1 thread, we always spawn at least 2 find collisions jobs so that the first job can wait for build islands from constraints
+-	// (which may activate additional bodies that need to be processed) while the second job can start processing collision work.
+-	int num_find_collisions_jobs = max(max_concurrency == 1? 1 : 2, min(((int)num_active_rigid_bodies + cActiveBodiesBatchSize - 1) / cActiveBodiesBatchSize, max_concurrency));
+-
+-	// Number of integrate velocity jobs depends on number of active bodies.
+-	int num_integrate_velocity_jobs = max(1, min(((int)num_active_rigid_bodies + cIntegrateVelocityBatchSize - 1) / cIntegrateVelocityBatchSize, max_concurrency));
++	// Calculate how many jobs of each kind we spawn
++	const JobCounts job_counts = GetJobCounts(max_concurrency);
++	int num_step_listener_jobs = job_counts.mStepListener;
++	int num_apply_gravity_jobs = job_counts.mApplyGravity;
++	int num_determine_active_constraints_jobs = job_counts.mDetermineActiveConstraints;
++	int num_setup_velocity_constraints_jobs = job_counts.mSetupVelocityConstraints;
++	int num_find_collisions_jobs = job_counts.mFindCollisions;
++	int num_integrate_velocity_jobs = job_counts.mIntegrateVelocity;
+ 
+ 	{
+ 		JPH_PROFILE("Build Jobs");
+diff --git a/Jolt/Physics/PhysicsSystem.h b/Jolt/Physics/PhysicsSystem.h
+index 4e132aa..96b376f 100644
+--- a/Jolt/Physics/PhysicsSystem.h
++++ b/Jolt/Physics/PhysicsSystem.h
+@@ -164,6 +164,11 @@ public:
+ 	/// and data to solve the contacts between bodies. At the end of the Update call, all allocated memory will have been freed.
+ 	EPhysicsUpdateError			Update(float inDeltaTime, int inCollisionSteps, TempAllocator *inTempAllocator, JobSystem *inJobSystem);
+ 
++	/// The number of jobs that Update creates for each collision step before it waits for any, for a job system with inMaxConcurrency (at most PhysicsUpdateContext::cMaxConcurrency).
++	/// While it runs, a collision step adds at most inMaxConcurrency jobs for CCD, as many again to find collisions, and 2 * inMaxConcurrency + 1 when there are active soft bodies.
++	/// Update takes at most cMaxPhysicsJobs, and a job system that cannot hold its jobs stalls or asserts.
++	int							GetNumJobsPerCollisionStep(int inMaxConcurrency) const;
++
+ 	/// Saving state for replay
+ 	void						SaveState(StateRecorder &inStream, EStateRecorderState inState = EStateRecorderState::All, const StateRecorderFilter *inFilter = nullptr) const;
+ 
+@@ -333,6 +338,18 @@ private:
+ 	/// Number of contacts that need to be queued before another narrow phase job is started
+ 	static constexpr int		cNarrowPhaseBatchSize = 16;
+ 
++	/// The number of jobs of a collision step that depend on what is in the world
++	struct JobCounts
++	{
++		int						mStepListener;
++		int						mApplyGravity;
++		int						mDetermineActiveConstraints;
++		int						mSetupVelocityConstraints;
++		int						mFindCollisions;
++		int						mIntegrateVelocity;
++	};
++	JobCounts					GetJobCounts(int inMaxConcurrency) const;
++
+ 	/// Number of continuous collision shape casts that need to be queued before another job is started
+ 	static constexpr int		cNumCCDBodiesPerJob = 4;
+ 

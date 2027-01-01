@@ -29,7 +29,15 @@ pub const JobSystem = struct {
     handle: *c.JobSystem,
 
     pub const Options = struct {
+        /// Rounded up to a power of two, and shared by all worlds that step on
+        /// this at the same time. Each takes, for each of its collision steps,
+        /// at most 12 jobs and 12 more for each thread, the calling one
+        /// included. A step that does not get its jobs is
+        /// `error.InvalidArgument`, and so is a pool with fewer than 18 and 4
+        /// for each thread.
         max_jobs: u32 = c.max_physics_jobs,
+        /// How many worlds may step on this at the same time. One more than
+        /// that is `error.InvalidArgument` from its `step`.
         max_barriers: u32 = c.max_physics_barriers,
         /// -1 means one worker per hardware thread minus the calling thread.
         num_threads: i32 = -1,
@@ -77,7 +85,8 @@ pub const JobSystem = struct {
 
     /// Runs every job on the calling thread. Slower, but it makes a step
     /// reproducible without pinning a thread count — which is what the tests
-    /// use, and what a deterministic replay would want.
+    /// use, and what a deterministic replay would want. `max_jobs` is
+    /// rounded up to a power of two, and refused below 17.
     pub fn initSingleThreaded(max_jobs: u32) err.Error!JobSystem {
         var handle: *c.JobSystem = undefined;
         try err.check(c.zjoltJobSystemCreateSingleThreaded(max_jobs, &handle));

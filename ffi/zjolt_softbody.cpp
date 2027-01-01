@@ -1054,6 +1054,7 @@ ZJoltResult zjoltSoftBodyCreate(ZJoltPhysicsSystem *system,
 
   // CreateSoftBody, not CreateBody -- see the note at the top of
   // zjolt_softbody.h for how the two differ.
+  system->has_soft_bodies.store(true);
   JPH::Body *body = system->system.GetBodyInterface().CreateSoftBody(settings);
   if (body == nullptr) {
     return zjolt::SetError(
@@ -1101,6 +1102,7 @@ ZJoltResult zjoltSoftBodyCreateWithId(ZJoltPhysicsSystem *system,
   const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
+  system->has_soft_bodies.store(true);
   JPH::Body *body = system->system.GetBodyInterface().CreateSoftBodyWithID(
       zjolt::ToJolt(id), settings);
   if (body == nullptr) {

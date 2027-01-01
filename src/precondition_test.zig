@@ -5,6 +5,7 @@
 //! Here each is a returned error or nothing at all, as its entry point says.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const zjolt = @import("zjolt.zig");
 const fixture = @import("integration_test.zig");
 const constraint = @import("constraint.zig");
@@ -409,7 +410,7 @@ test "a staged body is not added or moved to another layer, and can be destroyed
 }
 
 test "several threads prepare batches while the world steps" {
-    if (@import("builtin").single_threaded) return error.SkipZigTest;
+    if (builtin.single_threaded) return error.SkipZigTest;
     var scene: Scene = try .init();
     defer scene.deinit();
 
@@ -572,3 +573,149 @@ const OneLayer = struct {
         return 1;
     }
 };
+
+//=============================================================================
+// Job systems
+//=============================================================================
+
+/// Says it has `threads` of them, and runs each job where it is queued.
+const CountedJobs = struct {
+    threads: u32,
+    count: u32 = 0,
+
+    pub fn getMaxConcurrency(self: *CountedJobs) u32 {
+        return self.threads;
+    }
+
+    pub fn queueJob(self: *CountedJobs, job: zjolt.JobSystem.Job) void {
+        self.count += 1;
+        job.run();
+        job.release();
+    }
+
+    pub fn queueJobs(self: *CountedJobs, jobs: []const zjolt.JobSystem.Job) void {
+        for (jobs) |job| self.queueJob(job);
+    }
+};
+
+/// Balls far enough apart to fall alone, many enough to take every kind of job
+/// as often as it can be taken, and fast enough to be cast.
+fn fillWithBalls(scene: *const Scene) !void {
+    for (0..900) |i| {
+        _ = try scene.bodies().createAndAdd(.{
+            .shape = scene.sphere,
+            .object_layer = Layers.moving,
+            .position = zjolt.rvec3(@floatFromInt(i % 30), 1, @floatFromInt(i / 30)),
+            .linear_velocity = zjolt.vec3(0, -200, 0),
+            .motion_quality = .linear_cast,
+        }, .activate);
+    }
+}
+
+test "a job system that no step fits is refused where it is made" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const refused = error.InvalidArgument;
+
+    for ([_]u32{ 0, 1, 16, (1 << 31) + 1, std.math.maxInt(u32) }) |max_jobs|
+        try std.testing.expectError(refused, zjolt.JobSystem.initSingleThreaded(max_jobs));
+    try std.testing.expectError(refused, zjolt.JobSystem.initThreadPool(.{ .max_jobs = 8, .num_threads = 2 }));
+    try std.testing.expectError(refused, zjolt.JobSystem.initThreadPool(.{ .max_barriers = 0 }));
+
+    const pool = try zjolt.JobSystem.initThreadPool(.{ .max_jobs = 32, .num_threads = 2 });
+    defer pool.deinit();
+    try std.testing.expectError(refused, pool.setNumThreads(3));
+    try pool.setNumThreads(1);
+}
+
+test "a number of jobs that is no power of two is rounded up to one" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    try fillWithBalls(&scene);
+
+    // Jolt finds a job by the bits of its index, and 33 of them mix it up. The
+    // step takes more than that, and no more than the 64 there are.
+    const single = try zjolt.JobSystem.initSingleThreaded(33);
+    defer single.deinit();
+    const pool = try zjolt.JobSystem.initThreadPool(.{ .max_jobs = 33, .num_threads = 2 });
+    defer pool.deinit();
+    for ([_]zjolt.JobSystem{ single, pool }) |jobs| {
+        for (0..10) |_| _ = try scene.world.system.step(1.0 / 60.0, 1, jobs);
+    }
+}
+
+test "a step that its job system has too few jobs for is refused" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+
+    const few = try zjolt.JobSystem.initThreadPool(.{ .max_jobs = 32, .num_threads = 2 });
+    defer few.deinit();
+    const enough = try zjolt.JobSystem.initThreadPool(.{ .max_jobs = 64, .num_threads = 2 });
+    defer enough.deinit();
+
+    // What is in the world decides how many jobs a step has.
+    _ = try system.step(1.0 / 60.0, 1, few);
+    try fillWithBalls(&scene);
+    try std.testing.expectError(error.InvalidArgument, system.step(1.0 / 60.0, 1, few));
+    for (0..10) |_| _ = try system.step(1.0 / 60.0, 1, enough);
+
+    try std.testing.expectError(error.InvalidArgument, system.step(1.0 / 60.0, 3, enough));
+    try std.testing.expectError(error.InvalidArgument, system.step(1.0 / 60.0, 1000, scene.world.jobs));
+}
+
+test "a collision step takes no more jobs than the docs say" {
+    for ([_]u32{ 0, 1, 2, 4, 32 }) |threads| {
+        var scene: Scene = try .init();
+        defer scene.deinit();
+        try fillWithBalls(&scene);
+
+        var counted: CountedJobs = .{ .threads = threads };
+        const jobs = try zjolt.JobSystem.initHost(CountedJobs, &counted, 1);
+        defer jobs.deinit();
+        for (0..10) |_| {
+            counted.count = 0;
+            _ = try scene.world.system.step(1.0 / 60.0, 1, jobs);
+            try std.testing.expect(counted.count > 0);
+            try std.testing.expect(counted.count <= 12 + 12 * @max(threads, 1));
+        }
+    }
+}
+
+test "more worlds than barriers step or are refused, and none hangs" {
+    if (builtin.single_threaded) return error.SkipZigTest;
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const jobs = try zjolt.JobSystem.initThreadPool(.{ .max_barriers = 1, .num_threads = 2 });
+    defer jobs.deinit();
+
+    var wrong: std.atomic.Value(u32) = .init(0);
+    const Steps = struct {
+        fn run(system: zjolt.PhysicsSystem, pool: zjolt.JobSystem, failures: *std.atomic.Value(u32)) void {
+            for (0..100) |_| {
+                _ = system.step(1.0 / 60.0, 1, pool) catch |failure| {
+                    if (failure != error.InvalidArgument) _ = failures.fetchAdd(1, .monotonic);
+                };
+            }
+        }
+    };
+
+    var worlds: [4]World = undefined;
+    var made: usize = 0;
+    defer for (worlds[0..made]) |*world| world.deinit();
+    while (made < worlds.len) : (made += 1) worlds[made] = try .init();
+
+    var threads: [worlds.len]std.Thread = undefined;
+    var started: usize = 0;
+    {
+        defer for (threads[0..started]) |thread| thread.join();
+        for (&worlds, &threads) |*world, *thread| {
+            thread.* = try .spawn(.{}, Steps.run, .{ world.system, jobs, &wrong });
+            started += 1;
+        }
+    }
+    try std.testing.expectEqual(@as(u32, 0), wrong.load(.monotonic));
+
+    // The refused steps left nothing taken.
+    for (&worlds) |*world| _ = try world.system.step(1.0 / 60.0, 1, jobs);
+}

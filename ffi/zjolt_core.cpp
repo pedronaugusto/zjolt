@@ -12,15 +12,19 @@
 #include <Jolt/Core/FPFlushDenormals.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Physics/PhysicsUpdateContext.h>
 #include <Jolt/RegisterTypes.h>
 
 #ifdef JPH_EXTERNAL_PROFILE
 #include <Jolt/Core/Profiler.h>
 #endif  // JPH_EXTERNAL_PROFILE
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <mutex>
+#include <thread>
 
 namespace {
 
@@ -179,8 +183,11 @@ class HostJobSystem final : public JPH::JobSystemWithBarrier {
   HostJobSystem(const ZJoltHostJobSystem &host, JPH::uint max_barriers)
       : JPH::JobSystemWithBarrier(max_barriers), host_(host) {}
 
+  /// Jolt divides by this, and a count past the range of an int is negative.
   int GetMaxConcurrency() const override {
-    return static_cast<int>(host_.get_max_concurrency(host_.user));
+    const uint32_t count = host_.get_max_concurrency(host_.user);
+    return static_cast<int>(JPH::Clamp<uint32_t>(
+        count, 1, JPH::PhysicsUpdateContext::cMaxConcurrency));
   }
 
   JobHandle CreateJob(const char *inJobName, JPH::ColorArg inColor,
@@ -501,16 +508,70 @@ bool zjoltIsInitialized(void) { return g_initialized; }
 // Job system
 //===----------------------------------------------------------------------===//
 
+namespace {
+
+/// The jobs that JobSystemThreadPool keeps for its queue at all times.
+constexpr uint32_t kPoolOwnJobs = 1;
+
+/// Rounds `max_jobs` up to a power of two, and refuses a job system that no
+/// world could take one step on. 17 jobs and 4 for each thread are what one
+/// collision step has with next to nothing in the world: @see
+/// JPH::PhysicsSystem::GetNumJobsPerCollisionStep. `own_jobs` are those that
+/// the job system keeps for itself.
+ZJoltResult CheckMaxJobs(uint32_t *in_out_max_jobs, uint32_t own_jobs,
+                         uint32_t concurrency) {
+  constexpr uint32_t kMost = 1u << 31;
+  if (*in_out_max_jobs == 0 || *in_out_max_jobs > kMost) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "max_jobs is zero, or above 2^31");
+  }
+  // JPH::FixedSizeFreeList finds a job by shifting and masking its index.
+  *in_out_max_jobs = JPH::GetNextPowerOf2(*in_out_max_jobs);
+  const uint32_t max_jobs = *in_out_max_jobs;
+  concurrency = std::min<uint32_t>(concurrency,
+                                   JPH::PhysicsUpdateContext::cMaxConcurrency);
+  if (max_jobs < own_jobs + 17 + 4 * concurrency) {
+    return zjolt::SetError(
+        ZJOLT_RESULT_INVALID_ARGUMENT,
+        "max_jobs is too low for one step: it takes at least 18 jobs and 4 for "
+        "each thread, the calling one included");
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+ZJoltResult CheckMaxBarriers(uint32_t max_barriers) {
+  if (max_barriers == 0) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "max_barriers must be positive: each world that "
+                           "steps at the same time takes one");
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+/// How many threads run the jobs of a pool made with `num_threads`, counted
+/// as JobSystemThreadPool counts them.
+uint32_t PoolConcurrency(int32_t num_threads) {
+  return num_threads < 0 ? std::max(1u, std::thread::hardware_concurrency())
+                         : static_cast<uint32_t>(num_threads) + 1;
+}
+
+ZJoltResult CheckPool(uint32_t *in_out_max_jobs, uint32_t max_barriers,
+                      int32_t num_threads) {
+  const ZJoltResult checked =
+      CheckMaxJobs(in_out_max_jobs, kPoolOwnJobs, PoolConcurrency(num_threads));
+  return checked != ZJOLT_RESULT_OK ? checked : CheckMaxBarriers(max_barriers);
+}
+
+}  // namespace
+
 ZJoltResult zjoltJobSystemCreateThreadPool(uint32_t max_jobs,
                                            uint32_t max_barriers,
                                            int32_t num_threads,
                                            ZJoltJobSystem **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (max_jobs == 0 || max_barriers == 0) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "max_jobs and max_barriers must be positive");
-  }
+  const ZJoltResult checked = CheckPool(&max_jobs, max_barriers, num_threads);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   ZJoltJobSystem *handle = zjolt::New<ZJoltJobSystem>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -526,6 +587,8 @@ ZJoltResult zjoltJobSystemCreateThreadPool(uint32_t max_jobs,
   handle->impl = pool;
   handle->destroy = DestroyThreadPool;
   handle->kind = ZJoltJobSystemKind::ThreadPool;
+  handle->max_jobs = max_jobs - kPoolOwnJobs;
+  handle->max_barriers = max_barriers;
   zjolt::HandleCreated();
   *out = handle;
   return ZJOLT_RESULT_OK;
@@ -537,10 +600,8 @@ ZJoltResult zjoltJobSystemCreateThreadPoolWithHooks(
     ZJoltJobSystem **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (max_jobs == 0 || max_barriers == 0) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "max_jobs and max_barriers must be positive");
-  }
+  const ZJoltResult checked = CheckPool(&max_jobs, max_barriers, num_threads);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   ZJoltJobSystem *handle = zjolt::New<ZJoltJobSystem>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -570,6 +631,8 @@ ZJoltResult zjoltJobSystemCreateThreadPoolWithHooks(
   handle->impl = pool;
   handle->destroy = DestroyThreadPool;
   handle->kind = ZJoltJobSystemKind::ThreadPool;
+  handle->max_jobs = max_jobs - kPoolOwnJobs;
+  handle->max_barriers = max_barriers;
   zjolt::HandleCreated();
   *out = handle;
   return ZJOLT_RESULT_OK;
@@ -585,6 +648,10 @@ ZJoltResult zjoltJobSystemSetNumThreads(ZJoltJobSystem *job_system,
         "zjoltJobSystemSetNumThreads only applies to a job system created by "
         "zjoltJobSystemCreateThreadPool or zjoltJobSystemCreateThreadPoolWithHooks");
   }
+  uint32_t max_jobs = job_system->max_jobs + kPoolOwnJobs;
+  const ZJoltResult checked =
+      CheckPool(&max_jobs, job_system->max_barriers, num_threads);
+  if (checked != ZJOLT_RESULT_OK) return checked;
   static_cast<JPH::JobSystemThreadPool *>(job_system->impl)
       ->SetNumThreads(static_cast<int>(num_threads));
   return ZJOLT_RESULT_OK;
@@ -601,10 +668,8 @@ ZJoltResult zjoltJobSystemCreateHost(const ZJoltHostJobSystem *host,
                            "a host job system needs get_max_concurrency, "
                            "queue_job and queue_jobs");
   }
-  if (max_barriers == 0) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "max_barriers must be positive");
-  }
+  const ZJoltResult checked = CheckMaxBarriers(max_barriers);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   ZJoltJobSystem *handle = zjolt::New<ZJoltJobSystem>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -619,6 +684,7 @@ ZJoltResult zjoltJobSystemCreateHost(const ZJoltHostJobSystem *host,
   handle->impl = impl;
   handle->destroy = DestroyHost;
   handle->kind = ZJoltJobSystemKind::Host;
+  handle->max_barriers = max_barriers;
   zjolt::HandleCreated();
   *out = handle;
   return ZJOLT_RESULT_OK;
@@ -643,10 +709,8 @@ ZJoltResult zjoltJobSystemCreateSingleThreaded(uint32_t max_jobs,
                                                ZJoltJobSystem **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (max_jobs == 0) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "max_jobs must be positive");
-  }
+  const ZJoltResult checked = CheckMaxJobs(&max_jobs, 0, 1);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   ZJoltJobSystem *handle = zjolt::New<ZJoltJobSystem>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -661,6 +725,7 @@ ZJoltResult zjoltJobSystemCreateSingleThreaded(uint32_t max_jobs,
   handle->impl = single;
   handle->destroy = DestroySingleThreaded;
   handle->kind = ZJoltJobSystemKind::SingleThreaded;
+  handle->max_jobs = max_jobs;
   zjolt::HandleCreated();
   *out = handle;
   return ZJOLT_RESULT_OK;
