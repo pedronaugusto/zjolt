@@ -181,7 +181,8 @@ ZJOLT_API ZJoltResult zjoltPhysicsSystemSaveBodyStateLockedStream(
 /// Restores one body's saved state. Requires zjoltBodyLockWrite, not a
 /// read lock: restoring can move the body between the active and
 /// sleeping lists. Rejects a dynamic/static motion-type mismatch against
-/// the saved data before reading the payload.
+/// the saved data before reading the payload, and is
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a body that is not added.
 ZJOLT_API ZJoltResult zjoltPhysicsSystemRestoreBodyStateLocked(
     ZJoltPhysicsSystem *system, ZJoltBody *body, const void *data,
     size_t size);

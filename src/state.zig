@@ -325,11 +325,10 @@ pub const State = struct {
     }
 
     /// Puts one body's saved state back. `body` needs a write lock, since
-    /// restoring can move it between the active and sleeping lists.
-    ///
-    /// `error.BadFormat` also covers a state saved from a body of a different
-    /// motion type (a different byte count with motion properties vs. without)
-    /// — checked before Jolt reads any of it, not left to misread the rest.
+    /// restoring can move it between the active and sleeping lists. One that
+    /// is not added is `error.InvalidArgument`. `error.BadFormat` also covers
+    /// a state of a body of another motion type, whose byte count differs:
+    /// checked before Jolt reads any of it.
     pub fn restoreBodyState(self: State, body: body_mod.Body, data: []const u8) err.Error!void {
         try err.check(c.zjoltPhysicsSystemRestoreBodyStateLocked(
             self.handle,

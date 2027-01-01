@@ -40,6 +40,7 @@ the Zig API or in what the build guarantees.
   of worlds that step at the same time; the README says how many jobs they take.
 - `Character.init` is an error when its inner body cannot be made: the id is
   taken, the world is full, or the shape has no mass.
+- `State.restoreBodyState` refuses a body that is not added. Add it first.
 
 ### Fixed
 

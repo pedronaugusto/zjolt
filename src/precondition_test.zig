@@ -256,6 +256,47 @@ test "a ragdoll goes in once, and comes out of where it is" {
     try std.testing.expectEqual(empty, constraint.count(system));
 }
 
+test "a saved state does not go back onto a body that is not added" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+    const system = scene.world.system;
+    const ball = try scene.ball(5, .dynamic);
+    try bodies.add(ball, .activate);
+    try scene.world.stepFor(0.1);
+    const before = bodies.getPosition(ball);
+
+    const saved = saved: {
+        var lock = system.lockWrite(ball);
+        defer lock.release();
+        break :saved try system.state().saveBodyStateAlloc(std.testing.allocator, lock.body().?);
+    };
+    defer std.testing.allocator.free(saved);
+
+    bodies.remove(ball);
+    {
+        var lock = system.lockWrite(ball);
+        defer lock.release();
+        try std.testing.expectError(
+            error.InvalidArgument,
+            system.state().restoreBodyState(lock.body().?, saved),
+        );
+    }
+    try std.testing.expect(!bodies.isActive(ball));
+    try scene.world.stepFor(0.1);
+
+    try bodies.add(ball, .dont_activate);
+    {
+        var lock = system.lockWrite(ball);
+        defer lock.release();
+        try system.state().restoreBodyState(lock.body().?, saved);
+    }
+    try std.testing.expect(bodies.isActive(ball));
+    try std.testing.expectEqual(before, bodies.getPosition(ball));
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.getPosition(ball).y < before.y);
+}
+
 //=============================================================================
 // Static and soft bodies
 //=============================================================================
@@ -536,8 +577,13 @@ test "an object layer that the host's table does not place is refused at every d
 
         const scene: zjolt.Scene = try .init();
         defer scene.release();
-        _ = try scene.addBody(ball);
-        try std.testing.expectError(refused, scene.createBodies(system));
+        // "No layer" is wrong for any world, so a scene does not take it.
+        if (scene.addBody(ball)) |_| {
+            try std.testing.expectError(refused, scene.createBodies(system));
+        } else |e| {
+            try std.testing.expectEqual(refused, e);
+            try std.testing.expectEqual(std.math.maxInt(zjolt.ObjectLayer), layer);
+        }
     }
     try std.testing.expectEqual(@as(u32, 0), system.numBodies());
 

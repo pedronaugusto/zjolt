@@ -252,6 +252,15 @@ uint32_t BodyCategory(const JPH::Body &body) {
   return category;
 }
 
+/// Refuses a saved state for a body that is not in the simulation. Jolt would
+/// tell the broad phase of a body that it does not hold, and set it moving.
+ZJoltResult CheckRestorable(const JPH::Body &body) {
+  if (body.IsInBroadPhase()) return ZJOLT_RESULT_OK;
+  return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                         "the body is not added, and its state goes back only "
+                         "while it is in the simulation");
+}
+
 /// A constraint handle, the way every other ffi/*.cpp translation unit that
 /// hands one out builds it: ZJoltConstraint is a bare reinterpret_cast tag
 /// over JPH::Constraint, never a wrapper struct, so the pointer a filter is
@@ -528,13 +537,15 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLocked(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, body, data)) {
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   }
+  JPH::Body *jbody = zjolt::ToJolt(body);
+  const ZJoltResult checked = CheckRestorable(*jbody);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::ContainerContents contents;
   const ZJoltResult framed =
       zjolt::ReadContainer(kBodyContainer, data, size, &contents);
   if (framed != ZJOLT_RESULT_OK) return framed;
 
-  JPH::Body *jbody = zjolt::ToJolt(body);
   if (zjolt::ReadLE32(contents.extra) != BodyCategory(*jbody)) {
     return zjolt::SetError(
         ZJOLT_RESULT_BAD_FORMAT,
@@ -756,6 +767,9 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLockedStream(
         ZJOLT_RESULT_INVALID_ARGUMENT,
         "stream needs read, is_eof and is_failed to restore through");
   }
+  JPH::Body *jbody = zjolt::ToJolt(body);
+  const ZJoltResult checked = CheckRestorable(*jbody);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::HostStream host(*stream);
   const ZJoltResult header = zjolt::ReadStreamHeader(
@@ -775,7 +789,6 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLockedStream(
                            "the stream ended before the body state header did");
   }
 
-  JPH::Body *jbody = zjolt::ToJolt(body);
   if (zjolt::ReadLE32(extra) != BodyCategory(*jbody)) {
     return zjolt::SetError(
         ZJOLT_RESULT_BAD_FORMAT,
