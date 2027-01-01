@@ -86,17 +86,7 @@ namespace {
 // different subsystem.
 //===----------------------------------------------------------------------===//
 
-bool IsFinite(float v) { return std::isfinite(v); }
-
-bool IsFinite(const ZJoltVec3 &v) {
-  return IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
-}
-
-bool IsFinite(const ZJoltRVec3 &v) {
-  return std::isfinite(static_cast<double>(v.x)) &&
-         std::isfinite(static_cast<double>(v.y)) &&
-         std::isfinite(static_cast<double>(v.z));
-}
+using zjolt::IsFinite;
 
 ZJoltResult CheckPoint(const ZJoltRVec3 &v, const char *what) {
   if (!IsFinite(v)) return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);

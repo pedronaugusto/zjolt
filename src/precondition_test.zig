@@ -501,6 +501,107 @@ test "a body with a number that Jolt cannot use is refused" {
 }
 
 //=============================================================================
+// Shapes
+//=============================================================================
+
+test "a shape is not made of a number that is not finite" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const Shape = zjolt.Shape;
+    const ball = try Shape.initSphere(0.5, .{});
+    defer ball.release();
+    const good = zjolt.vec3(1, 2, 3);
+
+    for ([_]f32{ std.math.nan(f32), std.math.inf(f32) }) |bad| {
+        const at = zjolt.vec3(0, bad, 0);
+        var samples: [16]f32 = @splat(0);
+        samples[9] = bad;
+        for ([_]zjolt.Error!Shape{
+            Shape.initBox(zjolt.vec3(1, bad, 1), .{}),
+            Shape.initBox(good, .{ .density = bad }),
+            Shape.initSphere(bad, .{}),
+            Shape.initCapsule(1, bad, .{}),
+            Shape.initCylinder(bad, 1, .{}),
+            Shape.initTriangle(good, at, zjolt.vec3(1, 0, 0), .{}),
+            Shape.initTaperedCapsule(1, bad, 0.5, .{}),
+            Shape.initTaperedCylinder(1, 0.5, bad, .{}),
+            Shape.initConvexHull(&.{ good, at, zjolt.vec3(1, 0, 0), zjolt.vec3(0, 0, 1) }, .{}),
+            Shape.initPlane(zjolt.vec3(0, 1, 0), bad, .{}),
+            Shape.initEmpty(at),
+            Shape.initMesh(&.{ good, at, zjolt.vec3(1, 0, 0) }, &.{ 0, 1, 2 }, .{}),
+            Shape.initHeightField(&samples, 4, .{}),
+            Shape.initStaticCompound(&.{zjolt.compoundChild(ball, .{ .position = at })}),
+            Shape.initScaled(ball, at),
+            Shape.initRotatedTranslated(ball, at, zjolt.quat_identity),
+            Shape.initOffsetCenterOfMass(ball, at),
+            ball.scaleShape(at),
+        }) |made| try std.testing.expectError(error.InvalidArgument, made);
+        try std.testing.expectError(error.InvalidArgument, ball.setDensity(bad));
+    }
+}
+
+test "a compound cannot hold itself" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const refused = error.InvalidArgument;
+    const ball = try zjolt.Shape.initSphere(0.5, .{});
+    defer ball.release();
+    const inner = try zjolt.MutableCompound.init(&.{zjolt.compoundChild(ball, .{})});
+    defer inner.release();
+    const moved = try zjolt.Shape.initRotatedTranslated(
+        inner.asShape(),
+        zjolt.vec3(1, 0, 0),
+        zjolt.quat_identity,
+    );
+    defer moved.release();
+    const outer = try zjolt.MutableCompound.init(&.{zjolt.compoundChild(moved, .{})});
+    defer outer.release();
+
+    for ([_]zjolt.Shape{ inner.asShape(), moved, outer.asShape() }) |holder| {
+        try std.testing.expectError(refused, inner.addChild(zjolt.compoundChild(holder, .{})));
+        try std.testing.expectError(
+            refused,
+            inner.replaceChild(0, holder, zjolt.vec3_zero, zjolt.quat_identity),
+        );
+    }
+    try std.testing.expectEqual(1, inner.childCount());
+    _ = try inner.addChild(zjolt.compoundChild(ball, .{}));
+    _ = try outer.addChild(zjolt.compoundChild(inner.asShape(), .{}));
+}
+
+test "a scale that a shape cannot take is refused wherever there is one" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const queries = scene.world.system.queries();
+    const refused = error.InvalidArgument;
+    const ball = scene.sphere;
+    const position = zjolt.rvec3(0, 5, 0);
+
+    for ([_]zjolt.Vec3{
+        zjolt.vec3(1, 2, 1),
+        zjolt.vec3_zero,
+        zjolt.vec3(1, 1, std.math.nan(f32)),
+    }) |scale| {
+        try std.testing.expectError(refused, zjolt.Shape.initScaled(ball, scale));
+        try std.testing.expectError(refused, queries.castShapeClosest(.{
+            .shape = ball,
+            .position = position,
+            .direction = zjolt.vec3(0, -9, 0),
+            .scale = scale,
+        }, null));
+        try std.testing.expectError(refused, queries.collideShapeClosest(.{
+            .shape = ball,
+            .position = position,
+            .scale = scale,
+        }, null));
+        try std.testing.expectError(
+            refused,
+            zjolt.TransformedShape.init(ball, position, .{ .scale = scale }),
+        );
+    }
+}
+
+//=============================================================================
 // Batches
 //=============================================================================
 

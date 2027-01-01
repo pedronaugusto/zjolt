@@ -19,6 +19,7 @@ extern "C" {
 //
 // Reference count one on return; a body takes its own reference on attach.
 // NULL `material` installs Jolt's shared default; see zjolt_material.h.
+// A number that is not finite is ZJOLT_RESULT_INVALID_ARGUMENT.
 //===----------------------------------------------------------------------===//
 
 /// `convex_radius` rounds the box corners for cheaper, more stable collision;
@@ -345,7 +346,8 @@ ZJOLT_API ZJoltResult zjoltShapeGetIntersectingSubShapes(
 // Invalidates every sub-shape id; call zjoltBodyNotifyShapeChanged afterward.
 //===----------------------------------------------------------------------===//
 
-/// Appends a child and reports its index.
+/// Appends a child and reports its index. ZJOLT_RESULT_INVALID_ARGUMENT for a
+/// child that is this compound, or that holds it.
 ZJOLT_API ZJoltResult zjoltShapeMutableCompoundAddChild(
     ZJoltShape *shape, const ZJoltCompoundChild *child, uint32_t *out_index);
 
@@ -366,7 +368,7 @@ ZJOLT_API ZJoltResult zjoltShapeMutableCompoundMoveChild(
 /// `rotation` may be NULL to leave the child unrotated.
 ///
 /// Borrowed for the call; the compound takes its own reference on
-/// `new_shape`, same as when a child is first added.
+/// `new_shape`, and refuses what zjoltShapeMutableCompoundAddChild does.
 ZJOLT_API ZJoltResult zjoltShapeMutableCompoundReplaceChild(
     ZJoltShape *shape, uint32_t index, const ZJoltShape *new_shape,
     const ZJoltVec3 *position, const ZJoltQuat *rotation);
@@ -380,7 +382,9 @@ ZJOLT_API ZJoltResult zjoltShapeMutableCompoundReplaceChild(
 ZJOLT_API ZJoltResult zjoltShapeMutableCompoundAdjustCenterOfMass(
     ZJoltShape *shape);
 
-/// Non-uniformly scales an existing shape. Takes a reference on `inner`.
+/// Scales an existing shape. Takes a reference on `inner`.
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a scale zjoltShapeIsValidScale refuses,
+/// here and in every other call that takes a shape with a `scale`.
 ZJOLT_API ZJoltResult zjoltShapeCreateScaled(const ZJoltShape *inner,
                                              const ZJoltVec3 *scale,
                                              ZJoltShape **out);

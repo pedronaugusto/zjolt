@@ -362,6 +362,34 @@ inline JPH::Quat ToJoltRotation(const ZJoltQuat &q) {
   return rotation.Normalized();
 }
 
+inline bool IsFinite(float v) { return std::isfinite(v); }
+
+inline bool IsFinite(const ZJoltVec3 &v) {
+  return IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
+}
+
+inline bool IsFinite(const ZJoltRVec3 &v) {
+  return std::isfinite(static_cast<double>(v.x)) &&
+         std::isfinite(static_cast<double>(v.y)) &&
+         std::isfinite(static_cast<double>(v.z));
+}
+
+/// The scale a call was given for `shape`, or one for NULL. Jolt asserts on a
+/// scale that the shape cannot take, and goes on with another.
+inline ZJoltResult ReadScale(const JPH::Shape *shape, const ZJoltVec3 *scale,
+                             JPH::Vec3 *out) {
+  *out = JPH::Vec3::sOne();
+  if (scale == nullptr) return ZJOLT_RESULT_OK;
+  *out = ToJolt(*scale);
+  if (IsFinite(*scale) && shape->IsValidScale(*out)) return ZJOLT_RESULT_OK;
+  return SetError(
+      ZJOLT_RESULT_INVALID_ARGUMENT,
+      "a shape was given a scale it cannot take: a component that is zero or "
+      "not finite, or a non-uniform scale on a shape that insists on a uniform "
+      "one. zjoltShapeIsValidScale asks the same question ahead of time and "
+      "zjoltShapeMakeScaleValid answers with the nearest scale that passes");
+}
+
 /// A constraint's configuration. Here rather than in zjolt_constraint.cpp
 /// with the other constraint tags, because zjolt_ragdoll.cpp converts one
 /// too: a ragdoll part's joint is any TwoBodyConstraintSettings, so both

@@ -63,6 +63,11 @@ the Zig API or in what the build guarantees.
 - `Character.init` is an error when its inner body cannot be made: the id is
   taken, the world is full, or the shape has no mass.
 - `State.restoreBodyState` refuses a body that is not added. Add it first.
+- A shape, a compound's child and a height sample with a number that is not
+  finite is `error.InvalidArgument`. So is a scale that `Shape.isValidScale`
+  refuses, in `Shape.initScaled`, in a query and in `TransformedShape.init`:
+  `Shape.makeScaleValid` has the nearest that is taken. A compound cannot be
+  given a child that is the compound itself, or that holds it.
 - Saved shapes, scenes, states and grooms of an earlier version are refused. The
   checksum now covers the whole of what follows it, where a damaged mask or flag
   of a state passed. Save them again.

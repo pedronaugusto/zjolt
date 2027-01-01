@@ -643,8 +643,9 @@ pub const Shape = struct {
     // Decorated shapes
     //=========================================================================
 
-    /// Non-uniformly scales an existing shape. Takes its own reference on the
-    /// inner shape, so the caller may release theirs.
+    /// Scales an existing shape. Takes its own reference on the inner shape,
+    /// so the caller may release theirs. `error.InvalidArgument` for a scale
+    /// that `isValidScale` refuses, here and wherever a shape has a `scale`.
     pub fn initScaled(inner: Shape, scale: math.Vec3) err.Error!Shape {
         var handle: *c.Shape = undefined;
         try err.check(c.zjoltShapeCreateScaled(inner.handle, &scale, &handle));
@@ -1749,7 +1750,8 @@ pub const MutableCompound = struct {
         return c.zjoltShapeCompoundGetNumChildren(self.handle);
     }
 
-    /// Appends a child and returns its index.
+    /// Appends a child and returns its index. `error.InvalidArgument` for a
+    /// child that is this compound, or that holds it.
     pub fn addChild(self: MutableCompound, child: CompoundChild) err.Error!u32 {
         var index: u32 = 0;
         try err.check(c.zjoltShapeMutableCompoundAddChild(self.handle, &child, &index));
@@ -1782,7 +1784,7 @@ pub const MutableCompound = struct {
     /// `new_shape` — the one thing `moveChild` cannot do. Prefer this over
     /// `removeChild` + `addChild`, which shifts every later child's
     /// sub-shape id; this does not. `new_shape` is borrowed for the call;
-    /// the compound takes its own reference.
+    /// the compound takes its own reference, and refuses what `addChild` does.
     pub fn replaceChild(
         self: MutableCompound,
         index: u32,

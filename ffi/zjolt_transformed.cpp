@@ -264,6 +264,10 @@ ZJoltResult zjoltTransformedShapeCreate(const ZJoltShape *shape,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(shape, position, rotation, out))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
+  JPH::Vec3 jolt_scale;
+  const ZJoltResult scaled =
+      zjolt::ReadScale(zjolt::ToJolt(shape), scale, &jolt_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
 
   ZJoltTransformedShape *ts = zjolt::New<ZJoltTransformedShape>();
   if (ts == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -277,9 +281,7 @@ ZJoltResult zjoltTransformedShapeCreate(const ZJoltShape *shape,
   ts->impl = JPH::TransformedShape(JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
                                    zjolt::ToJolt(shape), zjolt::ToJolt(body));
   ts->impl.SetWorldTransform(zjolt::ToJoltR(*position),
-                             zjolt::ToJoltRotation(*rotation),
-                             scale != nullptr ? zjolt::ToJolt(*scale)
-                                              : JPH::Vec3::sOne());
+                             zjolt::ToJoltRotation(*rotation), jolt_scale);
 
   zjolt::HandleCreated();
   *out = ts;

@@ -291,12 +291,10 @@ struct ProjectPointHit {
 /// host thinks in world transforms. sFromWorldTransform is the conversion, and
 /// doing it here means an offset-centre-of-mass shape sweeps from where the
 /// caller asked rather than from wherever its centre of mass happens to be.
-JPH::RShapeCast MakeShapeCast(const JPH::Shape *shape, const ZJoltVec3 *scale,
+JPH::RShapeCast MakeShapeCast(const JPH::Shape *shape, JPH::Vec3Arg shape_scale,
                               const ZJoltRVec3 &position,
                               const ZJoltQuat &rotation,
                               const ZJoltVec3 &direction) {
-  const JPH::Vec3 shape_scale =
-      scale != nullptr ? zjolt::ToJolt(*scale) : JPH::Vec3::sOne();
   const JPH::RMat44 transform = JPH::RMat44::sRotationTranslation(
       zjolt::ToJoltRotation(rotation), zjolt::ToJoltR(position));
   return JPH::RShapeCast::sFromWorldTransform(shape, shape_scale, transform,
@@ -449,9 +447,14 @@ ZJoltResult CastShapeClosestImpl(const JPH::NarrowPhaseQuery &query,
       zjolt::CheckPenetrationTolerance(jolt_settings.mPenetrationTolerance);
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
+  const JPH::Shape *impl = zjolt::ToJolt(shape);
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
+
   zjolt::QueryFilters adapters(filters);
-  const JPH::RShapeCast cast = MakeShapeCast(zjolt::ToJolt(shape), scale,
-                                             *position, *rotation, *direction);
+  const JPH::RShapeCast cast =
+      MakeShapeCast(impl, shape_scale, *position, *rotation, *direction);
 
   bool had_hit = false;
   auto collector = MakeStream<JPH::CastShapeCollector, ZJoltShapeCastHit>(
@@ -479,9 +482,14 @@ ZJoltResult CastShapeAllImpl(const JPH::NarrowPhaseQuery &query,
       zjolt::CheckPenetrationTolerance(jolt_settings.mPenetrationTolerance);
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
+  const JPH::Shape *impl = zjolt::ToJolt(shape);
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
+
   zjolt::QueryFilters adapters(filters);
-  const JPH::RShapeCast cast = MakeShapeCast(zjolt::ToJolt(shape), scale,
-                                             *position, *rotation, *direction);
+  const JPH::RShapeCast cast =
+      MakeShapeCast(impl, shape_scale, *position, *rotation, *direction);
 
   auto collector = MakeStream<JPH::CastShapeCollector, ZJoltShapeCastHit>(
       ProjectShapeCastHit{}, FillBuffer<ZJoltShapeCastHit>{out_hits, capacity});
@@ -507,9 +515,14 @@ ZJoltResult CastShapeEachImpl(const JPH::NarrowPhaseQuery &query,
       zjolt::CheckPenetrationTolerance(jolt_settings.mPenetrationTolerance);
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
+  const JPH::Shape *impl = zjolt::ToJolt(shape);
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
+
   zjolt::QueryFilters adapters(filters);
-  const JPH::RShapeCast cast = MakeShapeCast(zjolt::ToJolt(shape), scale,
-                                             *position, *rotation, *direction);
+  const JPH::RShapeCast cast =
+      MakeShapeCast(impl, shape_scale, *position, *rotation, *direction);
 
   auto collector = MakeStream<JPH::CastShapeCollector, ZJoltShapeCastHit>(
       ProjectShapeCastHit{},
@@ -546,8 +559,9 @@ ZJoltResult CollideShapeClosestImpl(const JPH::NarrowPhaseQuery &query,
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
   const JPH::Shape *impl = zjolt::ToJolt(shape);
-  const JPH::Vec3 shape_scale =
-      scale != nullptr ? zjolt::ToJolt(*scale) : JPH::Vec3::sOne();
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
 
   bool had_hit = false;
   zjolt::QueryFilters adapters(filters);
@@ -590,8 +604,9 @@ ZJoltResult CollideShapeAllImpl(const JPH::NarrowPhaseQuery &query,
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
   const JPH::Shape *impl = zjolt::ToJolt(shape);
-  const JPH::Vec3 shape_scale =
-      scale != nullptr ? zjolt::ToJolt(*scale) : JPH::Vec3::sOne();
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
 
   zjolt::QueryFilters adapters(filters);
   auto collector = MakeStream<JPH::CollideShapeCollector, ZJoltCollideShapeHit>(
@@ -631,8 +646,9 @@ ZJoltResult CollideShapeEachImpl(
   if (tolerance != ZJOLT_RESULT_OK) return tolerance;
 
   const JPH::Shape *impl = zjolt::ToJolt(shape);
-  const JPH::Vec3 shape_scale =
-      scale != nullptr ? zjolt::ToJolt(*scale) : JPH::Vec3::sOne();
+  JPH::Vec3 shape_scale;
+  const ZJoltResult scaled = zjolt::ReadScale(impl, scale, &shape_scale);
+  if (scaled != ZJOLT_RESULT_OK) return scaled;
 
   zjolt::QueryFilters adapters(filters);
   auto collector = MakeStream<JPH::CollideShapeCollector, ZJoltCollideShapeHit>(
@@ -781,23 +797,11 @@ const char *SubShapeTypeName(const JPH::Shape *shape) {
                                        : "unknown";
 }
 
-/// The two preconditions CollisionDispatch asserts on rather than
-/// reports, checked here so a caller gets an error instead of silence.
-/// An unregistered dispatch cell asserts internally; with assertions
-/// compiled out, it returns a confident "no overlap" for a test that
-/// never ran. An invalid scale is asserted far deeper, once per
-/// support-function call, by which point there is nothing left to report to.
-ZJoltResult CheckShapePair(const JPH::Shape *shape1, JPH::Vec3Arg scale1,
-                           const JPH::Shape *shape2, JPH::Vec3Arg scale2) {
-  if (!shape1->IsValidScale(scale1) || !shape2->IsValidScale(scale2)) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "a shape was given a scale it cannot take: a zero component, or a "
-        "non-uniform scale on a shape that insists on a uniform one. "
-        "zjoltShapeIsValidScale asks the same question ahead of time and "
-        "zjoltShapeMakeScaleValid answers with the nearest scale that passes");
-  }
-
+/// The precondition CollisionDispatch asserts on rather than reports, checked
+/// here so a caller gets an error instead of silence: with assertions compiled
+/// out, an unregistered dispatch cell returns a confident "no overlap" for a
+/// test that never ran.
+ZJoltResult CheckShapePair(const JPH::Shape *shape1, const JPH::Shape *shape2) {
   if (!PairIsDispatchable(shape1, shape2)) {
     char detail[512];
     std::snprintf(
@@ -818,10 +822,6 @@ ZJoltResult CheckShapePair(const JPH::Shape *shape1, JPH::Vec3Arg scale1,
 //===----------------------------------------------------------------------===//
 // Placement
 //===----------------------------------------------------------------------===//
-
-JPH::Vec3 ShapeScaleOr1(const ZJoltVec3 *scale) {
-  return scale != nullptr ? zjolt::ToJolt(*scale) : JPH::Vec3::sOne();
-}
 
 JPH::RVec3 BaseOffsetOrZero(const ZJoltRVec3 *base_offset) {
   return base_offset != nullptr ? zjolt::ToJoltR(*base_offset)
@@ -874,11 +874,11 @@ ZJoltResult PrepareShapePair(const ZJoltShape *shape1, const ZJoltVec3 *scale1,
                              const ZJoltRVec3 *base_offset, ShapePair *out) {
   out->shape1 = zjolt::ToJolt(shape1);
   out->shape2 = zjolt::ToJolt(shape2);
-  out->scale1 = ShapeScaleOr1(scale1);
-  out->scale2 = ShapeScaleOr1(scale2);
-
-  const ZJoltResult checked =
-      CheckShapePair(out->shape1, out->scale1, out->shape2, out->scale2);
+  ZJoltResult checked = zjolt::ReadScale(out->shape1, scale1, &out->scale1);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  checked = zjolt::ReadScale(out->shape2, scale2, &out->scale2);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  checked = CheckShapePair(out->shape1, out->shape2);
   if (checked != ZJOLT_RESULT_OK) return checked;
 
   out->world1 = JPH::RMat44::sRotationTranslation(
