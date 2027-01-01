@@ -520,20 +520,6 @@ ZJoltResult NarrowTwoBody(const ZJoltConstraint *constraint,
   return ZJOLT_RESULT_OK;
 }
 
-/// Whether `constraint` is in `system`'s constraint list.
-///
-/// Jolt exposes membership only as a copy of the whole list — its
-/// per-constraint index is private to ConstraintManager — so this is a
-/// scan. Exact, unlike a cached flag: destroying a system drops its
-/// constraints without telling anyone still holding one.
-bool IsInSystem(const ZJoltPhysicsSystem *system,
-                const JPH::Constraint *constraint) {
-  const JPH::Constraints constraints = system->system.GetConstraints();
-  for (const JPH::Ref<JPH::Constraint> &held : constraints)
-    if (held.GetPtr() == constraint) return true;
-  return false;
-}
-
 /// Whether both of a constraint's bodies live in `system`.
 ///
 /// Adding one whose bodies belong to a different system hands Jolt's island
@@ -873,7 +859,7 @@ ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
   // ConstraintManager::Add asserts the constraint is not already in a list,
   // and in a build without asserts it overwrites the index that says where it
   // is — losing the first entry and corrupting the second removal.
-  if (IsInSystem(system, base)) {
+  if (system->system.IsConstraintAdded(base)) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "constraint is already added to this system");
   }
@@ -888,7 +874,7 @@ ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, constraint)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   JPH::Constraint *base = zjolt::ToJolt(constraint);
-  if (!IsInSystem(system, base)) {
+  if (!system->system.IsConstraintAdded(base)) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "constraint is not added to this system");
   }
@@ -900,7 +886,7 @@ ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
 bool zjoltConstraintIsAdded(const ZJoltPhysicsSystem *system,
                             const ZJoltConstraint *constraint) {
   if (system == nullptr || constraint == nullptr) return false;
-  return IsInSystem(system, zjolt::ToJolt(constraint));
+  return system->system.IsConstraintAdded(zjolt::ToJolt(constraint));
 }
 
 uint32_t zjoltPhysicsSystemGetNumConstraints(const ZJoltPhysicsSystem *system) {

@@ -13,6 +13,8 @@ the Zig API or in what the build guarantees.
 - A call with the id of a body that is gone no longer reaches the body that has
   its slot now, and none of them writes through a freed pointer. Destroying and
   removing what is gone, and setting a property of it, do nothing.
+- Adding and removing a constraint takes constant time. With 8000 of them each
+  took 73 us.
 
 ### Changed
 

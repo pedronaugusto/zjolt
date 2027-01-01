@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 09:39:03 +0000
+Subject: [PATCH] ConstraintManager: a check for a constraint that was added
+
+The only way to find out if a constraint is in the world was to copy the list of
+all constraints and to search it. The index that a constraint stores gives the
+answer in constant time.
+---
+ Jolt/Physics/Constraints/ConstraintManager.cpp | 9 +++++++++
+ Jolt/Physics/Constraints/ConstraintManager.h   | 3 +++
+ Jolt/Physics/PhysicsSystem.h                   | 3 +++
+ 3 files changed, 15 insertions(+)
+
+diff --git a/Jolt/Physics/Constraints/ConstraintManager.cpp b/Jolt/Physics/Constraints/ConstraintManager.cpp
+index eb013ec..2e7de15 100644
+--- a/Jolt/Physics/Constraints/ConstraintManager.cpp
++++ b/Jolt/Physics/Constraints/ConstraintManager.cpp
+@@ -60,6 +60,15 @@ void ConstraintManager::Remove(Constraint **inConstraints, int inNumber)
+ 	}
+ }
+ 
++bool ConstraintManager::Contains(const Constraint *inConstraint) const
++{
++	UniqueLock lock(mConstraintsMutex JPH_IF_ENABLE_ASSERTS(, mLockContext, EPhysicsLockTypes::ConstraintsList));
++
++	// The index can be that of a constraint in another manager, so compare the constraint too
++	uint32 constraint_idx = inConstraint->mConstraintIndex;
++	return constraint_idx < mConstraints.size() && mConstraints[constraint_idx] == inConstraint;
++}
++
+ Constraints ConstraintManager::GetConstraints() const
+ {
+ 	UniqueLock lock(mConstraintsMutex JPH_IF_ENABLE_ASSERTS(, mLockContext, EPhysicsLockTypes::ConstraintsList));
+diff --git a/Jolt/Physics/Constraints/ConstraintManager.h b/Jolt/Physics/Constraints/ConstraintManager.h
+index 8dffcda..ab3ce14 100644
+--- a/Jolt/Physics/Constraints/ConstraintManager.h
++++ b/Jolt/Physics/Constraints/ConstraintManager.h
+@@ -40,6 +40,9 @@ public:
+ 	/// Remove a constraint. This is thread safe.
+ 	void					Remove(Constraint **inConstraint, int inNumber);
+ 
++	/// Check if a constraint is in the list of constraints. This is thread safe.
++	bool					Contains(const Constraint *inConstraint) const;
++
+ 	/// Get a list of all constraints
+ 	Constraints				GetConstraints() const;
+ 
+diff --git a/Jolt/Physics/PhysicsSystem.h b/Jolt/Physics/PhysicsSystem.h
+index b244a51..4e132aa 100644
+--- a/Jolt/Physics/PhysicsSystem.h
++++ b/Jolt/Physics/PhysicsSystem.h
+@@ -136,6 +136,9 @@ public:
+ 	/// Batch remove constraints.
+ 	void						RemoveConstraints(Constraint **inConstraints, int inNumber)	{ mConstraintManager.Remove(inConstraints, inNumber); }
+ 
++	/// Check if a constraint was added to the world
++	bool						IsConstraintAdded(const Constraint *inConstraint) const		{ return mConstraintManager.Contains(inConstraint); }
++
+ 	/// Get a list of all constraints
+ 	Constraints					GetConstraints() const										{ return mConstraintManager.GetConstraints(); }
+ 

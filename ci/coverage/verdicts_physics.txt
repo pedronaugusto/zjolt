@@ -25,6 +25,7 @@ Physics	GetNumContacts	INTERNAL	marked internal upstream: Jolt/Physics/LargeIsla
 Physics	GetNumItems	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
 Physics	GetNumSplits	INTERNAL	marked internal upstream: Jolt/Physics/LargeIslandSplitter.h (file)
 Physics	GetPhysicsSettings	BOUND	ZJoltPhysicsSettings zjoltPhysicsSystemGetSettings zjoltPhysicsSystemSetSettings
+Physics	IsConstraintAdded	BOUND	zjoltConstraintIsAdded zjoltConstraintAdd zjoltConstraintRemove
 Physics	IsEOF	EXTENSION	ZJoltStream zjoltPhysicsSystemRestoreStateStream
 Physics	IsEqual	BOUND	zjoltPhysicsSystemSaveState
 Physics	IsFailed	EXTENSION	ZJoltStream is_failed
