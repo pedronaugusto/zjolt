@@ -5,8 +5,8 @@
 zjolt simulates rigid and soft bodies in Zig: collision shapes, joints,
 characters, vehicles, ragdolls, cloth and hair, and queries over all of them.
 It binds [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0, a pinned
-dependency built with only the defect fixes in `patches/jolt` applied, through
-a C ABI (`ffi/zjolt.h`) that a C or C++ host can link on its own.
+dependency built with the patches in `patches/jolt` applied, through a C ABI
+(`ffi/zjolt.h`) that a C or C++ host can link on its own.
 
 Requires Zig 0.17.1.
 
@@ -165,16 +165,17 @@ What a caller has to know. The reasoning is in
   batch. Bit masks arrive as Zig types: `update_error` is a
   `packed struct(u32)`, degrees of freedom are `.allowed_dofs = .plane_2d`.
 - **Preconditions return instead of aborting.** Failure is a returned value
-  throughout, and `zjolt.lastError`
-  carries the detail Jolt reports as a string. Jolt itself asserts where a
-  library for a service would return, and several of those assertions sit on
-  paths an ordinary caller reaches. Each one this ABI can reach is a returned
-  error with a test behind it: a rotation is renormalised as it crosses the
-  boundary, a setter Jolt asserts on for a static body does nothing, a trace
-  thunk is installed unconditionally so a missing hook costs a line on stderr
-  rather than the process. One is left alone, because the judgement is
-  upstream's: `PhysicsSystem::Update` asserts its error mask is empty one line
-  before returning it.
+  throughout, and `zjolt.lastError` carries the detail Jolt reports as a
+  string. Jolt itself asserts where a library for a service would return, and
+  several of those assertions sit on paths an ordinary caller reaches. Those are checked first, under the lock the
+  call takes anyway: adding a body that is gone is `error.BodyNotFound`, an
+  object layer without a place in the host's table `error.InvalidArgument`,
+  destroying what is gone does nothing. What is left ends the process with a
+  line on stderr that names the assertion. Two are known. A velocity that is
+  not a number is not looked for, as no call is made more often. And
+  `PhysicsSystem::Update` asserts that its error mask is empty one line before
+  returning it, which is upstream's to judge.
+  [docs/design.md](docs/design.md) has the rules.
 - **Saved bytes are checked, not trusted.** A saved shape, scene, state or
   groom can come from anywhere: restoring it gives something the simulation
   can use, or `error.BadFormat`. The check is in the patches to Jolt and is
@@ -209,6 +210,19 @@ SIMD types in what it returns: the minimum it needs is read from
 `zjoltDefaultAllocateAlignment()` rather than assumed to be 16, because on a
 32-bit target it is 8. Static and thread-local storage exists before any hook
 can be installed and is not covered.
+
+## Limits
+
+Jolt cannot go on without memory. When the allocator has none left, what zjolt
+itself makes is `error.OutOfMemory`, but Jolt does not check what it allocates:
+a failure inside it is one line to `trace`, and then the process aborts.
+
+One `JobSystem` can step several worlds at once, each from its own thread. A
+step needs a barrier and its jobs for as long as it runs, and a step that finds
+too few left is `error.InvalidArgument` rather than a wait without end. Give the
+job system `max_barriers` of at least the number of worlds, and `max_jobs` of at
+least 12 + 12 per thread for each collision step of each of them. It is rounded
+up to a power of two. The defaults are 8 barriers and 2048 jobs.
 
 ## Build options
 

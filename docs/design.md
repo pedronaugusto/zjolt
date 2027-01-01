@@ -110,17 +110,38 @@ Jolt is a library for a game engine, which means it asserts where a library for
 a service would return. Several of those assertions sit on paths an ordinary
 caller reaches, and in a build with asserts on they abort the process.
 
-One kind is arithmetic drift. `Mat44::sRotation` asserts its quaternion is
+One kind is a call on something that is not in the state the call needs: an id
+whose body is gone, a body added twice, a static one that is moved. With
+asserts off such a call writes through a freed pointer. One helper in
+`ffi/zjolt_internal.h` looks the body up for every call that takes an id, and
+what the call then does depends on who needs to know:
+
+- A call that makes something, or whose effect the caller would otherwise miss,
+  is an error by name: `add` of a body that is gone, `activate` of one that is
+  not added, `moveKinematic` of a static one.
+- Destroying and removing what is gone, putting it to sleep, and setting a
+  property of it do nothing. They are ordinary at the end of a frame.
+- A getter answers as its comment says, with zero or the identity.
+
+The check and the call it guards run under one body lock, the one that Jolt's
+`BodyInterface` takes for the call anyway. Another thread can therefore destroy
+a body at any time between steps, and the call finds it there or gone, never
+half of each. Calls in a contact listener are the exception, as Jolt has them:
+it holds the locks already.
+
+The same is done with an object layer outside the host's table, with the numbers
+a body, a shape or a soft body is made of, with a shape that has no mass on a
+body that needs one, and with the limits of a system and of a job system. A
+body made directly is checked as one restored from a file is.
+
+A second kind is arithmetic drift. `Mat44::sRotation` asserts its quaternion is
 unit length, and a body's rotation reaches it on every step — so a rotation
 integrated over a few thousand frames eventually kills the process. Rotations
 are renormalised as they cross the boundary; one that cannot be normalised at
 all becomes the identity, because a visible failure to rotate is easier to find
-than a silent rotation by NaN. Jolt's setters that assert on a static body get
-the same treatment: they do nothing rather than abort. So does `max_bodies`
-past the range of a Jolt body id, which otherwise asserts much later, while
-handing one out.
+than a silent rotation by NaN.
 
-A second kind is Jolt's own diagnostics. Its default trace function is a stub
+A third kind is Jolt's own diagnostics. Its default trace function is a stub
 whose body is `JPH_ASSERT(false)`, so an application that never installs one
 dies the first time Jolt has something to say. zjolt installs a trace thunk
 unconditionally and falls back to stderr, so a missing hook costs you a line of
@@ -226,8 +247,9 @@ argument accepted and ignored.
 ## Jolt is a pinned dependency
 
 `build.zig.zon` pins Jolt by commit and hash. The build applies `patches/jolt`
-to it in order; each patch says in its message what it fixes, and stands alone
-so that it can be offered upstream and dropped when a release carries it. To
+to it in order; each patch says in its message what it fixes or makes readable,
+and stands alone so that it can be offered upstream and dropped when a release
+carries it. To
 move the pin: rebase the series on the new tag, compare `jolt_sources` in
 `build.zig` with the unconditional list in `Jolt/Jolt.cmake`, and run `bay ci`.
 The `static_assert`s in `ffi/zjolt_abi.cpp` stop the build when a type, a
