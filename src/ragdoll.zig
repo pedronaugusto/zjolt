@@ -20,6 +20,7 @@ const err = @import("error.zig");
 const math = @import("math.zig");
 const body_mod = @import("body.zig");
 const constraint_mod = @import("constraint.zig");
+const descriptor = @import("descriptor.zig");
 const group_mod = @import("group.zig");
 const system_mod = @import("system.zig");
 const stream_mod = @import("stream.zig");
@@ -625,20 +626,13 @@ pub const RagdollConstraintDesc = struct {
     max_friction_torque: f32 = 0,
 
     fn toC(self: RagdollConstraintDesc) c.RagdollConstraintDesc {
-        return .{
-            .position1 = self.position1,
-            .twist_axis1 = self.twist_axis1,
-            .plane_axis1 = self.plane_axis1,
-            .position2 = self.position2,
-            .twist_axis2 = self.twist_axis2,
-            .plane_axis2 = self.plane_axis2,
-            .swing_type = self.swing_type,
-            .normal_half_cone_angle = self.normal_half_cone_angle,
-            .plane_half_cone_angle = self.plane_half_cone_angle,
-            .twist_min_angle = self.twist_min_angle,
-            .twist_max_angle = self.twist_max_angle,
-            .max_friction_torque = self.max_friction_torque,
-        };
+        var out: c.RagdollConstraintDesc = undefined;
+        descriptor.crossByName(&out, self, &.{});
+        return out;
+    }
+
+    comptime {
+        descriptor.requireModelled(RagdollConstraintDesc, c.RagdollConstraintDesc);
     }
 };
 
@@ -650,40 +644,6 @@ pub const RagdollPartDesc = struct {
     body: body_mod.BodyDesc,
     to_parent: ?RagdollConstraintDesc = null,
 };
-
-/// Duplicated from `body.zig`'s private `toC`: that conversion is not
-/// `pub`, and this subsystem adds files and appends registrations rather
-/// than editing the existing ones that would let it be shared. See the
-/// comment at the top of `ffi/zjolt_ragdoll.cpp` for the same trade on the
-/// C++ side.
-fn bodyDescToC(desc: body_mod.BodyDesc) c.BodyDesc {
-    var out: c.BodyDesc = undefined;
-    c.zjoltBodyDescInit(&out);
-    out.shape = desc.shape.handle;
-    out.object_layer = desc.object_layer;
-    out.position = desc.position;
-    out.rotation = desc.rotation;
-    out.linear_velocity = desc.linear_velocity;
-    out.angular_velocity = desc.angular_velocity;
-    out.user_data = desc.user_data;
-    out.motion_type = desc.motion_type;
-    out.motion_quality = desc.motion_quality;
-    out.allowed_dofs = desc.allowed_dofs;
-    out.override_mass_properties = desc.override_mass_properties;
-    out.mass = desc.mass;
-    out.allow_dynamic_or_kinematic = desc.allow_dynamic_or_kinematic;
-    out.is_sensor = desc.is_sensor;
-    out.allow_sleeping = desc.allow_sleeping;
-    out.enhanced_internal_edge_removal = desc.enhanced_internal_edge_removal;
-    out.friction = desc.friction;
-    out.restitution = desc.restitution;
-    out.linear_damping = desc.linear_damping;
-    out.angular_damping = desc.angular_damping;
-    out.max_linear_velocity = desc.max_linear_velocity;
-    out.max_angular_velocity = desc.max_angular_velocity;
-    out.gravity_factor = desc.gravity_factor;
-    return out;
-}
 
 /// One of `RagdollSettings.addAdditionalConstraint`'s entries, read back.
 pub const AdditionalConstraint = struct {
@@ -763,7 +723,7 @@ pub const RagdollSettings = struct {
         defer allocator.free(c_constraints);
 
         for (parts, 0..) |part, i| {
-            c_parts[i] = .{ .body = bodyDescToC(part.body), .to_parent = null };
+            c_parts[i] = .{ .body = body_mod.descToC(part.body), .to_parent = null };
             if (part.to_parent) |to_parent| {
                 c_constraints[i] = to_parent.toC();
                 c_parts[i].to_parent = &c_constraints[i];

@@ -29,6 +29,7 @@ the Zig API or in what the build guarantees.
 - A force, an impulse or a velocity on a body that is not added yet is kept
   until it is, without waking it. A joint does nothing while one of its bodies
   is out of the simulation.
+- A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us.
 

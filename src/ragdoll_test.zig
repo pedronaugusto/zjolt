@@ -19,6 +19,7 @@ const fixture = @import("integration_test.zig");
 // reached through `ragdoll.zig` directly. Named apart from the many local
 // `ragdoll` variables (spawned `Ragdoll` instances) below.
 const ragdoll_mod = @import("ragdoll.zig");
+const body_mod = @import("body.zig");
 
 const Layers = fixture.Layers;
 const World = fixture.World;
@@ -126,6 +127,111 @@ fn newBodyIds(before: []const zjolt.BodyId, after: []const zjolt.BodyId, out: *[
         }
     }
     try std.testing.expectEqual(out.len, found);
+}
+
+//=============================================================================
+// Descriptors
+//=============================================================================
+
+/// A value of `T` that is not `default`, for a field whose meaning no test
+/// needs to know.
+fn another(comptime T: type, default: T) T {
+    return switch (@typeInfo(T)) {
+        .bool => !default,
+        .int => default + 3,
+        .float => default + 0.25,
+        .@"enum" => for (std.enums.values(T)) |value| {
+            if (value != default) break value;
+        } else unreachable,
+        .@"struct" => |info| blk: {
+            var out = default;
+            inline for (info.field_names) |name| {
+                if (comptime std.mem.eql(u8, name, "_reserved")) continue;
+                @field(out, name) = another(@FieldType(T, name), @field(default, name));
+            }
+            break :blk out;
+        },
+        .array => |info| blk: {
+            var out = default;
+            for (&out) |*element| element.* = another(info.child, element.*);
+            break :blk out;
+        },
+        else => default,
+    };
+}
+
+test "every field of a body descriptor reaches the C one" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const shape = try zjolt.Shape.initSphere(0.5, .{});
+    defer shape.release();
+
+    const plain: zjolt.BodyDesc = .{ .shape = shape, .object_layer = 0 };
+    var changed = plain;
+    changed.collision_group = .{ .group_id = @fromBackingInt(@intCast(4)), .sub_group_id = @fromBackingInt(@intCast(9)) };
+    inline for (@typeInfo(zjolt.BodyDesc).@"struct".field_names) |name| {
+        if (comptime std.mem.eql(u8, name, "shape") or std.mem.eql(u8, name, "collision_group")) continue;
+        @field(changed, name) = another(@FieldType(zjolt.BodyDesc, name), @field(plain, name));
+    }
+
+    const before = body_mod.descToC(plain);
+    const after = body_mod.descToC(changed);
+    try std.testing.expectEqual(shape.handle, after.shape);
+    inline for (@typeInfo(@TypeOf(after)).@"struct".field_names) |name| {
+        if (comptime std.mem.eql(u8, name, "shape")) continue;
+        if (comptime std.mem.eql(u8, name, "collision_group")) {
+            try std.testing.expectEqual(changed.collision_group.group_id, after.collision_group.group_id);
+            try std.testing.expectEqual(changed.collision_group.sub_group_id, after.collision_group.sub_group_id);
+            continue;
+        }
+        try std.testing.expectEqual(@field(changed, name), @field(after, name));
+        try std.testing.expect(!std.meta.eql(@field(before, name), @field(after, name)));
+    }
+}
+
+test "a ragdoll part is the body its descriptor describes" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var world = try World.init();
+    defer world.deinit();
+
+    var chain = try Chain.build(.dynamic);
+    defer chain.deinit();
+    const desc: zjolt.BodyDesc = .{
+        .shape = chain.root_shape,
+        .object_layer = Layers.moving,
+        .position = Chain.root_position,
+        .override_mass_properties = .mass_and_inertia_provided,
+        .mass_properties_override = .{
+            .mass = 12,
+            .inertia = .{ 2, 0, 0, 0, 3, 0, 0, 0, 4 },
+        },
+        .num_velocity_steps_override = 7,
+        .num_position_steps_override = 5,
+        .use_manifold_reduction = false,
+        .apply_gyroscopic_force = true,
+        .collide_kinematic_vs_non_dynamic = true,
+    };
+    try chain.settings.build(std.testing.allocator, chain.skeleton, &.{
+        .{ .body = desc },
+        .{ .body = desc, .to_parent = .{} },
+    });
+    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    defer ragdoll.release();
+    var ids: [2]zjolt.BodyId = undefined;
+    _ = try ragdoll.getBodyIds(&ids);
+
+    const bodies = world.system.bodies();
+    const alone = try bodies.create(desc);
+    for (ids) |id| {
+        try std.testing.expectApproxEqRel(@as(f32, 1.0 / 12.0), bodies.getInverseMassUnchecked(id), 1e-6);
+        try std.testing.expectEqual(try bodies.getLocalSpaceInverseInertia(alone), try bodies.getLocalSpaceInverseInertia(id));
+        try std.testing.expectEqual(@as(u32, 7), bodies.getNumVelocityStepsOverride(id));
+        try std.testing.expectEqual(@as(u32, 5), bodies.getNumPositionStepsOverride(id));
+        try std.testing.expect(!bodies.getUseManifoldReduction(id));
+        try std.testing.expect(bodies.getApplyGyroscopicForce(id));
+        try std.testing.expect(bodies.getCollideKinematicVsNonDynamic(id));
+    }
 }
 
 //=============================================================================
