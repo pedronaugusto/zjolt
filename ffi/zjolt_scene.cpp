@@ -333,10 +333,11 @@ ZJoltResult zjoltSceneFromPhysicsSystem(ZJoltScene *scene,
     if (c->GetType() != JPH::EConstraintType::TwoBodyConstraint) continue;
     const JPH::TwoBodyConstraint *tbc =
         static_cast<const JPH::TwoBodyConstraint *>(c);
-    const JPH::BodyID id1 = tbc->GetBody1()->GetID();
-    const JPH::BodyID id2 = tbc->GetBody2()->GetID();
-    if ((!id1.IsInvalid() && present.find(id1) == present.end()) ||
-        (!id2.IsInvalid() && present.find(id2) == present.end())) {
+    const auto held = [&](const JPH::Body *body) {
+      return body == &JPH::Body::sFixedToWorld ||
+             present.find(body->GetID()) != present.end();
+    };
+    if (!held(tbc->GetBody1()) || !held(tbc->GetBody2())) {
       return zjolt::SetError(
           ZJOLT_RESULT_BODY_NOT_FOUND,
           "a constraint in this system is attached to a body the system no "

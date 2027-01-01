@@ -10,6 +10,7 @@ Physics/Body	AddBodiesFinalize	BOUND	zjoltBodyAddBatchFinalize
 Physics/Body	AddBodiesPrepare	BOUND	zjoltBodyAddBatchPrepare
 Physics/Body	AddBodyWithCustomID	BOUND	zjoltBodyCreateWithId zjoltBodyCreateAndAddWithId
 Physics/Body	AddLinearVelocityStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/MotionProperties.h (section)
+Physics/Body	AddReferenceInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
 Physics/Body	AddRotationStep	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (section)
 Physics/Body	AllocateBody	BOUND	zjoltBodyCreate
 Physics/Body	AllocateSoftBody	BOUND	zjoltSoftBodyCreate
@@ -71,6 +72,7 @@ Physics/Body	InvalidateContactCacheForBody	BOUND	zjoltBodyInvalidateContactCache
 Physics/Body	InvalidateContactCacheInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
 Physics/Body	IsDynamic	ZIG	src/body.zig:Body.isDynamic
 Physics/Body	IsInBroadPhase	BOUND	zjoltBodyIsAdded
+Physics/Body	IsDestroyedInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
 Physics/Body	IsKinematic	BOUND	zjoltBodyGetMotionType ZJOLT_MOTION_TYPE_KINEMATIC
 Physics/Body	IsRestoredStateValid	BOUND	zjoltSceneRestore
 Physics/Body	IsRigidBody	BOUND	zjoltBodyGetBodyType ZJOLT_BODY_TYPE_RIGID_BODY

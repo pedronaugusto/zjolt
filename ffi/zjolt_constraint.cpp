@@ -528,6 +528,10 @@ class LockedPair {
   ZJoltResult Check(zjolt::Require require) const {
     for (int i = 0; i < 2; ++i) {
       if (bodies_[i] == &JPH::Body::sFixedToWorld) continue;
+      if (ids_[i].IsInvalid()) {
+        return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
+                               "a body of the constraint was destroyed");
+      }
       const JPH::Body *body = lock_.GetBody(i);
       if (body != bodies_[i]) {
         return zjolt::SetError(

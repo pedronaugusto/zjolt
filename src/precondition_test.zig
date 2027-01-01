@@ -291,6 +291,34 @@ test "a ragdoll goes in once, and comes out of where it is" {
     try std.testing.expectEqual(empty, constraint.count(system));
 }
 
+test "a joint outlives the bodies it joins" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const bodies = scene.bodies();
+    const upper = try scene.ball(7, .dynamic);
+    const lower = try scene.ball(5, .dynamic);
+    try system.batch().add(&.{ upper, lower }, .activate);
+    const joint = try zjolt.Constraint.initPoint(system, upper, lower, .{});
+    defer joint.release();
+    try joint.addTo(system);
+    try scene.world.stepFor(0.1);
+
+    bodies.destroy(lower);
+    try std.testing.expectEqual(slotOf(lower), slotOf(try scene.ball(30, .dynamic)));
+    try std.testing.expect(!joint.isActive());
+    try scene.world.stepFor(0.1);
+
+    // Not a joint to the world, which has no id either.
+    const saved = try zjolt.Scene.init();
+    defer saved.release();
+    try std.testing.expectError(error.BodyNotFound, saved.captureFrom(system));
+    try joint.removeFrom(system);
+    try std.testing.expectError(error.BodyNotFound, joint.addTo(system));
+    try std.testing.expectError(error.BodyNotFound, joint.activate(system));
+    bodies.destroy(upper);
+}
+
 test "adding many joints one by one does not copy them each time" {
     var memory: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
     try zjolt.init(.{ .allocator = memory.allocator() });

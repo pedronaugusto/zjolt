@@ -119,6 +119,9 @@ the Zig API or in what the build guarantees.
   that is destroyed leaves its characters.
 - A rigid character can be destroyed while it is added, and it and a ragdoll
   after one of their bodies was destroyed by its id.
+- A joint whose body is destroyed stays in the world and does nothing, where the
+  next step read the freed body. Adding or waking it is `error.BodyNotFound`, as
+  is `Scene.captureFrom` of a world that has one.
 - `StepListener.detach` of a listener that is attached to another system leaves
   it attached.
 - An assertion that trips with no `assert_failed` hook prints itself, its file

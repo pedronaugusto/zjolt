@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 22:35:25 +0000
+Subject: [PATCH] Body: a constraint keeps the memory of its bodies
+
+A constraint stores pointers to its bodies, so destroying a body before the
+constraint left the constraint with a pointer to freed memory: the next update
+read it. A body now counts the constraints that name it. One that is destroyed
+is gone from the world at once and has no ID, its constraints are not active,
+and its memory is freed with the last of them.
+---
+ Jolt/Physics/Body/Body.h                      | 12 +++++++++++-
+ Jolt/Physics/Body/BodyManager.cpp             | 19 ++++++++++++++++---
+ Jolt/Physics/Body/BodyManager.h               |  6 ++++++
+ .../Physics/Constraints/TwoBodyConstraint.cpp |  6 ++++++
+ Jolt/Physics/Constraints/TwoBodyConstraint.h  | 12 ++++++++----
+ Jolt/Physics/Vehicle/VehicleConstraint.cpp    |  5 +++++
+ 6 files changed, 52 insertions(+), 8 deletions(-)
+
+diff --git a/Jolt/Physics/Body/Body.h b/Jolt/Physics/Body/Body.h
+index 373ed0e..129cde8 100644
+--- a/Jolt/Physics/Body/Body.h
++++ b/Jolt/Physics/Body/Body.h
+@@ -396,6 +396,12 @@ public:
+ 	/// @param inUpdateMassProperties When true, the mass and inertia tensor is recalculated
+ 	void					SetShapeInternal(const Shape *inShape, bool inUpdateMassProperties);
+ 
++	/// Called by a constraint that stores a pointer to this body: the memory of the body stays until BodyManager::sReleaseBody is called as often, also when the body is destroyed before that
++	void					AddReferenceInternal()											{ mNumReferences.fetch_add(1, memory_order_relaxed); }
++
++	/// If this body was destroyed and only its memory is still there, because a constraint names it
++	inline bool				IsDestroyedInternal() const										{ return (mFlags.load(memory_order_relaxed) & uint8(EFlags::IsDestroyed)) != 0; }
++
+ 	/// Access to the index in the BodyManager::mActiveBodies list
+ 	uint32					GetIndexInActiveBodiesInternal() const							{ return mMotionProperties != nullptr? mMotionProperties->GetIndexInActiveBodiesInternal() : cInactiveIndex; }
+ 
+@@ -434,6 +440,7 @@ private:
+ 		UseManifoldReduction			= 1 << 4,											///< Set this bit to indicate that this body can use manifold reduction (if PhysicsSettings::mUseManifoldReduction is true)
+ 		ApplyGyroscopicForce			= 1 << 5,											///< Set this bit to indicate that the gyroscopic force should be applied to this body (aka Dzhanibekov effect, see https://en.wikipedia.org/wiki/Tennis_racket_theorem)
+ 		EnhancedInternalEdgeRemoval		= 1 << 6,											///< Set this bit to indicate that enhanced internal edge removal should be used for this body (see BodyCreationSettings::mEnhancedInternalEdgeRemoval)
++		IsDestroyed						= 1 << 7,											///< Set this bit to indicate that the body was destroyed while a constraint still has a pointer to it
+ 	};
+ 
+ 	// 16 byte aligned
+@@ -461,7 +468,10 @@ private:
+ 	EMotionType				mMotionType;													///< Type of motion (static, dynamic or kinematic)
+ 	atomic<uint8>			mFlags = 0;														///< See EFlags for possible flags
+ 
+-	// 122 bytes up to here (64-bit mode, single precision, 16-bit ObjectLayer)
++	// 4 byte aligned
++	atomic<uint32>			mNumReferences = 1;												///< One for the body manager (or for who owns the body while it has no ID) and one for every constraint that stores a pointer to this body
++
++	// 128 bytes up to here (64-bit mode, single precision, 16-bit ObjectLayer)
+ };
+ 
+ static_assert(sizeof(void *) != 8 || JPH_RVECTOR_ALIGNMENT < 16 || JPH_OBJECT_LAYER_BITS > 32 || sizeof(Body) == JPH_IF_SINGLE_PRECISION_ELSE(128, 160), "Body size is incorrect");
+diff --git a/Jolt/Physics/Body/BodyManager.cpp b/Jolt/Physics/Body/BodyManager.cpp
+index db71bef..ef00e60 100644
+--- a/Jolt/Physics/Body/BodyManager.cpp
++++ b/Jolt/Physics/Body/BodyManager.cpp
+@@ -90,6 +90,19 @@ inline void BodyManager::sDeleteBody(Body *inBody)
+ 		delete inBody;
+ }
+ 
++inline void BodyManager::sDestroyBody(Body *inBody)
++{
++	inBody->mID = BodyID();
++	inBody->mFlags.fetch_or(uint8(Body::EFlags::IsDestroyed), memory_order_relaxed);
++	sReleaseBody(inBody);
++}
++
++void BodyManager::sReleaseBody(Body *inBody)
++{
++	if (inBody->mNumReferences.fetch_sub(1, memory_order_acq_rel) == 1)
++		sDeleteBody(inBody);
++}
++
+ BodyManager::~BodyManager()
+ {
+ 	UniqueLock lock(mBodiesMutex JPH_IF_ENABLE_ASSERTS(, this, EPhysicsLockTypes::BodiesList));
+@@ -97,7 +110,7 @@ BodyManager::~BodyManager()
+ 	// Destroy any bodies that are still alive
+ 	for (Body *b : mBodies)
+ 		if (sIsValidBodyPointer(b))
+-			sDeleteBody(b);
++			sDestroyBody(b);
+ 
+ 	for (BodyID *active_bodies : mActiveBodies)
+ 		delete [] active_bodies;
+@@ -224,7 +237,7 @@ void BodyManager::FreeBody(Body *inBody) const
+ {
+ 	JPH_ASSERT(inBody->GetID().IsInvalid(), "This function should only be called on a body that doesn't have an ID yet, use DestroyBody otherwise");
+ 
+-	sDeleteBody(inBody);
++	sDestroyBody(inBody);
+ }
+ 
+ bool BodyManager::AddBody(Body *ioBody)
+@@ -435,7 +448,7 @@ void BodyManager::DestroyBodies(const BodyID *inBodyIDs, int inNumber)
+ 		mNumBodies--;
+ 
+ 		// Free the body
+-		sDeleteBody(body);
++		sDestroyBody(body);
+ 	}
+ 
+ #if defined(JPH_DEBUG) && defined(JPH_ENABLE_ASSERTS)
+diff --git a/Jolt/Physics/Body/BodyManager.h b/Jolt/Physics/Body/BodyManager.h
+index 61599d6..ccb5af3 100644
+--- a/Jolt/Physics/Body/BodyManager.h
++++ b/Jolt/Physics/Body/BodyManager.h
+@@ -129,6 +129,9 @@ public:
+ 	void							SetBodyActivationListener(BodyActivationListener *inListener);
+ 	BodyActivationListener *		GetBodyActivationListener() const			{ return mActivationListener; }
+ 
++	/// Called by a constraint when it no longer stores a pointer to this body, see Body::AddReferenceInternal. Deletes a body that was destroyed when this was the last one.
++	static void						sReleaseBody(Body *inBody);
++
+ 	/// Check if this is a valid body pointer. When a body is freed the memory that the pointer occupies is reused to store a freelist.
+ 	static inline bool				sIsValidBodyPointer(const Body *inBody)		{ return (uintptr_t(inBody) & cIsFreedBody) == 0; }
+ 
+@@ -331,6 +334,9 @@ private:
+ 	/// Helper function to delete a body (which could actually be a BodyWithMotionProperties)
+ 	inline static void				sDeleteBody(Body *inBody);
+ 
++	/// Helper function to destroy a body: a constraint that stores a pointer to it keeps the memory and sees a body that is not in the world
++	inline static void				sDestroyBody(Body *inBody);
++
+ #if defined(JPH_DEBUG) && defined(JPH_ENABLE_ASSERTS)
+ 	/// Function to check that the free list is not corrupted
+ 	void							ValidateFreeList() const;
+diff --git a/Jolt/Physics/Constraints/TwoBodyConstraint.cpp b/Jolt/Physics/Constraints/TwoBodyConstraint.cpp
+index 07ffb7b..6095054 100644
+--- a/Jolt/Physics/Constraints/TwoBodyConstraint.cpp
++++ b/Jolt/Physics/Constraints/TwoBodyConstraint.cpp
+@@ -20,6 +20,12 @@ JPH_IMPLEMENT_SERIALIZABLE_ABSTRACT(TwoBodyConstraintSettings)
+ 	JPH_ADD_BASE_CLASS(TwoBodyConstraintSettings, ConstraintSettings)
+ }
+ 
++TwoBodyConstraint::~TwoBodyConstraint()
++{
++	BodyManager::sReleaseBody(mBody1);
++	BodyManager::sReleaseBody(mBody2);
++}
++
+ void TwoBodyConstraint::BuildIslands(uint32 inConstraintIndex, IslandBuilder &ioBuilder, BodyManager &inBodyManager)
+ {
+ #ifdef JPH_ENABLE_ASSERTS
+diff --git a/Jolt/Physics/Constraints/TwoBodyConstraint.h b/Jolt/Physics/Constraints/TwoBodyConstraint.h
+index e7541c4..03f18ca 100644
+--- a/Jolt/Physics/Constraints/TwoBodyConstraint.h
++++ b/Jolt/Physics/Constraints/TwoBodyConstraint.h
+@@ -29,7 +29,10 @@ public:
+ 	JPH_OVERRIDE_NEW_DELETE
+ 
+ 	/// Constructor
+-								TwoBodyConstraint(Body &inBody1, Body &inBody2, const TwoBodyConstraintSettings &inSettings) : Constraint(inSettings), mBody1(&inBody1), mBody2(&inBody2) { }
++								TwoBodyConstraint(Body &inBody1, Body &inBody2, const TwoBodyConstraintSettings &inSettings) : Constraint(inSettings), mBody1(&inBody1), mBody2(&inBody2) { mBody1->AddReferenceInternal(); mBody2->AddReferenceInternal(); }
++
++	/// Destructor
++	virtual						~TwoBodyConstraint() override;
+ 
+ 	/// Get the type of a constraint
+ 	virtual EConstraintType		GetType() const override				{ return EConstraintType::TwoBodyConstraint; }
+@@ -40,7 +43,7 @@ public:
+ 	virtual void				DrawConstraintReferenceFrame(DebugRenderer *inRenderer) const override;
+ #endif // JPH_DEBUG_RENDERER
+ 
+-	/// Access to the connected bodies
++	/// Access to the connected bodies. A body that was destroyed before this constraint has an invalid ID, and the constraint is no longer active.
+ 	Body *						GetBody1() const						{ return mBody1; }
+ 	Body *						GetBody2() const						{ return mBody2; }
+ 
+@@ -57,8 +60,9 @@ public:
+ 	virtual uint				BuildIslandSplits(LargeIslandSplitter &ioSplitter) const override;
+ 
+ protected:
+-	/// Check that a body can be simulated: building the islands activates the bodies of an active constraint, which a body that is not in the broad phase can't be
+-	static bool					sIsInWorld(const Body &inBody)		{ return inBody.IsInBroadPhase() || inBody.IsStatic(); }
++	/// Check that a body can be simulated: building the islands activates the bodies of an active constraint, which a body that is not in the broad phase can't be.
++	/// A static body doesn't have to be in the broad phase, but it may not be destroyed.
++	static bool					sIsInWorld(const Body &inBody)		{ return inBody.IsInBroadPhase() || (inBody.IsStatic() && !inBody.IsDestroyedInternal()); }
+ 
+ 	/// The two bodies involved
+ 	Body *						mBody1;
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.cpp b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+index 3871f86..ca156cb 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.cpp
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+@@ -93,6 +93,9 @@ VehicleConstraint::VehicleConstraint(Body &inVehicleBody, const VehicleConstrain
+ 	mWorldUp(inSettings.mUp),
+ 	mAntiRollBars(inSettings.mAntiRollBars)
+ {
++	// Keep the memory of the body for as long as we store a pointer to it
++	mBody->AddReferenceInternal();
++
+ 	// Check sanity of incoming settings
+ 	JPH_ASSERT(inSettings.mUp.IsNormalized());
+ 	JPH_ASSERT(inSettings.mForward.IsNormalized());
+@@ -121,6 +124,8 @@ VehicleConstraint::~VehicleConstraint()
+ 	// Destroy our wheels
+ 	for (Wheel *w : mWheels)
+ 		delete w;
++
++	BodyManager::sReleaseBody(mBody);
+ }
+ 
+ void VehicleConstraint::GetWheelLocalBasis(const Wheel *inWheel, Vec3 &outForward, Vec3 &outUp, Vec3 &outRight) const

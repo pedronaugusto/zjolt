@@ -235,6 +235,25 @@ test "a vehicle names itself through the generic constraint view" {
     try std.testing.expectEqual(zjolt.ConstraintSubType.vehicle, view.subType());
 }
 
+test "a vehicle outlives its chassis, and stands still" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    var car = try buildWheeledCar(1);
+    defer car.deinit();
+    try car.settle(0.5);
+    const bodies = car.world.system.bodies();
+    bodies.destroy(car.chassis);
+    // Something else gets the slot that the chassis had.
+    _ = try bodies.create(.{ .shape = car.chassis_shape, .object_layer = Layers.moving });
+
+    try std.testing.expect(!car.vehicle.isActive());
+    try std.testing.expectEqual(zjolt.invalid_body_id, car.vehicle.bodyId());
+    try car.vehicle.setWheeledDriverInput(1, 0, 0, 0);
+    try car.settle(0.1);
+    _ = car.vehicle.wheelWorldTransform(0, zjolt.vec3(1, 0, 0), zjolt.vec3(0, 1, 0));
+}
+
 test "the automatic transmission shifts up as engine RPM climbs, and the reported gear follows" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
