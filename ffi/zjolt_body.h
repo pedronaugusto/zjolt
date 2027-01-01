@@ -758,8 +758,8 @@ ZJOLT_API ZJoltResult zjoltBodyGetMotions(const ZJoltPhysicsSystem *system,
 //===----------------------------------------------------------------------===//
 // A shape query, not a body one
 //
-// Jolt never checks Shape::MustBeStatic when attaching a shape to a body,
-// so nothing refuses a mesh or height field handed to a dynamic body.
+// Jolt never checks Shape::MustBeStatic when attaching a shape to a body. A
+// mesh or a height field on a dynamic body is refused only for want of a mass.
 //===----------------------------------------------------------------------===//
 
 /// Whether a body wearing `shape` is only ever allowed to be STATIC —

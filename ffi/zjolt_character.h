@@ -85,7 +85,8 @@ ZJOLT_API void zjoltCharacterUpdateSettingsInit(
     ZJoltCharacterUpdateSettings *settings);
 
 /// The character borrows `system` for its lifetime and must be destroyed
-/// before it.
+/// before it. Its inner body, if it has one, is made and added here, and is an
+/// error when it cannot be: no room, an id that is taken, a shape without mass.
 ZJOLT_API ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
                                            const ZJoltCharacterDesc *desc,
                                            ZJoltCharacter **out);

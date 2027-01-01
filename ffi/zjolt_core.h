@@ -296,9 +296,9 @@ typedef struct ZJoltInitDesc {
   /// NULL sends Jolt's diagnostics to stderr. @see ZJoltTraceFn.
   ZJoltTraceFn trace;
   /// NULL prints the assertion, its file and line to stderr and then triggers
-  /// a debugger breakpoint, which ends a process that has no debugger. Every
-  /// assertion zjolt found to be reachable through this ABI has been turned
-  /// into a returned error instead; see docs/design.md.
+  /// a debugger breakpoint, which ends a process that has no debugger. What a
+  /// call can be refused for is a returned error and not an assertion;
+  /// docs/design.md names the ones that are left.
   ZJoltAssertFailedFn assert_failed;
   /// Passed back to `trace` and `assert_failed`. Must outlive zjoltDeinit.
   void *hooks_user;

@@ -568,11 +568,7 @@ ZJOLT_API ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
 ZJOLT_API ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
                                             ZJoltConstraint *constraint);
 
-/// Whether `constraint` is currently in `system`.
-///
-/// O(number of constraints): Jolt exposes membership only as a copy of the
-/// whole list, and an exact answer is worth more here than a cached one that
-/// could go stale when a system is destroyed out from under it.
+/// Whether `constraint` is currently in `system`. Takes constant time.
 ZJOLT_API bool zjoltConstraintIsAdded(const ZJoltPhysicsSystem *system,
                                       const ZJoltConstraint *constraint);
 

@@ -234,7 +234,7 @@ up to a power of two. The defaults are 8 barriers and 2048 jobs.
 |---|---|---|
 | `-Ddouble_precision` | `false` | World positions become `f64` (`JPH_DOUBLE_PRECISION`), for worlds too large for float precision. Changes the ABI. |
 | `-Dobject_layer_bits` | `16` | Width of an object layer, 16 or 32. Changes the ABI. |
-| `-Dcross_platform_deterministic` | `false` | The same calls in the same order give the same state, bit for bit, on every processor and platform, at some cost in speed. Without it Jolt uses what the processor has, as a fused multiply-add, and two processors part. |
+| `-Dcross_platform_deterministic` | `false` | The same calls in the same order give the same state, bit for bit, on two processors, at some cost in speed. Without it Jolt uses what the processor has, as a fused multiply-add, and two processors part. What of this is tested is below. |
 | `-Denable_asserts` | on in Debug | Keeps Jolt's internal assertions. |
 | `-Dsanitize_c` | `false` | Compiles the C and C++ with Zig's undefined-behaviour sanitizer. Off by default so the sanitizer runtime is never forced into a consumer's link; zjolt's own Debug runs turn it on. |
 | `-Dsanitize_thread` | `false` | Compiles the C and C++ with ThreadSanitizer, on Linux and macOS. For a program that is itself built with it: with the program alone sanitized, the sanitizer does not see Jolt's atomics and reports races that are none. |
@@ -252,8 +252,9 @@ up to a power of two. The defaults are 8 barriers and 2048 jobs.
 computes and hands in has to agree as well: use `zjolt.trig` in place of the C
 library's sine, and compile C and C++ of your own with `-ffp-contract=off`, as
 zjolt does. The tests step one simulation as built for two x86-64 processors,
-with and without a fused multiply-add, and compare the states; between other
-processors and platforms it is Jolt that compares them, for its own releases.
+with and without a fused multiply-add, and compare the states. ARM has not been
+compared with x86-64, nor one platform with another; Jolt does that for its own
+releases.
 
 Exactly 2 rows change the ABI — the two marked "Changes the ABI." above — and
 each contributes one bit to `ZJOLT_CONFIG_ID`. The symbol names are identical

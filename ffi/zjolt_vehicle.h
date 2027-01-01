@@ -188,7 +188,8 @@ typedef struct ZJoltVehicleDifferentialDesc {
   float left_right_split;
   /// > 1, or FLT_MAX for an open differential.
   float limited_slip_ratio;
-  /// [0, 1]; the sum across every differential on a vehicle should be 1.
+  /// Share of the engine's torque, not below 0. What those of all differentials
+  /// of a vehicle add up to is the share that reaches the wheels.
   float engine_torque_ratio;
 } ZJoltVehicleDifferentialDesc;
 

@@ -133,8 +133,9 @@ pub const Character = struct {
     };
 
     /// The character borrows `system` for its lifetime and must be `deinit`ed
-    /// before it — Jolt's CharacterVirtual holds a pointer to the system, and
-    /// outliving it is a dangling one.
+    /// before it. Its inner body, if it has one, is made and added here, and is
+    /// an error when it cannot be: the world is full, the id is taken, or the
+    /// shape has no mass.
     pub fn init(system: system_mod.PhysicsSystem, opts: Options) err.Error!Character {
         var desc: c.CharacterDesc = undefined;
         // Start from Jolt's defaults so a field this wrapper does not model

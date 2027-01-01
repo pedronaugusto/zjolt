@@ -452,8 +452,7 @@ pub const Constraint = struct {
         try err.check(c.zjoltConstraintRemove(system.handle, self.handle));
     }
 
-    /// Whether it is currently in `system`. O(number of constraints): Jolt
-    /// exposes membership only as a copy of the whole list.
+    /// Whether it is currently in `system`. Takes constant time.
     pub fn isAddedTo(self: Constraint, system: system_mod.PhysicsSystem) bool {
         return c.zjoltConstraintIsAdded(system.handle, self.handle);
     }
@@ -476,8 +475,8 @@ pub const Constraint = struct {
         return c.zjoltConstraintIsEnabled(self.handle);
     }
 
-    /// Whether the solver will touch it this step: enabled, with at least one
-    /// body awake and dynamic.
+    /// Whether the solver will touch it this step: enabled, with both bodies
+    /// in the simulation and at least one of them awake and dynamic.
     pub fn isActive(self: Constraint) bool {
         return c.zjoltConstraintIsActive(self.handle);
     }

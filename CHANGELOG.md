@@ -90,9 +90,9 @@ the Zig API or in what the build guarantees.
 - `-Dcross_platform_deterministic` holds between a processor with a fused
   multiply-add and one without, where the same pile ended in two states: Clang
   fused what Jolt keeps apart. No build lets it any more, so on a processor that
-  has the instruction, every ARM one among them, a simulation may step on
-  otherwise than in 0.3.0, with the option or without it. Record replays and
-  expected positions again.
+  has the instruction a simulation may step on otherwise than in 0.3.0, with the
+  option or without it. Record replays and expected positions again. Two x86-64
+  processors are compared; ARM is not.
 - `SwingTwistConstraintPart` takes its sines from Jolt, as the C++ it follows
   does, and not from the C library, which differs between platforms.
 - A call with the id of a body that is gone no longer reaches the body that has
