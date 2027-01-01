@@ -2,10 +2,10 @@
 # run: zig build test-ubsan -Dci-lint=false
 --- a/src/c/core.zig
 +++ b/src/c/core.zig
-@@ -102,7 +102,7 @@
-     }
- };
+@@ -120,7 +120,7 @@
  
+ /// How a body moves: never, by the velocity it is given, or by forces and
+ /// collisions.
 -pub const MotionType = enum(c_int) {
 +pub const MotionType = enum(i8) {
      static = 0,
