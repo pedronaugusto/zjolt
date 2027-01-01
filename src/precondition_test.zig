@@ -231,7 +231,7 @@ test "a ragdoll goes in once, and comes out of where it is" {
 
     var chain: Chain = try .build(.dynamic);
     defer chain.deinit();
-    var ragdoll = try chain.settings.createRagdoll(system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(system, .init(1), 0);
     defer ragdoll.release();
 
     ragdoll.removeFromPhysicsSystem(true);
@@ -723,7 +723,7 @@ test "an object layer that the host's table does not place is refused at every d
     defer one.deinit();
     var chain: Chain = try .build(.dynamic);
     defer chain.deinit();
-    try std.testing.expectError(refused, chain.settings.createRagdoll(one, 1, 0));
+    try std.testing.expectError(refused, chain.settings.createRagdoll(one, .init(1), 0));
 }
 
 const OneLayer = struct {

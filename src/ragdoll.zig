@@ -935,7 +935,7 @@ pub const RagdollSettings = struct {
     pub fn createRagdoll(
         self: RagdollSettings,
         system: system_mod.PhysicsSystem,
-        collision_group: u32,
+        collision_group: group_mod.GroupId,
         user_data: u64,
     ) err.Error!Ragdoll {
         var handle: *c.Ragdoll = undefined;

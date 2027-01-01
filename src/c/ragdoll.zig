@@ -255,7 +255,7 @@ pub extern fn zjoltRagdollSettingsGetBodyIndicesForConstraintIndex(settings: *co
 
 pub extern fn zjoltRagdollSettingsGetConstraintIndexToBodyIdxPair(settings: *const RagdollSettings, out_pairs: ?[*]RagdollBodyIndexPair, capacity: u32, out_count: *u32) Result;
 
-pub extern fn zjoltRagdollSettingsCreateRagdoll(settings: *const RagdollSettings, system: *PhysicsSystem, collision_group: u32, user_data: u64, out: **Ragdoll) Result;
+pub extern fn zjoltRagdollSettingsCreateRagdoll(settings: *const RagdollSettings, system: *PhysicsSystem, collision_group: group.GroupId, user_data: u64, out: **Ragdoll) Result;
 
 pub extern fn zjoltRagdollAddRef(ragdoll: *const Ragdoll) void;
 

@@ -43,6 +43,9 @@ the Zig API or in what the build guarantees.
   maximum, is refused too, as one restored from a file always was.
 - A soft body is refused when its settings have no vertex, or when `optimize`
   was not called after the last constraint. Call it once at the end.
+- `RagdollSettings.createRagdoll` takes a `GroupId`, as the rest of the package
+  does: write `.init(1)` for `1`. So does
+  `c.ragdoll.zjoltRagdollSettingsCreateRagdoll`; in C nothing changes.
 - `Character.setCharacterVsCharacterCollision` takes the
   `CharacterVsCharacterCollision` itself: write `collision` for
   `collision.handle`, and `collider.collision()` for the handle of a
@@ -66,6 +69,12 @@ the Zig API or in what the build guarantees.
 
 ### Added
 
+- At the root: `MultiLock`, `SimulationStats`, `StateCharacters`,
+  `contactBody1`, `contactBody2`, `contactValidateFace1`,
+  `contactValidateFace2`, `simCollideEarlyOutFraction`,
+  `simCollidePositiveEarlyOutFraction`, `simCollideShouldEarlyOut`,
+  `resetSimCollideEarlyOutFraction`, `updateSimCollideEarlyOutFraction` and
+  `forceSimCollideEarlyOut`.
 - `CharacterVsCharacterCollider.collision`.
 
 ### Fixed

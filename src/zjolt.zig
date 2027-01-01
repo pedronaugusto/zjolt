@@ -121,6 +121,8 @@ pub const BodyDesc = body_mod.BodyDesc;
 pub const BodyInterface = body_mod.BodyInterface;
 pub const Body = body_mod.Body;
 pub const BodyLock = body_mod.Lock;
+pub const MultiLock = body_mod.MultiLock;
+pub const SimulationStats = body_mod.SimulationStats;
 pub const Transform = body_mod.Transform;
 pub const MotionType = body_mod.MotionType;
 pub const MotionQuality = body_mod.MotionQuality;
@@ -154,10 +156,20 @@ pub const SimCollideBodyVsBody = system_mod.SimCollideBodyVsBody;
 pub const addSimCollideHit = system_mod.addSimCollideHit;
 pub const simCollideDefault = system_mod.simCollideDefault;
 pub const simCollideBodyVsBody = system_mod.simCollideBodyVsBody;
+pub const simCollideEarlyOutFraction = system_mod.simCollideEarlyOutFraction;
+pub const simCollidePositiveEarlyOutFraction = system_mod.simCollidePositiveEarlyOutFraction;
+pub const simCollideShouldEarlyOut = system_mod.simCollideShouldEarlyOut;
+pub const resetSimCollideEarlyOutFraction = system_mod.resetSimCollideEarlyOutFraction;
+pub const updateSimCollideEarlyOutFraction = system_mod.updateSimCollideEarlyOutFraction;
+pub const forceSimCollideEarlyOut = system_mod.forceSimCollideEarlyOut;
 pub const reportNarrowPhaseStats = system_mod.reportNarrowPhaseStats;
 pub const ValidateResult = system_mod.ValidateResult;
 pub const contactPointsOn1 = system_mod.contactPointsOn1;
 pub const contactPointsOn2 = system_mod.contactPointsOn2;
+pub const contactBody1 = system_mod.contactBody1;
+pub const contactBody2 = system_mod.contactBody2;
+pub const contactValidateFace1 = system_mod.contactValidateFace1;
+pub const contactValidateFace2 = system_mod.contactValidateFace2;
 
 pub const PhysicsSettings = system_mod.PhysicsSettings;
 pub const defaultPhysicsSettings = system_mod.defaultPhysicsSettings;
@@ -196,6 +208,7 @@ pub const StreamRewindableBuffer = stream_mod.RewindableBuffer;
 
 pub const State = state_mod.State;
 pub const StateRecorderState = state_mod.RecorderState;
+pub const StateCharacters = state_mod.Characters;
 
 pub const Scene = scene_mod.Scene;
 pub const SceneConstraint = scene_mod.SceneConstraint;
@@ -523,15 +536,12 @@ pub const options = @import("zjolt_options");
 // Initialisation
 //
 // Process-wide: `init` builds Jolt's factory and type registry; `deinit`
-// tears them down. `liveHandleCount` counts every owning handle in the
-// package — physics/job systems, characters and their listeners, debug
-// renderers, compute systems, hair, vehicle constraints, ragdolls — and
-// `deinit` refuses, tracing only, while any are alive, instead of freeing
-// an allocator a live handle still depends on. Jolt's own reference-counted
-// objects (shapes, materials, group filters, constraints, skeletons,
-// ragdoll settings) are not counted. `Ragdoll` is the exception: its handle
-// is a struct this package owns, so the count moves on `createRagdoll` and
-// on the `release` that drops the last reference, not on every `addRef`.
+// tears them down. `liveHandleCount` counts what a program still has to give
+// back, and `deinit` refuses, tracing only, while there is any. That is one
+// for each object with a `deinit`, and one for each reference to an object
+// with a `release`: a shape counts once from its `init` and once for each
+// `addRef`, and not for the bodies that hold it. A `Ragdoll` counts once, from
+// `createRagdoll` to the `release` that drops its last reference.
 //=============================================================================
 
 /// A formatted line of Jolt diagnostic output.

@@ -216,7 +216,7 @@ test "a ragdoll part is the body its descriptor describes" {
         .{ .body = desc },
         .{ .body = desc, .to_parent = .{} },
     });
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     var ids: [2]zjolt.BodyId = undefined;
     _ = try ragdoll.getBodyIds(&ids);
@@ -251,7 +251,7 @@ test "a ragdoll added to a world settles under gravity without exploding" {
     var before_buf: [8]zjolt.BodyId = undefined;
     const before = try world.system.getBodies(&before_buf);
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
@@ -314,7 +314,7 @@ test "driveToPoseUsingMotors moves the pose toward the target rather than away" 
     var before_buf: [8]zjolt.BodyId = undefined;
     const before = try world.system.getBodies(&before_buf);
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
@@ -390,12 +390,12 @@ test "releasing a still-added ragdoll removes it before destroying its bodies" {
     // reached the simulation must not be removed on the way out. Jolt takes
     // the constraints out before the bodies and asserts each one was added,
     // so removing a never-added ragdoll is its own abort.
-    var never_added = try chain.settings.createRagdoll(world.system, 2, 0);
+    var never_added = try chain.settings.createRagdoll(world.system, .init(2), 0);
     never_added.release();
     try std.testing.expectEqual(handles_before, zjolt.liveHandleCount());
     try std.testing.expectEqual(bodies_before, world.system.numBodies());
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     // A ragdoll is a counted live handle now, not only a Jolt reference
     // count, because the wrapper that carries its physics system is storage
     // zjolt owns. `deinit` refuses while one is outstanding.
@@ -453,7 +453,7 @@ test "a spawned ragdoll reports its parts, its template and where its root is" {
     var chain = try Chain.build(.dynamic);
     defer chain.deinit();
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
@@ -503,7 +503,7 @@ test "setGroupId moves every part into a new collision group" {
     var chain = try Chain.build(.dynamic);
     defer chain.deinit();
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
@@ -546,7 +546,7 @@ test "calculateConstraintPriorities counts up from the leaves toward the root" {
     // on every constraint — the settings are the thing that changes, not the
     // ragdoll.
     {
-        var plain = try limb.settings.createRagdoll(world.system, 1, 0);
+        var plain = try limb.settings.createRagdoll(world.system, .init(1), 0);
         defer plain.release();
         try std.testing.expectEqual(@as(u32, 2), plain.constraintCount());
         try std.testing.expectEqual(@as(u32, 0), plain.getConstraint(0).?.getPriority());
@@ -555,7 +555,7 @@ test "calculateConstraintPriorities counts up from the leaves toward the root" {
 
     try limb.settings.calculateConstraintPriorities(5);
 
-    var ragdoll = try limb.settings.createRagdoll(world.system, 2, 0);
+    var ragdoll = try limb.settings.createRagdoll(world.system, .init(2), 0);
     defer ragdoll.release();
 
     // Constraint 0 attaches joint 1 to the root, constraint 1 attaches the
@@ -704,7 +704,7 @@ fn runChain(
     }
     chain.settings.calculateBodyIndexToConstraintIndex();
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
@@ -822,7 +822,7 @@ test "additional constraints join parts that are not parent and child, and read 
     // constraints where the part list alone accounts for one.
     var world = try World.init();
     defer world.deinit();
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try std.testing.expect(ragdoll.getConstraint(0) != null);
     try std.testing.expect(ragdoll.getConstraint(1) != null);
@@ -902,7 +902,7 @@ fn launchedDistanceX(
     var chain = try Chain.build(.dynamic);
     defer chain.deinit();
 
-    var ragdoll = try chain.settings.createRagdoll(world.system, 1, 0);
+    var ragdoll = try chain.settings.createRagdoll(world.system, .init(1), 0);
     defer ragdoll.release();
     try ragdoll.addToPhysicsSystem(.activate, true);
 
