@@ -1,10 +1,5 @@
 //===----------------------------------------------------------------------===//
-// zjolt — ragdolls.
-//
-// A few conversions are duplicated from zjolt_body.cpp/zjolt_internal.h
-// rather than shared, since this subsystem is scoped to add files and append
-// registrations only — not to edit the existing translation units they would
-// otherwise join.
+// zjolt — skeletons, poses, skeletal animation, pose mapping and ragdolls.
 //===----------------------------------------------------------------------===//
 
 #include "zjolt_internal.h"
@@ -212,7 +207,7 @@ const JPH::SkeletonMapper *Impl(const ZJoltSkeletonMapper *mapper) {
 }
 
 //===----------------------------------------------------------------------===//
-// Small conversions duplicated from zjolt_body.cpp — see the file comment.
+// Small conversions
 //===----------------------------------------------------------------------===//
 
 // Takes the raw integer, not the enum — see zjolt::RawEnum in
