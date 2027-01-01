@@ -42,8 +42,8 @@ fn corrupted(source: *Source, out: []u8, seeds: []const []const u8) []u8 {
     return blob;
 }
 
-/// The framing every saved buffer has: the payload's length at 16, its CRC-32
-/// at 24, and the payload last. See `ContainerFormat` in ffi/zjolt_internal.h.
+/// The framing every saved buffer has: the payload's length at 16, the CRC-32
+/// of all that follows it at 24, and the payload last. See `ContainerFormat` in ffi/zjolt_internal.h.
 const Container = struct {
     header: []const u8,
 
@@ -60,8 +60,8 @@ const Container = struct {
         const blob = out[0 .. self.header.len + bytes.len];
         @memcpy(blob[0..self.header.len], self.header);
         std.mem.writeInt(u64, blob[16..24], bytes.len, .little);
-        std.mem.writeInt(u32, blob[24..28], std.hash.Crc32.hash(bytes), .little);
         @memcpy(blob[self.header.len..], bytes);
+        std.mem.writeInt(u32, blob[24..28], std.hash.Crc32.hash(blob[28..]), .little);
         return blob;
     }
 };

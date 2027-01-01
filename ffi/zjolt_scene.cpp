@@ -178,7 +178,7 @@ ZJoltResult ValidateInstantiable(const JPH::PhysicsScene &scene) {
 /// and four reserved bytes it does not yet use.
 constexpr zjolt::ContainerFormat kContainer = {
     /*magic=*/{'Z', 'J', 'S', 'C'},
-    /*version=*/1,
+    /*version=*/2,
     /*extra_size=*/4,
     /*too_short=*/"too short to be a saved scene",
     /*wrong_magic=*/"not a scene saved by zjoltSceneSave",

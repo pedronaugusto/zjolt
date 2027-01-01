@@ -35,7 +35,7 @@ namespace {
 /// digest and the two character counts, at the offsets just below.
 constexpr zjolt::ContainerFormat kContainer = {
     /*magic=*/{'Z', 'J', 'S', 'T'},
-    /*version=*/2,
+    /*version=*/3,
     /*extra_size=*/28,
     /*too_short=*/"too short to be a saved simulation state",
     /*wrong_magic=*/"not a state saved by zjoltPhysicsSystemSaveState",
@@ -232,7 +232,7 @@ uint32_t BodySetDigest(const JPH::PhysicsSystem &system, uint32_t *out_count) {
 
 constexpr zjolt::ContainerFormat kBodyContainer = {
     /*magic=*/{'Z', 'J', 'B', 'S'},
-    /*version=*/1,
+    /*version=*/2,
     /*extra_size=*/4,
     /*too_short=*/"too short to be a saved body state",
     /*wrong_magic=*/

@@ -1742,7 +1742,7 @@ namespace {
 /// and four reserved bytes it does not yet use.
 constexpr zjolt::ContainerFormat kContainer = {
     /*magic=*/{'Z', 'J', 'S', 'H'},
-    /*version=*/1,
+    /*version=*/2,
     /*extra_size=*/4,
     /*too_short=*/"too short to be a saved shape",
     /*wrong_magic=*/"not a shape saved by zjoltShapeSave",

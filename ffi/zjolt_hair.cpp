@@ -858,7 +858,7 @@ ZJoltResult FinishHair(ZJoltComputeSystem *compute,
 /// on how the hair was created.
 constexpr zjolt::ContainerFormat kGroomContainer = {
     /*magic=*/{'Z', 'J', 'H', 'G'},
-    /*version=*/1,
+    /*version=*/2,
     /*extra_size=*/4,
     /*too_short=*/"too short to be a saved groom",
     /*wrong_magic=*/"not a groom saved by zjoltHairSaveGroom",

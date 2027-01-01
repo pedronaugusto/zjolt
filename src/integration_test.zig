@@ -545,6 +545,7 @@ test "a shape survives a save and restore, and refuses damaged input" {
         .{ .name = "Jolt version", .offset = 12 },
         .{ .name = "payload length", .offset = 16 },
         .{ .name = "checksum", .offset = 24 },
+        .{ .name = "reserved word", .offset = 28 },
     };
     for (cases) |case| {
         const damaged = try std.testing.allocator.dupe(u8, saved);
@@ -633,9 +634,9 @@ test "a saved buffer is sealed with the CRC-32 anyone can compute" {
     for ([_]zjolt.Shape{ sphere, box, capsule }) |shape| {
         const saved = try shape.saveAlloc(std.testing.allocator);
         defer std.testing.allocator.free(saved);
-        const payload = saved[zjolt.c.shape.shape_header_size..];
-        try std.testing.expectEqual(std.hash.Crc32.hash(payload), std.mem.readInt(u32, saved[24..28], .little));
-        ended_off_a_word = ended_off_a_word or payload.len % 8 != 0;
+        const sealed = saved[28..];
+        try std.testing.expectEqual(std.hash.Crc32.hash(sealed), std.mem.readInt(u32, saved[24..28], .little));
+        ended_off_a_word = ended_off_a_word or sealed.len % 8 != 0;
     }
     try std.testing.expect(ended_off_a_word);
 }
@@ -653,7 +654,7 @@ test "a saved nothing is refused where a shape is restored" {
     const header = zjolt.c.shape.shape_header_size;
     @memset(saved[header..][0..4], 0xff);
     std.mem.writeInt(u64, saved[16..24], 4, .little);
-    std.mem.writeInt(u32, saved[24..28], std.hash.Crc32.hash(saved[header..][0..4]), .little);
+    std.mem.writeInt(u32, saved[24..28], std.hash.Crc32.hash(saved[28 .. header + 4]), .little);
     try std.testing.expectError(error.BadFormat, zjolt.Shape.restore(saved[0 .. header + 4]));
 
     var storage: [1024]u8 = undefined;
@@ -692,7 +693,7 @@ test "a truncated payload inside a well-formed container is still refused" {
         std.mem.writeInt(
             u32,
             forged[24..28],
-            std.hash.Crc32.hash(forged[header..]),
+            std.hash.Crc32.hash(forged[28..]),
             .little,
         );
 
@@ -821,6 +822,20 @@ test "one save/load pair's buffer is refused by another's, on the tag" {
         const body = lock.body() orelse return error.TestUnexpectedResult;
         try state.restoreBodyState(body, body_blob);
     }
+
+    // What the version before saved says so, whichever pair it is of.
+    const earlier = "saved by a different zjolt container version";
+    for ([_][]u8{ shape_blob, scene_blob, state_blob, body_blob }) |blob| blob[4] -= 1;
+    try std.testing.expectError(error.BadFormat, zjolt.Shape.restore(shape_blob));
+    try expectRefusedOnTag(earlier);
+    try std.testing.expectError(error.BadFormat, zjolt.Scene.restore(scene_blob));
+    try expectRefusedOnTag(earlier);
+    try std.testing.expectError(error.BadFormat, state.restore(state_blob, .{}));
+    try expectRefusedOnTag(earlier);
+    var lock = world.system.lockWrite(ball);
+    defer lock.release();
+    try std.testing.expectError(error.BadFormat, state.restoreBodyState(lock.body().?, body_blob));
+    try expectRefusedOnTag(earlier);
 }
 
 //=============================================================================

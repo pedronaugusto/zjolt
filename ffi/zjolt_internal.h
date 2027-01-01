@@ -801,7 +801,8 @@ inline uint32_t JoltVersionStamp() {
 
 /// Bytes of header every container writes before its site-specific fields:
 /// magic at 0, container version at 4, config id at 8, Jolt version at 12,
-/// payload length at 16, payload CRC-32 at 24.
+/// payload length at 16, and at 24 the CRC-32 of every byte that follows it:
+/// the pair's own fields and the payload.
 constexpr size_t kContainerCommonSize = 28;
 
 /// What one save/load pair's container differs in, and the words it fails in.
@@ -838,18 +839,18 @@ struct ContainerFormat {
 /// is reserved either way.
 inline void WriteContainerHeader(const ContainerFormat &format, uint8_t *bytes,
                                  size_t payload_size, const uint8_t *extra) {
-  const size_t header_size = format.HeaderSize();
   std::memcpy(bytes, format.magic, sizeof(format.magic));
   WriteLE32(bytes + 4, format.version);
   WriteLE32(bytes + 8, static_cast<uint32_t>(ZJOLT_CONFIG_ID));
   WriteLE32(bytes + 12, JoltVersionStamp());
   WriteLE64(bytes + 16, static_cast<uint64_t>(payload_size));
-  WriteLE32(bytes + 24, Crc32(bytes + header_size, payload_size));
   if (extra == nullptr) {
     std::memset(bytes + kContainerCommonSize, 0, format.extra_size);
   } else {
     std::memcpy(bytes + kContainerCommonSize, extra, format.extra_size);
   }
+  WriteLE32(bytes + 24, Crc32(bytes + kContainerCommonSize,
+                              format.extra_size + payload_size));
 }
 
 /// What a validated container was carrying. Both spans point into the caller's
@@ -899,7 +900,7 @@ inline ZJoltResult ReadContainer(const ContainerFormat &format,
                     "the recorded payload length does not match the buffer");
   }
   if (ReadLE32(bytes + 24) !=
-      Crc32(bytes + header_size, static_cast<size_t>(payload_size))) {
+      Crc32(bytes + kContainerCommonSize, size - kContainerCommonSize)) {
     return SetError(ZJOLT_RESULT_BAD_FORMAT, format.bad_checksum);
   }
 

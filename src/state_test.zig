@@ -378,6 +378,22 @@ test "a state save through a host stream that cannot accept the bytes fails clea
 // Locating a divergence (zjoltPhysicsSystemCompareState)
 //=============================================================================
 
+test "a state with any byte changed is refused, its own header included" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var world = try World.init();
+    defer world.deinit();
+
+    const saved = try world.system.state().saveAlloc(std.testing.allocator, .{});
+    defer std.testing.allocator.free(saved);
+    for (saved) |*byte| {
+        byte.* ^= 1;
+        defer byte.* ^= 1;
+        try std.testing.expectError(error.BadFormat, world.system.state().restore(saved, .{}));
+    }
+    try world.system.state().restore(saved, .{});
+}
+
 test "compareState reports no divergence for a state compared with itself, and finds one after a step" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();

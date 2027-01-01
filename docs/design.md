@@ -148,10 +148,11 @@ longer decides how much memory is allocated either.
 
 In front of the payload, a buffer form carries a container: a magic tag, a
 container version, the library's config id, the Jolt version, the payload
-length and a CRC-32. It names what is wrong with a file that is not one of
-ours, is from another build, or was damaged. It is not the defence: the fuzz
-targets in `src/fuzz_test.zig` seal every corrupted payload again, so what they
-drive is the parser behind it. A stream form has the first four only.
+length and a CRC-32 of all that follows it. It names what is wrong with a file
+that is not one of ours, is from another build, or was damaged. It is not the
+defence: the fuzz targets in `src/fuzz_test.zig` seal every corrupted payload
+again, so what they drive is the parser behind it. A stream form has the first
+four only.
 
 A refused world state can leave the world part way through the restore, since
 Jolt writes bodies as it reads them. Restore a good state before stepping it.
