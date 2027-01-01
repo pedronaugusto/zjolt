@@ -806,7 +806,7 @@ pub const PhysicsSystem = struct {
         num_body_mutexes: u32 = 0,
         max_body_pairs: u32 = 65536,
         max_contact_constraints: u32 = 65536,
-        /// Scratch arena for one step. 0 picks 10 MiB. Used by
+        /// Scratch arena for one step, below 4 GiB. 0 picks 10 MiB. Used by
         /// `.malloc_fallback` (its fallback path aside) and `.fixed`; ignored
         /// for `.host`. A `.malloc_fallback` step needing more falls back to
         /// the host allocator rather than failing; a `.fixed` one aborts.

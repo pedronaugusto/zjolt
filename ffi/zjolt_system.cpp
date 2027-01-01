@@ -798,6 +798,16 @@ ZJoltResult zjoltPhysicsSystemCreate(const ZJoltPhysicsSystemDesc *desc,
         ZJOLT_RESULT_INVALID_ARGUMENT,
         "max_contact_constraints exceeds what Jolt can address");
   }
+  if (desc->max_body_pairs >
+      JPH::ContactConstraintManager::cMaxBodyPairsLimit) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "max_body_pairs exceeds what Jolt can address");
+  }
+  // Jolt counts its scratch in a uint, and would cut a larger size short.
+  if (desc->temp_allocator_size > UINT32_MAX) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "temp_allocator_size must be below 4 GiB");
+  }
   // The two required questions. Jolt would dereference a null vtable entry
   // during the first broad-phase build; failing here names the missing piece.
   if (desc->broad_phase_layers.num_broad_phase_layers == nullptr ||

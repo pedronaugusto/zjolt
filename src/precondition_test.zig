@@ -737,6 +737,23 @@ const OneLayer = struct {
 };
 
 //=============================================================================
+// Systems
+//=============================================================================
+
+test "a system with a limit that Jolt cannot hold is refused" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const layers = zjolt.layersFromType(Layers);
+    const most = std.math.maxInt(u32);
+    for ([_]zjolt.PhysicsSystem.Options{
+        .{ .layers = layers, .max_bodies = most },
+        .{ .layers = layers, .max_body_pairs = most },
+        .{ .layers = layers, .max_contact_constraints = most },
+        .{ .layers = layers, .temp_allocator_size = most + 4097 },
+    }) |opts| try std.testing.expectError(error.InvalidArgument, zjolt.PhysicsSystem.init(opts));
+}
+
+//=============================================================================
 // Job systems
 //=============================================================================
 

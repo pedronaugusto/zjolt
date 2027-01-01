@@ -233,7 +233,7 @@ typedef struct ZJoltPhysicsSystemDesc {
   uint32_t max_body_pairs;
   /// Ceiling on contact constraints solved in one step.
   uint32_t max_contact_constraints;
-  /// Scratch arena for one step, in bytes. 0 picks 10 MiB. Used by
+  /// Scratch arena for one step, in bytes, below 4 GiB. 0 picks 10 MiB. Used by
   /// temp_allocator_kind ZJOLT_TEMP_ALLOCATOR_KIND_MALLOC_FALLBACK (its
   /// fallback path aside) and ZJOLT_TEMP_ALLOCATOR_KIND_FIXED; ignored for
   /// ZJOLT_TEMP_ALLOCATOR_KIND_HOST.
