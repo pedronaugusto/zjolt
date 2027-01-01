@@ -304,14 +304,57 @@ ZJoltResult NeutralPoseIsUsable(const JPH::SkeletonPose &pose,
   return ZJOLT_RESULT_OK;
 }
 
+/// Refuses a pose of another skeleton, and one that was made before joints were
+/// added to it: Jolt reads and writes a pose by the part's index, unchecked.
 ZJoltResult CheckPose(const ZJoltRagdoll *ragdoll,
                       const ZJoltSkeletonPose *pose) {
-  if (zjolt::ToJolt(pose)->GetSkeleton() ==
-      ragdoll->Settings()->GetSkeleton()) {
+  const JPH::SkeletonPose *jolt = zjolt::ToJolt(pose);
+  if (jolt->GetSkeleton() == ragdoll->Settings()->GetSkeleton() &&
+      jolt->GetJointMatrices().size() == ragdoll->Ids().size()) {
     return ZJOLT_RESULT_OK;
   }
   return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                          "the pose's skeleton is not the ragdoll's");
+}
+
+ZJoltResult CheckDeltaTime(float delta_time) {
+  if (delta_time > 0.0f && std::isfinite(delta_time)) return ZJOLT_RESULT_OK;
+  return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                         "delta_time must be positive and finite");
+}
+
+/// What a drive by motors needs of a ragdoll and a pose, for both calls of it.
+/// Jolt looks each joint up in a table that the settings have only once it was
+/// built, and knows two kinds of joint.
+ZJoltResult CheckMotors(const ZJoltRagdoll *ragdoll,
+                        const ZJoltSkeletonPose *pose) {
+  const ZJoltResult posed = CheckPose(ragdoll, pose);
+  if (posed != ZJOLT_RESULT_OK) return posed;
+  const JPH::Array<int> &table =
+      ragdoll->Settings()->GetBodyIndexToConstraintIndex();
+  if (table.size() != ragdoll->Ids().size()) {
+    return zjolt::SetError(
+        ZJOLT_RESULT_INVALID_ARGUMENT,
+        "the ragdoll's settings have no table of joints: call "
+        "zjoltRagdollSettingsCalculateBodyIndexToConstraintIndex first");
+  }
+  for (const int index : table) {
+    if (index < 0) continue;
+    if (static_cast<uint32_t>(index) >= ragdoll->JointCount()) {
+      return zjolt::SetError(
+          ZJOLT_RESULT_INVALID_ARGUMENT,
+          "the ragdoll's settings name more joints than it was made with");
+    }
+    const JPH::EConstraintSubType kind =
+        ragdoll->Joint(static_cast<uint32_t>(index))->GetSubType();
+    if (kind != JPH::EConstraintSubType::SwingTwist &&
+        kind != JPH::EConstraintSubType::Hinge) {
+      return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                             "a joint of the ragdoll is neither a swing-twist "
+                             "nor a hinge, so it has no motor to drive");
+    }
+  }
+  return ZJOLT_RESULT_OK;
 }
 
 /// Takes the parts of `ragdoll` as `VAR`, or returns what is wrong with them.
@@ -1840,9 +1883,17 @@ ZJoltResult zjoltRagdollDriveToPoseUsingKinematics(
     bool lock_bodies) {
   ZJOLT_ENTER();
   if (!zjolt::Present(ragdoll, pose)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult timed = CheckDeltaTime(delta_time);
+  if (timed != ZJOLT_RESULT_OK) return timed;
   const ZJoltResult posed = CheckPose(ragdoll, pose);
   if (posed != ZJOLT_RESULT_OK) return posed;
   ZJOLT_RAGDOLL_PARTS(parts, zjolt::Require::Live);
+  for (int i = 0; i < parts.count(); ++i) {
+    if (!parts[i]->IsStatic()) continue;
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "a part of the ragdoll is static, which has no "
+                           "velocity to drive it with");
+  }
   parts->DriveToPoseUsingKinematics(*zjolt::ToJolt(pose), delta_time, false);
   return ZJOLT_RESULT_OK;
 }
@@ -1852,8 +1903,8 @@ ZJoltResult zjoltRagdollDriveToPoseUsingMotors(ZJoltRagdoll *ragdoll,
                                                bool lock_bodies) {
   ZJOLT_ENTER();
   if (!zjolt::Present(ragdoll, pose)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult posed = CheckPose(ragdoll, pose);
-  if (posed != ZJOLT_RESULT_OK) return posed;
+  const ZJoltResult fits = CheckMotors(ragdoll, pose);
+  if (fits != ZJOLT_RESULT_OK) return fits;
   ZJOLT_RAGDOLL_PARTS(parts, zjolt::Require::Live);
   parts->DriveToPoseUsingMotors(*zjolt::ToJolt(pose));
   return ZJOLT_RESULT_OK;
@@ -1865,14 +1916,12 @@ ZJoltResult zjoltRagdollDriveToPoseUsingMotorsWithVelocity(
   ZJOLT_ENTER();
   if (!zjolt::Present(ragdoll, prev_pose, pose))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  if (!(delta_time > 0.0f)) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "delta_time must be positive");
-  }
-  for (const ZJoltSkeletonPose *given : {prev_pose, pose}) {
-    const ZJoltResult posed = CheckPose(ragdoll, given);
-    if (posed != ZJOLT_RESULT_OK) return posed;
-  }
+  const ZJoltResult timed = CheckDeltaTime(delta_time);
+  if (timed != ZJOLT_RESULT_OK) return timed;
+  const ZJoltResult fits = CheckMotors(ragdoll, pose);
+  if (fits != ZJOLT_RESULT_OK) return fits;
+  const ZJoltResult posed = CheckPose(ragdoll, prev_pose);
+  if (posed != ZJOLT_RESULT_OK) return posed;
   ZJOLT_RAGDOLL_PARTS(parts, zjolt::Require::Live);
   parts->DriveToPoseUsingMotors(*zjolt::ToJolt(prev_pose), *zjolt::ToJolt(pose),
                                 delta_time);

@@ -378,6 +378,60 @@ test "a ragdoll does not put a joint in the world a second time" {
     try scene.world.stepFor(0.1);
 }
 
+test "a ragdoll is driven only when its time, its parts and its joints can be" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const refused = error.InvalidArgument;
+    var pose = try zjolt.SkeletonPose.init();
+    defer pose.deinit();
+
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    const ragdoll = try chain.settings.createRagdoll(system, .init(1), 0);
+    defer ragdoll.release();
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    try pose.setSkeleton(chain.skeleton);
+    try pose.calculateJointMatrices();
+    for ([_]f32{ 0, -1, std.math.nan(f32), std.math.inf(f32) }) |seconds| {
+        try std.testing.expectError(refused, ragdoll.driveToPoseUsingKinematics(pose, seconds, true));
+        try std.testing.expectError(refused, ragdoll.driveToPoseUsingMotorsWithVelocity(pose, pose, seconds, true));
+    }
+    try ragdoll.driveToPoseUsingKinematics(pose, 0.1, true);
+
+    // A static part, which has no velocity to drive it with.
+    var fixed: Chain = try .build(.static);
+    defer fixed.deinit();
+    const held = try fixed.settings.createRagdoll(system, .init(2), 0);
+    defer held.release();
+    try pose.setSkeleton(fixed.skeleton);
+    try pose.calculateJointMatrices();
+    try std.testing.expectError(refused, held.driveToPoseUsingKinematics(pose, 0.1, true));
+
+    // Settings without the table that says which joint moves which part.
+    const loose = try zjolt.RagdollSettings.init();
+    defer loose.release();
+    const body: zjolt.BodyDesc = .{ .shape = scene.sphere, .object_layer = Layers.moving };
+    try loose.build(std.testing.allocator, chain.skeleton, &.{
+        .{ .body = body },
+        .{ .body = body, .to_parent = .{} },
+    });
+    const untold = try loose.createRagdoll(system, .init(3), 0);
+    defer untold.release();
+    try pose.setSkeleton(chain.skeleton);
+    try pose.calculateJointMatrices();
+    try std.testing.expectError(refused, untold.driveToPoseUsingMotors(pose, true));
+    try std.testing.expectError(refused, untold.driveToPoseUsingMotorsWithVelocity(pose, pose, 0.1, true));
+    loose.calculateBodyIndexToConstraintIndex();
+    try untold.driveToPoseUsingMotors(pose, true);
+
+    // A pose made before the skeleton got another joint.
+    _ = try chain.skeleton.addJoint("late", 0);
+    try pose.setSkeleton(chain.skeleton);
+    try std.testing.expectError(refused, ragdoll.setPose(pose, true));
+    try std.testing.expectError(refused, ragdoll.driveToPoseUsingMotors(pose, true));
+}
+
 test "a joint outlives the bodies it joins" {
     var scene: Scene = try .init();
     defer scene.deinit();

@@ -785,14 +785,17 @@ ZJOLT_API ZJoltResult zjoltRagdollGetPose(ZJoltRagdoll *ragdoll,
 /// (BodyInterface::MoveKinematic) rather than teleporting — the right choice
 /// for a kinematic ragdoll being animated rather than simulated. Same
 /// zjoltSkeletonPoseCalculateJointMatrices and matching-skeleton requirement
-/// as zjoltRagdollSetPose.
+/// as zjoltRagdollSetPose. ZJOLT_RESULT_INVALID_ARGUMENT for a `delta_time`
+/// that is not positive, or a part that is static.
 ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingKinematics(
     ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *pose, float delta_time,
     bool lock_bodies);
 
 /// Drives every constrained body toward `pose` by the position motor of its
 /// joint. Reads `pose`'s LOCAL joint rotations (zjoltSkeletonPoseSetJoints is
-/// enough). `pose`'s skeleton must be the ragdoll's.
+/// enough). ZJOLT_RESULT_INVALID_ARGUMENT for a pose of another skeleton, a
+/// joint that is neither a swing-twist nor a hinge, or settings without
+/// zjoltRagdollSettingsCalculateBodyIndexToConstraintIndex's table.
 ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingMotors(
     ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *pose, bool lock_bodies);
 

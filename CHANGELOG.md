@@ -51,6 +51,11 @@ the Zig API or in what the build guarantees.
   `c.ragdoll.zjoltRagdollDriveToPoseUsingMotorsWithVelocity` do.
 - `Ragdoll.setGroupId` returns an error: write `try`. In C,
   `c.ragdoll.zjoltRagdollSetGroupId` returns a `ZJoltResult`.
+- A ragdoll is not driven to a pose in a time that is not above zero, with a
+  part that is static, with motors when a joint is neither a swing-twist nor a
+  hinge, or with motors before
+  `RagdollSettings.calculateBodyIndexToConstraintIndex`: each is
+  `error.InvalidArgument`.
 - A call from a callback of a step that changes the system of that step is
   `error.InvalidArgument`, or does nothing where it returns no error. It waited
   for ever, or changed what the step was working on. Note what is to be done,

@@ -1155,7 +1155,8 @@ pub const Ragdoll = struct {
     /// velocities rather than teleporting — the right choice for a
     /// kinematic ragdoll being animated rather than simulated. Same
     /// `calculateJointMatrices` and matching-skeleton requirement as
-    /// `setPose`.
+    /// `setPose`. `error.InvalidArgument` for a `delta_time` that is not
+    /// positive, or a part that is static.
     pub fn driveToPoseUsingKinematics(
         self: Ragdoll,
         pose: SkeletonPose,
@@ -1172,8 +1173,10 @@ pub const Ragdoll = struct {
 
     /// Drives every constrained body toward `pose` by activating that
     /// joint's constraint motor in position mode. Reads `pose`'s LOCAL joint
-    /// rotations (`SkeletonPose.setJoints` is enough). `pose`'s
-    /// skeleton must be the ragdoll's.
+    /// rotations (`SkeletonPose.setJoints` is enough). `error.InvalidArgument`
+    /// for a pose of another skeleton, settings without the table of
+    /// `calculateBodyIndexToConstraintIndex`, or a joint that is neither a
+    /// swing-twist nor a hinge.
     pub fn driveToPoseUsingMotors(self: Ragdoll, pose: SkeletonPose, lock_bodies: bool) err.Error!void {
         try err.check(c.zjoltRagdollDriveToPoseUsingMotors(self.handle, pose.handle, lock_bodies));
     }
