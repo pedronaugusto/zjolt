@@ -1085,18 +1085,8 @@ ZJoltResult zjoltSoftBodyCreateWithId(ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(zjolt::OutIsEmptyAs(out, (ZJoltBodyId)ZJOLT_BODY_ID_INVALID));
   if (!zjolt::Present(system, desc, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  if (id == JPH::BodyID::cInvalidBodyID) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "id: ZJOLT_BODY_ID_INVALID does not name a body");
-  }
-  // See zjoltBodyCreateWithId (zjolt_body.cpp) for why this is checked ahead
-  // of ever constructing a JPH::BodyID from it.
-  if ((id & JPH::BodyID::cBroadPhaseBit) != 0) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: bit 31 is reserved for the broad phase and cannot be set in a "
-        "custom body id");
-  }
+  const ZJoltResult checked = zjolt::CheckIdToGive(id);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   JPH::SoftBodyCreationSettings settings;
   const ZJoltResult built = SettingsFor(system, *desc, &settings);
@@ -1105,11 +1095,7 @@ ZJoltResult zjoltSoftBodyCreateWithId(ZJoltPhysicsSystem *system,
   system->has_soft_bodies.store(true);
   JPH::Body *body = system->system.GetBodyInterface().CreateSoftBodyWithID(
       zjolt::ToJolt(id), settings);
-  if (body == nullptr) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: already names a live body, or its index is beyond max_bodies");
-  }
+  if (body == nullptr) return zjolt::IdTaken();
   *out = zjolt::ToC(body->GetID());
   return ZJOLT_RESULT_OK;
 }

@@ -693,6 +693,9 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
   if (desc->inner_body_shape != nullptr) {
     settings.mInnerBodyShape = zjolt::ToJolt(desc->inner_body_shape);
     if (desc->inner_body_id_override != ZJOLT_BODY_ID_INVALID) {
+      const ZJoltResult id_checked =
+          zjolt::CheckIdToGive(desc->inner_body_id_override);
+      if (id_checked != ZJOLT_RESULT_OK) return id_checked;
       settings.mInnerBodyIDOverride = zjolt::ToJolt(desc->inner_body_id_override);
     }
     settings.mInnerBodyLayer =
@@ -724,6 +727,16 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
   }
 
   handle->impl = character;
+  if (desc->inner_body_shape != nullptr &&
+      character->GetInnerBodyID().IsInvalid()) {
+    // Jolt goes on without the body. Deleting the handle frees the character.
+    zjolt::Delete(handle);
+    if (desc->inner_body_id_override != ZJOLT_BODY_ID_INVALID)
+      return zjolt::IdTaken();
+    return zjolt::SetError(ZJOLT_RESULT_OUT_OF_MEMORY,
+                           "no room for the inner body: the system is already "
+                           "holding max_bodies bodies");
+  }
   handle->owner = system;
   system->characters.push_back(handle);
   zjolt::HandleCreated();

@@ -786,6 +786,42 @@ test "an inner body takes the id it was given rather than a generated one" {
     try std.testing.expect(generated.innerBodyId() != chosen);
 }
 
+test "a character whose inner body cannot be made is refused" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const capsule = try zjolt.Shape.initCapsule(0.5, 0.3, .{});
+    defer capsule.release();
+    const system = try zjolt.PhysicsSystem.init(.{
+        .layers = zjolt.layersFromType(Layers),
+        .max_bodies = 1,
+    });
+    defer system.deinit();
+
+    var opts: zjolt.Character.Options = .{
+        .shape = capsule,
+        .inner_body_shape = capsule,
+        .inner_body_layer = Layers.moving,
+    };
+    // An index with no slot, and the bit that Jolt keeps for itself.
+    for ([_]zjolt.BodyId{ 7, 0x8000_0000 }) |id| {
+        opts.inner_body_id_override = id;
+        try std.testing.expectError(error.InvalidArgument, zjolt.Character.init(system, opts));
+    }
+    opts.inner_body_id_override = zjolt.invalid_body_id;
+    const only = try zjolt.Character.init(system, opts);
+    defer only.deinit();
+
+    opts.inner_body_id_override = only.innerBodyId();
+    try std.testing.expectError(error.InvalidArgument, zjolt.Character.init(system, opts));
+    opts.inner_body_id_override = zjolt.invalid_body_id;
+    try std.testing.expectError(error.OutOfMemory, zjolt.Character.init(system, opts));
+    try std.testing.expectEqual(@as(u32, 1), system.numBodies());
+
+    opts.inner_body_shape = null;
+    const without = try zjolt.Character.init(system, opts);
+    without.deinit();
+}
+
 //=============================================================================
 // The inner body
 //=============================================================================

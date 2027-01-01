@@ -123,20 +123,8 @@ ZJoltResult zjoltBodyCreateWithId(ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(zjolt::OutIsEmptyAs(out, (ZJoltBodyId)ZJOLT_BODY_ID_INVALID));
   if (!zjolt::Present(system, desc, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  if (id == JPH::BodyID::cInvalidBodyID) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "id: ZJOLT_BODY_ID_INVALID does not name a body");
-  }
-  // JPH::BodyID's own constructor asserts this bit is clear rather than
-  // reporting it; an id round-tripped from Jolt never sets it, but one built
-  // by hand from an arbitrary integer might, so this is checked ahead of
-  // ever constructing a JPH::BodyID from it.
-  if ((id & JPH::BodyID::cBroadPhaseBit) != 0) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: bit 31 is reserved for the broad phase and cannot be set in a "
-        "custom body id");
-  }
+  const ZJoltResult checked = zjolt::CheckIdToGive(id);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   JPH::BodyCreationSettings settings;
   const ZJoltResult built = SettingsFor(system, *desc, &settings);
@@ -144,11 +132,7 @@ ZJoltResult zjoltBodyCreateWithId(ZJoltPhysicsSystem *system,
 
   JPH::Body *body =
       Interface(system)->CreateBodyWithID(zjolt::ToJolt(id), settings);
-  if (body == nullptr) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: already names a live body, or its index is beyond max_bodies");
-  }
+  if (body == nullptr) return zjolt::IdTaken();
   *out = zjolt::ToC(body->GetID());
   return ZJOLT_RESULT_OK;
 }
@@ -1855,26 +1839,12 @@ ZJoltResult zjoltUnassignedBodyAssignId(ZJoltPhysicsSystem *system,
         ZJOLT_RESULT_INVALID_ARGUMENT,
         "unassigned: came from a different physics system");
   }
-  if (id == JPH::BodyID::cInvalidBodyID) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "id: ZJOLT_BODY_ID_INVALID does not name a body");
-  }
-  // See zjoltBodyCreateWithId for why this is checked ahead of ever
-  // constructing a JPH::BodyID from it.
-  if ((id & JPH::BodyID::cBroadPhaseBit) != 0) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: bit 31 is reserved for the broad phase and cannot be set in a "
-        "custom body id");
-  }
+  const ZJoltResult checked = zjolt::CheckIdToGive(id);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   const bool assigned = system->system.GetBodyInterface().AssignBodyID(
       unassigned->body, zjolt::ToJolt(id));
-  if (!assigned) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        "id: already names a live body, or its index is beyond max_bodies");
-  }
+  if (!assigned) return zjolt::IdTaken();
 
   *out = id;
   zjolt::HandleDestroyed();

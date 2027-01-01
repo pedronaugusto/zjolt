@@ -38,6 +38,8 @@ the Zig API or in what the build guarantees.
   `max_jobs` that no step fits in, and a step that does not get its jobs and a
   barrier is `error.InvalidArgument`. Give `max_barriers` of at least the number
   of worlds that step at the same time; the README says how many jobs they take.
+- `Character.init` is an error when its inner body cannot be made: the id is
+  taken, the world is full, or the shape has no mass.
 
 ### Fixed
 

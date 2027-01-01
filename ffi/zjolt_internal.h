@@ -2055,6 +2055,29 @@ inline ZJoltResult CheckObjectLayer(const ZJoltPhysicsSystem *system,
                   "in a broad-phase layer below num_broad_phase_layers");
 }
 
+/// Refuses an id that no body can be given. JPH::BodyID's constructor asserts
+/// that the bit of the broad phase is clear, so every call that takes an id to
+/// give a body asks here before it makes one.
+inline ZJoltResult CheckIdToGive(ZJoltBodyId id) {
+  if (id == JPH::BodyID::cInvalidBodyID) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "id: ZJOLT_BODY_ID_INVALID does not name a body");
+  }
+  if ((id & JPH::BodyID::cBroadPhaseBit) != 0) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "id: bit 31 is reserved for the broad phase and cannot be "
+                    "set in a custom body id");
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+/// Why Jolt did not give a body an id that CheckIdToGive let through.
+inline ZJoltResult IdTaken() {
+  return SetError(
+      ZJOLT_RESULT_INVALID_ARGUMENT,
+      "id: already names a live body, or its index is beyond max_bodies");
+}
+
 /// What a push does to the sleep of the body it lands on: an impulse wakes one
 /// that sleeps, a force also restarts the clock of one that is awake.
 enum class Wake { IfAsleep, RestartSleepTimer };
