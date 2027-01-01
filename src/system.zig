@@ -1136,12 +1136,11 @@ pub const PhysicsSystem = struct {
     // The step
     //-------------------------------------------------------------------------
 
-    /// Advances the simulation, returning the `UpdateError` mask.
-    /// `collision_steps` splits the interval into sub-steps; 1 is normal —
-    /// raise it for fast bodies rather than shortening the frame. A non-empty
-    /// mask means contacts were dropped, not that the step failed. With asserts
-    /// enabled, Jolt breaks into the debugger before returning a non-empty one
-    /// — see docs/design.md.
+    /// Advances the simulation in `collision_steps` sub-steps; 1 is normal,
+    /// more are for fast bodies. Returns the `UpdateError` mask: a non-empty one
+    /// means contacts were dropped, not that the step failed, and an assertion
+    /// trips on it (see docs/design.md). `error.InvalidArgument` while another
+    /// thread steps the system, or when `job_system` has too few jobs left.
     pub fn step(
         self: PhysicsSystem,
         delta_time: f32,

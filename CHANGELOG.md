@@ -43,6 +43,8 @@ the Zig API or in what the build guarantees.
   maximum, is refused too, as one restored from a file always was.
 - A soft body is refused when its settings have no vertex, or when `optimize`
   was not called after the last constraint. Call it once at the end.
+- `PhysicsSystem.step` is `error.InvalidArgument` while another thread steps the
+  same system. Step it from one thread at a time.
 - `RagdollSettings.createRagdoll` takes a `GroupId`, as the rest of the package
   does: write `.init(1)` for `1`. So does
   `c.ragdoll.zjoltRagdollSettingsCreateRagdoll`; in C nothing changes.

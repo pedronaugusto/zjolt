@@ -568,6 +568,28 @@ ZJoltResult ValidateHostTempAllocator(const ZJoltTempAllocator *temp_allocator) 
   return ZJOLT_RESULT_OK;
 }
 
+/// The turn of one step of a system. Two at a time would each free what the
+/// other works on.
+class StepTurn {
+ public:
+  StepTurn(ZJoltPhysicsSystem *system, const JPH::JobSystem *job_system)
+      : system_(system) {
+    const JPH::JobSystem *none = nullptr;
+    has_ = system->stepping_on.compare_exchange_strong(none, job_system);
+  }
+  ~StepTurn() {
+    if (has_) system_->stepping_on = nullptr;
+  }
+  StepTurn(const StepTurn &) = delete;
+  StepTurn &operator=(const StepTurn &) = delete;
+
+  explicit operator bool() const { return has_; }
+
+ private:
+  ZJoltPhysicsSystem *system_;
+  bool has_;
+};
+
 /// The jobs and the barrier of one step, held for as long as it runs.
 class StepReservation {
  public:
@@ -632,6 +654,11 @@ class StepReservation {
 ZJoltResult RunStep(ZJoltPhysicsSystem *system, float delta_time,
                     int32_t collision_steps, JPH::TempAllocator &temp,
                     ZJoltJobSystem *job_system, uint32_t *out_error) {
+  const StepTurn turn(system, job_system->impl);
+  if (!turn) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "another thread is stepping this system");
+  }
   const StepReservation reservation(
       system, static_cast<uint32_t>(collision_steps), job_system);
   if (reservation.refusal() != nullptr)

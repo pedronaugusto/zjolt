@@ -217,6 +217,10 @@ Jolt cannot go on without memory. When the allocator has none left, what zjolt
 itself makes is `error.OutOfMemory`, but Jolt does not check what it allocates:
 a failure inside it is one line to `trace`, and then the process aborts.
 
+A world is stepped by one thread at a time: for a second one `step` is
+`error.InvalidArgument`. Other threads may use its bodies meanwhile, and wait
+where the step has the locks.
+
 One `JobSystem` can step several worlds at once, each from its own thread. A
 step needs a barrier and its jobs for as long as it runs, and a step that finds
 too few left is `error.InvalidArgument` rather than a wait without end. Give the

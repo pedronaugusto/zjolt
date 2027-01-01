@@ -1978,6 +1978,9 @@ struct ZJoltPhysicsSystem {
   JPH::Array<Staged> staged;
   JPH::Mutex batch_mutex;
 
+  /// What the step that runs now runs on, null when none does.
+  std::atomic<const JPH::JobSystem *> stepping_on{nullptr};
+
   /// Whether a soft body was ever created here. A step then takes more jobs.
   std::atomic<bool> has_soft_bodies{false};
 

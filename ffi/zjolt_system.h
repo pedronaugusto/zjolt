@@ -501,12 +501,12 @@ ZJOLT_API void zjoltSimCollideCollectorForceEarlyOut(
 ZJOLT_API bool zjoltSimCollideCollectorShouldEarlyOut(
     const ZJoltSimCollideCollector *collector);
 
-/// Advances the simulation by `delta_time`, split into `collision_steps`
-/// sub-steps (1 is normal; raise for fast bodies, not by shortening the frame).
-/// `temp_allocator` serves this step alone; NULL uses the system's own, @see
-/// the scratch-allocator section above.
-/// `out_error` receives a ZJoltUpdateError mask (may be NULL); non-zero means a
-/// limit in ZJoltPhysicsSystemDesc is too low, not that the step failed.
+/// Advances the simulation by `delta_time`, split into `collision_steps` (1 is
+/// normal; raise for fast bodies). `temp_allocator` serves this step alone,
+/// NULL is the system's own. `out_error` (may be NULL) receives a mask of
+/// ZJoltUpdateError: a limit in ZJoltPhysicsSystemDesc that is too low.
+/// ZJOLT_RESULT_INVALID_ARGUMENT while another thread steps `system`, and when
+/// `job_system` has too few jobs or barriers left.
 ZJOLT_API ZJoltResult zjoltPhysicsSystemStep(
     ZJoltPhysicsSystem *system, float delta_time, int32_t collision_steps,
     const ZJoltTempAllocator *temp_allocator, ZJoltJobSystem *job_system,
