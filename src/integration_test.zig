@@ -134,8 +134,17 @@ test "a second init is refused and leaves the first intact" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
 
+    const alive = try zjolt.Shape.initSphere(1.0, .{});
     try std.testing.expectError(zjolt.Error.AlreadyInitialized, zjolt.init(.{}));
+    // With an allocator of its own: what is alive still goes back to the first.
+    var other: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+    try std.testing.expectError(
+        zjolt.Error.AlreadyInitialized,
+        zjolt.init(.{ .allocator = other.allocator() }),
+    );
     try std.testing.expect(zjolt.isInitialized());
+    alive.release();
+    try std.testing.expectEqual(@as(usize, 0), other.deallocations);
 }
 
 test "calls before init are refused rather than crashing" {

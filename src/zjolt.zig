@@ -573,10 +573,12 @@ pub fn init(opts: InitOptions) Error!void {
         .assert_failed = opts.assert_failed,
         .hooks_user = opts.hooks_user,
     };
-    if (opts.allocator) |gpa| {
+    // Not for a second `init`, which the call below refuses: what is alive was
+    // allocated with the first one's allocator, and is freed with it.
+    if (opts.allocator) |gpa| if (!isInitialized()) {
         bridged = memory_mod.bridge(gpa);
         desc.allocator = &bridged;
-    }
+    };
     try error_mod.check(core.zjoltInitWithConfig(&desc, core.config_id));
 }
 

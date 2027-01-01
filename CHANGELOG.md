@@ -44,6 +44,8 @@ the Zig API or in what the build guarantees.
 - What only a rigid or a moving body can do no longer crashes on a soft or a
   static one: it does nothing, or is an error where the call has one.
 - A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
+- A second `init`, which is refused, no longer replaces the allocator of the
+  first.
 - A wheeled vehicle without a differential, the default, steps in a build with
   assertions.
 - Adding and removing a constraint takes constant time. With 8000 of them each
