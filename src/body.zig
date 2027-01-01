@@ -775,15 +775,17 @@ pub const BodyInterface = struct {
     }
 
     /// Replaces the shape. With `update_mass_properties` the body's mass and
-    /// inertia are recomputed from the new shape.
+    /// inertia are recomputed from the new shape, which for a body that can
+    /// move has to have a mass: a mesh, a height field and a plane have none.
+    /// That is `error.InvalidArgument`, and so is a soft body.
     pub fn setShape(
         self: BodyInterface,
         body: BodyId,
         shape: shape_mod.Shape,
         update_mass_properties: bool,
         activation: Activation,
-    ) void {
-        c.zjoltBodySetShape(self.handle, body, shape.handle, update_mass_properties, activation);
+    ) err.Error!void {
+        try err.check(c.zjoltBodySetShape(self.handle, body, shape.handle, update_mass_properties, activation));
     }
 
     /// `error.InvalidArgument` for a layer that the system's `Layers` place in
@@ -1007,21 +1009,22 @@ pub const BodyInterface = struct {
     /// `MutableCompound` methods do. `previous_center_of_mass` is the
     /// shape's centre of mass BEFORE the change; the body is moved so its
     /// geometry stays where it was. Without this call the broad phase and
-    /// contact cache keep describing the prior shape.
+    /// contact cache keep describing the prior shape. Refuses what `setShape`
+    /// does, as with a compound left without a child, and then tells nothing.
     pub fn notifyShapeChanged(
         self: BodyInterface,
         body: BodyId,
         previous_center_of_mass: math.Vec3,
         update_mass_properties: bool,
         activation: Activation,
-    ) void {
-        c.zjoltBodyNotifyShapeChanged(
+    ) err.Error!void {
+        try err.check(c.zjoltBodyNotifyShapeChanged(
             self.handle,
             body,
             &previous_center_of_mass,
             update_mass_properties,
             activation,
-        );
+        ));
     }
 
     //-------------------------------------------------------------------------

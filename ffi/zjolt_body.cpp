@@ -85,6 +85,18 @@ ZJoltResult VisitBodies(const ZJoltPhysicsSystem *system,
   return ZJOLT_RESULT_OK;
 }
 
+/// Refuses a shape that `body` cannot have, or cannot take its mass from.
+ZJoltResult CheckReshape(const JPH::Body &body, const JPH::Shape &shape,
+                         bool update_mass_properties) {
+  if (body.IsSoftBody()) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "a soft body makes its own shape from its vertices");
+  }
+  if (!update_mass_properties || body.GetMotionPropertiesUnchecked() == nullptr)
+    return ZJOLT_RESULT_OK;
+  return zjolt::CheckHasMass(shape);
+}
+
 }  // namespace
 
 extern "C" {
@@ -945,16 +957,25 @@ bool zjoltBodyApplyBuoyancyImpulse(ZJoltPhysicsSystem *system,
 // Properties
 //===----------------------------------------------------------------------===//
 
-void zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                       const ZJoltShape *shape, bool update_mass_properties,
-                       ZJoltActivation activation) {
+ZJoltResult zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                              const ZJoltShape *shape,
+                              bool update_mass_properties,
+                              ZJoltActivation activation) {
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || shape == nullptr) return;
-  iface->SetShape(zjolt::ToJolt(body), zjolt::ToJolt(shape),
-                  update_mass_properties, ToJoltActivation(raw_activation));
+  ZJOLT_ENTER();
+  if (!zjolt::Present(system, shape)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Shape *jolt_shape = zjolt::ToJolt(shape);
+  const ZJoltResult checked =
+      CheckReshape(*found, *jolt_shape, update_mass_properties);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  system->system.GetBodyInterfaceNoLock().SetShape(
+      found->GetID(), jolt_shape, update_mass_properties,
+      ToJoltActivation(raw_activation));
+  return ZJOLT_RESULT_OK;
 }
 
 ZJoltResult zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
@@ -1368,19 +1389,25 @@ const ZJoltPhysicsMaterial *zjoltBodyGetMaterial(
                                        zjolt::ToJoltSubShapeId(sub_shape_id)));
 }
 
-void zjoltBodyNotifyShapeChanged(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                                 const ZJoltVec3 *previous_center_of_mass,
-                                 bool update_mass_properties,
-                                 ZJoltActivation activation) {
+ZJoltResult zjoltBodyNotifyShapeChanged(
+    ZJoltPhysicsSystem *system, ZJoltBodyId body,
+    const ZJoltVec3 *previous_center_of_mass, bool update_mass_properties,
+    ZJoltActivation activation) {
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || previous_center_of_mass == nullptr) return;
-  iface->NotifyShapeChanged(zjolt::ToJolt(body),
-                            zjolt::ToJolt(*previous_center_of_mass),
-                            update_mass_properties,
-                            ToJoltActivation(raw_activation));
+  ZJOLT_ENTER();
+  if (!zjolt::Present(system, previous_center_of_mass))
+    return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  const ZJoltResult checked =
+      CheckReshape(*found, *found->GetShape(), update_mass_properties);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  system->system.GetBodyInterfaceNoLock().NotifyShapeChanged(
+      found->GetID(), zjolt::ToJolt(*previous_center_of_mass),
+      update_mass_properties, ToJoltActivation(raw_activation));
+  return ZJOLT_RESULT_OK;
 }
 
 //===----------------------------------------------------------------------===//

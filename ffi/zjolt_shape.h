@@ -90,8 +90,8 @@ ZJOLT_API ZJoltResult zjoltShapeCreateTaperedCylinder(
 /// A half space: the negative side of `dot(x, normal) + constant = 0` is
 /// solid. `normal` must be unit length — Jolt refuses a non-unit normal.
 ///
-/// Static or kinematic only; a half space has no volume for dynamic-body
-/// mass. `half_extent` bounds it for the broad phase only (0 for Jolt's
+/// It has no mass: for a static body, or one whose `override_mass_properties`
+/// give it one. `half_extent` bounds it for the broad phase only (0 for Jolt's
 /// default of 1000) — reach for a box instead when a defined size matters.
 ZJOLT_API ZJoltResult zjoltShapeCreatePlane(
     const ZJoltVec3 *normal, float constant, float half_extent,
@@ -152,8 +152,8 @@ typedef struct ZJoltMeshShapeDesc {
 /// ZJOLT_SHAPE_DEFAULT_ACTIVE_EDGE_COS_THRESHOLD_ANGLE.
 ZJOLT_API void zjoltMeshShapeDescInit(ZJoltMeshShapeDesc *desc);
 
-/// A static triangle mesh for a static or kinematic body only — Jolt has no
-/// inertia for one.
+/// A triangle mesh. It has no mass: for a static body, or one whose
+/// `override_mass_properties` give it one.
 ZJOLT_API ZJoltResult zjoltShapeCreateMesh(const ZJoltMeshShapeDesc *desc,
                                            ZJoltShape **out);
 

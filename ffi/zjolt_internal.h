@@ -1478,7 +1478,25 @@ inline ZJoltResult ToJolt(const ZJoltBodyDesc &desc, const char *no_shape,
       out->mMassPropertiesOverride = ToJolt(desc.mass_properties_override);
       break;
   }
+  // The check that a body read back from a saved scene gets too.
+  if (!out->IsRestoredStateValid()) {
+    return SetError(
+        ZJOLT_RESULT_INVALID_ARGUMENT,
+        "the body has a number that is not finite or not in range, a velocity "
+        "above its own maximum, or a shape without a mass: a mesh, a height "
+        "field or a plane that can move needs override_mass_properties");
+  }
   return ZJOLT_RESULT_OK;
+}
+
+/// Refuses a shape from which a body cannot take its mass. Jolt asserts that
+/// there is one, and goes on to divide by it.
+inline ZJoltResult CheckHasMass(const JPH::Shape &shape) {
+  const float mass = shape.GetMassProperties().mMass;
+  if (mass > 0.0f && std::isfinite(mass)) return ZJOLT_RESULT_OK;
+  return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                  "the shape has no mass of its own, as a mesh, a height field "
+                  "and a plane have none, and the body takes its mass from it");
 }
 
 /// The check Jolt's own SetVertexRadius meant to make.

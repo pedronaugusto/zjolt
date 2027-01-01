@@ -516,11 +516,15 @@ ZJOLT_API bool zjoltBodyApplyBuoyancyImpulse(
     float delta_time);
 
 /// Replaces the shape. With `update_mass_properties` the body's mass and
-/// inertia are recomputed from the new shape.
-ZJOLT_API void zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                                 const ZJoltShape *shape,
-                                 bool update_mass_properties,
-                                 ZJoltActivation activation);
+/// inertia are recomputed from the new shape, which for a body that can move
+/// has to have a mass: a mesh, a height field and a plane have none.
+/// ZJOLT_RESULT_INVALID_ARGUMENT for that and for a soft body,
+/// ZJOLT_RESULT_BODY_NOT_FOUND for an id that names no body.
+ZJOLT_API ZJoltResult zjoltBodySetShape(ZJoltPhysicsSystem *system,
+                                        ZJoltBodyId body,
+                                        const ZJoltShape *shape,
+                                        bool update_mass_properties,
+                                        ZJoltActivation activation);
 
 /// ZJOLT_RESULT_INVALID_ARGUMENT for a layer that the system's
 /// broad_phase_layers places in no broad-phase layer it has, as every call
@@ -699,12 +703,11 @@ ZJOLT_API const ZJoltPhysicsMaterial *zjoltBodyGetMaterial(
     ZJoltSubShapeId sub_shape_id);
 
 /// Tells the system a body's shape changed underneath it — required after
-/// any zjoltShapeMutableCompound* call.
-///
-/// `previous_center_of_mass` is the shape's centre of mass BEFORE the
-/// change; the body is moved so its geometry stays in place. Without this
-/// call the broad phase and contact cache keep describing the old shape.
-ZJOLT_API void zjoltBodyNotifyShapeChanged(
+/// any zjoltShapeMutableCompound* call. `previous_center_of_mass` is the
+/// shape's centre of mass BEFORE the change; the body is moved so its geometry
+/// stays in place. Without this call the broad phase and contact cache keep
+/// describing the old shape. Refuses what zjoltBodySetShape does.
+ZJOLT_API ZJoltResult zjoltBodyNotifyShapeChanged(
     ZJoltPhysicsSystem *system, ZJoltBodyId body,
     const ZJoltVec3 *previous_center_of_mass, bool update_mass_properties,
     ZJoltActivation activation);

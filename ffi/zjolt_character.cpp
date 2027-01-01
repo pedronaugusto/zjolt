@@ -728,6 +728,9 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
     const ZJoltResult checked =
         zjolt::CheckObjectLayer(system, settings.mInnerBodyLayer);
     if (checked != ZJOLT_RESULT_OK) return checked;
+    // Jolt has the inner body take its mass from its shape.
+    const ZJoltResult mass_ok = zjolt::CheckHasMass(*settings.mInnerBodyShape);
+    if (mass_ok != ZJOLT_RESULT_OK) return mass_ok;
   }
 
   // The supporting volume is a plane through the character; a contact above it
@@ -1580,6 +1583,10 @@ ZJoltResult zjoltRigidCharacterCreate(ZJoltPhysicsSystem *system,
   const ZJoltResult layer_ok =
       zjolt::CheckObjectLayer(system, settings.mLayer);
   if (layer_ok != ZJOLT_RESULT_OK) return layer_ok;
+  if (!(desc->mass > 0.0f) || !std::isfinite(desc->mass)) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "mass must be finite and above 0");
+  }
   settings.mMass = desc->mass;
   settings.mFriction = desc->friction;
   settings.mGravityFactor = desc->gravity_factor;

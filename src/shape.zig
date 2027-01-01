@@ -341,8 +341,8 @@ pub const Shape = struct {
     /// solid. `normal` must be unit length; else `error.InvalidArgument`, not
     /// silent normalisation (that would shift the surface `constant` sets).
     ///
-    /// Static or kinematic only — a half space has no volume for dynamic-body
-    /// mass.
+    /// It has no mass: for a static body, or one whose
+    /// `BodyDesc.override_mass_properties` give it one.
     pub fn initPlane(normal: math.Vec3, constant: f32, opts: PlaneOptions) err.Error!Shape {
         var handle: *c.Shape = undefined;
         try err.check(c.zjoltShapeCreatePlane(
@@ -391,11 +391,11 @@ pub const Shape = struct {
         build_quality: MeshBuildQuality = .favor_runtime_performance,
     };
 
-    /// A static triangle mesh, usable only by a static or kinematic body.
-    /// `indices` must be a multiple of three, in range for `vertices` —
-    /// checked here, not left to fault inside Jolt's tree builder. A
-    /// hit's sub-shape id names the triangle AFTER Jolt's own reordering,
-    /// meaningful to `material` only, not an index into `indices`.
+    /// A triangle mesh. It has no mass: for a static body, or one whose
+    /// `BodyDesc.override_mass_properties` give it one. `indices` must be a
+    /// multiple of three, in range for `vertices` — checked here, not left to
+    /// fault inside Jolt's tree builder. A hit's sub-shape id names the
+    /// triangle AFTER Jolt's own reordering, meaningful to `material` only.
     pub fn initMesh(
         vertices: []const math.Vec3,
         indices: []const u32,

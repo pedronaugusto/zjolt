@@ -236,7 +236,7 @@ pub extern fn zjoltBodyAddAngularImpulse(system: *PhysicsSystem, body: BodyId, a
 
 pub extern fn zjoltBodyApplyBuoyancyImpulse(system: *PhysicsSystem, body: BodyId, surface_position: *const RVec3, surface_normal: *const Vec3, buoyancy: f32, linear_drag: f32, angular_drag: f32, fluid_velocity: *const Vec3, gravity: *const Vec3, delta_time: f32) bool;
 
-pub extern fn zjoltBodySetShape(system: *PhysicsSystem, body: BodyId, shape: *const Shape, update_mass_properties: bool, activation: Activation) void;
+pub extern fn zjoltBodySetShape(system: *PhysicsSystem, body: BodyId, shape: *const Shape, update_mass_properties: bool, activation: Activation) Result;
 
 pub extern fn zjoltBodySetObjectLayer(system: *PhysicsSystem, body: BodyId, layer: ObjectLayer) Result;
 
@@ -308,7 +308,7 @@ pub extern fn zjoltBodyGetEnhancedInternalEdgeRemovalWithBody(system: *const Phy
 
 pub extern fn zjoltBodyGetMaterial(system: *const PhysicsSystem, body: BodyId, sub_shape_id: SubShapeId) ?*const PhysicsMaterial;
 
-pub extern fn zjoltBodyNotifyShapeChanged(system: *PhysicsSystem, body: BodyId, previous_center_of_mass: *const Vec3, update_mass_properties: bool, activation: Activation) void;
+pub extern fn zjoltBodyNotifyShapeChanged(system: *PhysicsSystem, body: BodyId, previous_center_of_mass: *const Vec3, update_mass_properties: bool, activation: Activation) Result;
 
 pub extern fn zjoltBodyGetTransforms(system: *const PhysicsSystem, ids: [*]const BodyId, count: u32, out_positions: ?[*]RVec3, out_rotations: ?[*]Quat, out_missing: ?*u32) Result;
 

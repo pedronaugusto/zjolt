@@ -385,6 +385,82 @@ test "a soft body refuses what only a rigid body can do" {
     try scene.world.stepFor(0.1);
 }
 
+test "a body that can move has a mass" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+    const system = scene.world.system;
+    const refused = error.InvalidArgument;
+
+    const plane = try zjolt.Shape.initPlane(zjolt.vec3(0, 1, 0), 0, .{});
+    defer plane.release();
+    const triangle = try zjolt.Shape.initMesh(
+        &.{ zjolt.vec3(0, 0, 0), zjolt.vec3(0, 0, 1), zjolt.vec3(1, 0, 0) },
+        &.{ 0, 1, 2 },
+        .{},
+    );
+    defer triangle.release();
+
+    for ([_]zjolt.Shape{ plane, triangle }) |shape| {
+        var desc: zjolt.BodyDesc = .{
+            .shape = shape,
+            .object_layer = Layers.moving,
+            .position = zjolt.rvec3(0, 9, 0),
+        };
+        for ([_]zjolt.MotionType{ .dynamic, .kinematic }) |motion| {
+            desc.motion_type = motion;
+            try std.testing.expectError(refused, bodies.create(desc));
+        }
+        desc.override_mass_properties = .calculate_inertia;
+        desc.mass = 5;
+        bodies.destroy(try bodies.create(desc));
+        desc.override_mass_properties = .mass_and_inertia_provided;
+        desc.mass_properties_override = scene.sphere.massProperties();
+        bodies.destroy(try bodies.create(desc));
+        try std.testing.expectError(refused, zjolt.Character.init(system, .{
+            .shape = scene.sphere,
+            .inner_body_shape = shape,
+            .inner_body_layer = Layers.moving,
+        }));
+    }
+
+    const ball = try scene.ball(5, .dynamic);
+    try bodies.add(ball, .activate);
+    const mass = bodies.getInverseMassUnchecked(ball);
+    try std.testing.expectError(refused, bodies.setShape(ball, plane, true, .activate));
+    try bodies.setShape(ball, triangle, false, .activate);
+    try std.testing.expectError(refused, bodies.notifyShapeChanged(ball, zjolt.vec3_zero, true, .activate));
+    try std.testing.expectEqual(mass, bodies.getInverseMassUnchecked(ball));
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.getPosition(ball).y < 5);
+    try bodies.setShape(ball, scene.sphere, true, .activate);
+    bodies.destroy(ball);
+    try std.testing.expectError(error.BodyNotFound, bodies.setShape(ball, plane, true, .activate));
+
+    try std.testing.expectError(refused, zjolt.RigidCharacter.init(system, .{
+        .shape = scene.sphere,
+        .layer = Layers.moving,
+        .mass = 0,
+    }));
+}
+
+test "a body with a number that Jolt cannot use is refused" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const nan = std.math.nan(f32);
+
+    const good: zjolt.BodyDesc = .{ .shape = scene.sphere, .object_layer = Layers.moving };
+    var descs: [7]zjolt.BodyDesc = @splat(good);
+    descs[0].position.x = nan;
+    descs[1].linear_velocity = zjolt.vec3(0, nan, 0);
+    descs[2].linear_velocity = zjolt.vec3(0, 2 * good.max_linear_velocity, 0);
+    descs[3].friction = -1;
+    descs[4].gravity_factor = std.math.inf(f32);
+    descs[5].inertia_multiplier = 0;
+    descs[6].linear_damping = nan;
+    for (descs) |desc| try std.testing.expectError(error.InvalidArgument, scene.bodies().create(desc));
+}
+
 //=============================================================================
 // Batches
 //=============================================================================

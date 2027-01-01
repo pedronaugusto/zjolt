@@ -158,14 +158,14 @@ index ca69445..9d110fb 100644
 +		return false;
 +	if (!HasMassProperties())
 +		return true;
-+	if (shape->MustBeStatic() || mAllowedDOFs == EAllowedDOFs::None)
++	if (mAllowedDOFs == EAllowedDOFs::None)
 +		return false;
 +	if (mOverrideMassProperties != EOverrideMassProperties::CalculateMassAndInertia && mMassPropertiesOverride.mMass <= 0.0f)
 +		return false;
 +	if (mOverrideMassProperties != EOverrideMassProperties::MassAndInertiaProvided)
 +	{
 +		MassProperties mass_properties = shape->GetMassProperties();
-+		if (!IsFinite(mass_properties.mMass) || mass_properties.mMass <= 0.0f || !IsFinite(mass_properties.mInertia))
++		if (!IsFinite(mass_properties.mMass) || mass_properties.mMass < 0.0f || !IsFinite(mass_properties.mInertia))
 +			return false;
 +	}
 +

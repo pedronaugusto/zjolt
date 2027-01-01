@@ -2796,7 +2796,7 @@ test "a mutable compound reflects a runtime edit on the next step" {
     try shelf.removeChild(1);
     try shelf.adjustCenterOfMass();
     try std.testing.expectEqual(@as(u32, 2), shelf.childCount());
-    bodies.notifyShapeChanged(platform, previous_center_of_mass, false, .activate);
+    try bodies.notifyShapeChanged(platform, previous_center_of_mass, false, .activate);
 
     try bodies.activate(ball);
     try world.stepFor(2.0);

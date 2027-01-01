@@ -32,6 +32,15 @@ the Zig API or in what the build guarantees.
   ragdoll or the bodies of a scene are made. In C,
   `c.body.zjoltBodySetObjectLayer` and `c.character.zjoltRigidCharacterSetLayer`
   return a `ZJoltResult`.
+- `BodyInterface.setShape` and `BodyInterface.notifyShapeChanged` return an
+  error: write `try`. A shape without a mass, as a mesh, a height field and a
+  plane are, is `error.InvalidArgument` when the body is to take its mass from
+  it. In C, `c.body.zjoltBodySetShape` and `c.body.zjoltBodyNotifyShapeChanged`
+  return a `ZJoltResult`.
+- A dynamic or kinematic body of a shape without a mass is refused. Give
+  `override_mass_properties` and `mass`, or make it static. A descriptor with a
+  number the simulation cannot use, as a NaN or a velocity above the body's own
+  maximum, is refused too, as one restored from a file always was.
 - `Character.setCharacterVsCharacterCollision` takes the
   `CharacterVsCharacterCollision` itself: write `collision` for
   `collision.handle`, and `collider.collision()` for the handle of a
