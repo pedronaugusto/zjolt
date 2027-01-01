@@ -108,6 +108,8 @@ the Zig API or in what the build guarantees.
   jobs of such a job system up.
 - A character that is destroyed leaves the collision lists it is in, and a list
   that is destroyed leaves its characters.
+- A rigid character can be destroyed while it is added, and it and a ragdoll
+  after one of their bodies was destroyed by its id.
 - `StepListener.detach` of a listener that is attached to another system leaves
   it attached.
 - An assertion that trips with no `assert_failed` hook prints itself, its file

@@ -931,7 +931,7 @@ pub const RagdollSettings = struct {
     /// `Ragdoll.addToPhysicsSystem`). `self` is untouched — reusable for more.
     ///
     /// `collision_group`: ragdolls sharing a `disableParentChildCollisions`
-    /// filter need DIFFERENT ids — a filter is consulted within one id only.
+    /// filter need DIFFERENT ids. Release the ragdoll before `system`.
     pub fn createRagdoll(
         self: RagdollSettings,
         system: system_mod.PhysicsSystem,

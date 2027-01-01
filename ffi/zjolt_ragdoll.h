@@ -646,7 +646,7 @@ ZJOLT_API ZJoltResult zjoltRagdollSettingsGetConstraintIndexToBodyIdxPair(
 ///
 /// `collision_group` is set on every spawned body; ragdolls sharing a
 /// DisableParentChildCollisions filter need DIFFERENT ids.
-/// ZJOLT_RESULT_OUT_OF_MEMORY if there is no room.
+/// ZJOLT_RESULT_OUT_OF_MEMORY if there is no room. Release it before `system`.
 ZJOLT_API ZJoltResult zjoltRagdollSettingsCreateRagdoll(
     const ZJoltRagdollSettings *settings, ZJoltPhysicsSystem *system,
     uint32_t collision_group, uint64_t user_data, ZJoltRagdoll **out);

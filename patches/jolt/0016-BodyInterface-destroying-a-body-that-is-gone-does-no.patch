@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 14:17:39 +0000
+Subject: [PATCH] BodyInterface: destroying a body that is gone does nothing
+
+A character and a ragdoll destroy their bodies by id when they are destroyed.
+When a body was destroyed before that, the id named nothing or the body that had
+taken its slot, and that one was destroyed or a freed pointer was written to.
+---
+ Jolt/Physics/Body/BodyManager.cpp | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/Jolt/Physics/Body/BodyManager.cpp b/Jolt/Physics/Body/BodyManager.cpp
+index cadedc1..db71bef 100644
+--- a/Jolt/Physics/Body/BodyManager.cpp
++++ b/Jolt/Physics/Body/BodyManager.cpp
+@@ -421,15 +421,19 @@ void BodyManager::DestroyBodies(const BodyID *inBodyIDs, int inNumber)
+ 
+ 	UniqueLock lock(mBodiesMutex JPH_IF_ENABLE_ASSERTS(, this, EPhysicsLockTypes::BodiesList));
+ 
+-	// Update cached number of bodies
+-	JPH_ASSERT(mNumBodies >= (uint)inNumber);
+-	mNumBodies -= inNumber;
+-
+ 	for (const BodyID *b = inBodyIDs, *b_end = inBodyIDs + inNumber; b < b_end; b++)
+ 	{
++		// Skip a body that was destroyed already, another one may have taken its slot
++		if (TryGetBody(*b) == nullptr)
++			continue;
++
+ 		// Remove body
+ 		Body *body = RemoveBodyInternal(*b);
+ 
++		// Update cached number of bodies
++		JPH_ASSERT(mNumBodies > 0);
++		mNumBodies--;
++
+ 		// Free the body
+ 		sDeleteBody(body);
+ 	}

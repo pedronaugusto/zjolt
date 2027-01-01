@@ -95,6 +95,41 @@ test "destroying what was never a body does nothing" {
     try std.testing.expectEqual(before, scene.world.system.numBodies());
 }
 
+test "a character and a ragdoll go whether their bodies are in the simulation or gone" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const bodies = scene.bodies();
+    const empty = system.numBodies();
+
+    const in: zjolt.RigidCharacter = try .init(system, .{ .shape = scene.sphere, .layer = Layers.moving });
+    try in.addToPhysicsSystem(.activate);
+    try scene.world.stepFor(0.1);
+    in.deinit();
+    try std.testing.expectEqual(empty, system.numBodies());
+
+    // A body destroyed by its id, and its slot taken by the next one.
+    const walker: zjolt.RigidCharacter = try .init(system, .{ .shape = scene.sphere, .layer = Layers.moving });
+    try walker.addToPhysicsSystem(.activate);
+    bodies.destroy(walker.bodyId());
+    const next = try scene.ball(5, .dynamic);
+    try std.testing.expectEqual(slotOf(walker.bodyId()), slotOf(next));
+    walker.deinit();
+    try bodies.add(next, .activate);
+
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    const ragdoll = try chain.settings.createRagdoll(system, .init(1), 0);
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    var ids: [2]zjolt.BodyId = undefined;
+    _ = try ragdoll.getBodyIds(&ids);
+    bodies.destroy(ids[0]);
+    ragdoll.release();
+    try std.testing.expectEqual(empty + 1, system.numBodies());
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.isActive(next));
+}
+
 //=============================================================================
 // In the simulation, or not yet
 //=============================================================================
