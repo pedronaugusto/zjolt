@@ -385,6 +385,45 @@ test "a soft body refuses what only a rigid body can do" {
     try scene.world.stepFor(0.1);
 }
 
+test "a soft body needs vertices, and settings that are optimized last" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const refused = error.InvalidArgument;
+
+    const empty: zjolt.SoftBodySharedSettings = try .create();
+    defer empty.release();
+    try std.testing.expectError(refused, softbody.create(system, .{
+        .shared_settings = empty,
+        .object_layer = Layers.moving,
+    }));
+
+    const settings = try buildGrid(4);
+    defer settings.release();
+    var desc: softbody.Desc = .{
+        .shared_settings = settings,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(0, 5, 0),
+    };
+    try std.testing.expectError(refused, softbody.create(system, desc));
+
+    // A scene holds the settings as they are until its bodies are made.
+    const plan: zjolt.Scene = try .init();
+    defer plan.release();
+    _ = try plan.addSoftBody(desc);
+    try std.testing.expectError(refused, plan.createBodies(system));
+
+    settings.optimize();
+    try plan.createBodies(system);
+    desc.pressure = std.math.nan(f32);
+    try std.testing.expectError(refused, softbody.create(system, desc));
+    desc.pressure = 0;
+    _ = try softbody.createAndAdd(system, desc, .activate);
+    try settings.addEdges(&.{.{ .vertex = .{ 0, 15 }, .compliance = 0 }});
+    try std.testing.expectError(refused, softbody.create(system, desc));
+    try scene.world.stepFor(0.1);
+}
+
 test "a body that can move has a mass" {
     var scene: Scene = try .init();
     defer scene.deinit();
@@ -629,6 +668,7 @@ test "an object layer that the host's table does not place is refused at every d
     defer sphere.release();
     const cloth = try buildGrid(3);
     defer cloth.release();
+    cloth.optimize();
 
     const refused = error.InvalidArgument;
     // The first past the table, and Jolt's own "no layer".

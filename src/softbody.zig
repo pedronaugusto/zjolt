@@ -401,8 +401,9 @@ pub const SharedSettings = struct {
 /// default-constructed `SoftBodyCreationSettings` rather than transcribed —
 /// see `Desc.toC`.
 pub const Desc = struct {
-    /// Required. A reference is taken for the lifetime of the body — call
-    /// `.optimize()` on it first.
+    /// Required. A reference is taken for the lifetime of the body. It has a
+    /// vertex, and was given `.optimize()` after its last constraint, or
+    /// making the body is `error.InvalidArgument`.
     shared_settings: SharedSettings,
     object_layer: body_mod.ObjectLayer,
 

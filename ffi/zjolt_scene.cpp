@@ -447,6 +447,8 @@ ZJoltResult zjoltSceneCreateBodies(const ZJoltScene *scene,
     const ZJoltResult checked =
         zjolt::CheckObjectLayer(system, body.mObjectLayer);
     if (checked != ZJOLT_RESULT_OK) return checked;
+    const ZJoltResult simulable = zjolt::CheckSimulable(*body.mSettings);
+    if (simulable != ZJOLT_RESULT_OK) return simulable;
   }
 
   if (jolt->GetNumSoftBodies() > 0) system->has_soft_bodies.store(true);

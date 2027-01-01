@@ -459,7 +459,9 @@ typedef struct ZJoltSoftBodyDesc {
 /// the defaults are not all zero and are not all obvious.
 ZJOLT_API void zjoltSoftBodyDescInit(ZJoltSoftBodyDesc *desc);
 
-/// Creates a soft body without adding it to the simulation.
+/// Creates a soft body without adding it to the simulation. Refuses shared
+/// settings without a vertex, and ones that were not optimized after the last
+/// constraint was added.
 ZJOLT_API ZJoltResult zjoltSoftBodyCreate(ZJoltPhysicsSystem *system,
                                           const ZJoltSoftBodyDesc *desc,
                                           ZJoltBodyId *out);

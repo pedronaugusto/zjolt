@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 10:08:30 +0000
+Subject: [PATCH] SoftBodySharedSettings: whether Optimize was called can be
+ asked
+
+The simulation loops over the groups that Optimize makes, and counts them in
+an unsigned integer that wraps below zero when there are none. Whoever makes a
+soft body can now refuse settings that were never optimized, or that got a
+constraint since, which the simulation would leave out.
+---
+ Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp | 15 +++++++++++++++
+ Jolt/Physics/SoftBody/SoftBodySharedSettings.h   |  3 +++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp b/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
+index a731524..b93ed52 100644
+--- a/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
++++ b/Jolt/Physics/SoftBody/SoftBodySharedSettings.cpp
+@@ -1182,6 +1182,21 @@ void SoftBodySharedSettings::Optimize(OptimizationResults &outResults)
+ 	mClosestKinematic.shrink_to_fit();
+ }
+ 
++bool SoftBodySharedSettings::IsOptimized() const
++{
++	if (mUpdateGroups.empty())
++		return false;
++
++	const UpdateGroup &last = mUpdateGroups.back();
++	return last.mEdgeEndIndex == mEdgeConstraints.size()
++		&& last.mLRAEndIndex == mLRAConstraints.size()
++		&& last.mRodStretchShearEndIndex == mRodStretchShearConstraints.size()
++		&& last.mRodBendTwistEndIndex == mRodBendTwistConstraints.size()
++		&& last.mDihedralBendEndIndex == mDihedralBendConstraints.size()
++		&& last.mVolumeEndIndex == mVolumeConstraints.size()
++		&& last.mSkinnedEndIndex == mSkinnedConstraints.size();
++}
++
+ Ref<SoftBodySharedSettings> SoftBodySharedSettings::Clone() const
+ {
+ 	Ref<SoftBodySharedSettings> clone = new SoftBodySharedSettings;
+diff --git a/Jolt/Physics/SoftBody/SoftBodySharedSettings.h b/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
+index 1e4ceec..86d10b6 100644
+--- a/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
++++ b/Jolt/Physics/SoftBody/SoftBodySharedSettings.h
+@@ -95,6 +95,9 @@ public:
+ 	/// Optimize the soft body settings without results
+ 	void				Optimize()									{ OptimizationResults results; Optimize(results); }
+ 
++	/// If Optimize was called, and after the last constraint was added. A soft body made of settings for which this returns false can't be simulated.
++	bool				IsOptimized() const;
++
+ 	/// Clone this object
+ 	Ref<SoftBodySharedSettings> Clone() const;
+ 

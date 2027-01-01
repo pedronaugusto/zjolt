@@ -32,6 +32,7 @@ Physics/SoftBody	GetVolumeTimesSix	BOUND	zjoltSoftBodyGetVolume
 Physics/SoftBody	InitializeUpdateContext	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
 Physics/SoftBody	IntegratePositions	INTERNAL	marked internal upstream: Jolt/Physics/SoftBody/SoftBodyMotionProperties.h (section)
 Physics/SoftBody	IsDegenerate	ZIG	src/math.zig:IndexedTriangle.isDegenerate
+Physics/SoftBody	IsOptimized	BOUND	zjoltSoftBodyCreate zjoltSceneCreateBodies
 Physics/SoftBody	IsRestoredStateValid	BOUND	zjoltSoftBodySharedSettingsRestoreBinaryState
 Physics/SoftBody	LRAMaxDistanceMultiplier	BOUND	ZJoltSoftBodyVertexAttributes
 Physics/SoftBody	LRARemap	BOUND	ZJoltSoftBodyRemapBuffers zjoltSoftBodySharedSettingsOptimizeWithRemap

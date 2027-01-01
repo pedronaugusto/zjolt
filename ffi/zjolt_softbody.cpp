@@ -1005,6 +1005,8 @@ ZJoltResult SettingsFor(const ZJoltPhysicsSystem *system,
   const ZJoltResult built =
       zjolt::ToJolt(desc, "a soft body needs shared settings", out);
   if (built != ZJOLT_RESULT_OK) return built;
+  const ZJoltResult simulable = zjolt::CheckSimulable(*out->mSettings);
+  if (simulable != ZJOLT_RESULT_OK) return simulable;
   return zjolt::CheckObjectLayer(system, out->mObjectLayer);
 }
 

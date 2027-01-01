@@ -41,6 +41,8 @@ the Zig API or in what the build guarantees.
   `override_mass_properties` and `mass`, or make it static. A descriptor with a
   number the simulation cannot use, as a NaN or a velocity above the body's own
   maximum, is refused too, as one restored from a file always was.
+- A soft body is refused when its settings have no vertex, or when `optimize`
+  was not called after the last constraint. Call it once at the end.
 - `Character.setCharacterVsCharacterCollision` takes the
   `CharacterVsCharacterCollision` itself: write `collision` for
   `collision.handle`, and `collider.collision()` for the handle of a

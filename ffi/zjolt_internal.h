@@ -1551,6 +1551,30 @@ inline ZJoltResult ToJolt(const ZJoltSoftBodyDesc &desc,
   out->mMakeRotationIdentity = desc.make_rotation_identity;
   out->mAllowSleeping = desc.allow_sleeping;
   out->mFacesDoubleSided = desc.faces_double_sided;
+  // The check that a soft body read back from a saved scene gets too.
+  if (!out->IsRestoredStateValid()) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "the soft body has a number that is not finite or not in "
+                    "range, such as more than 1024 iterations");
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+/// Refuses shared settings that the simulation cannot run on. Asked where a
+/// soft body is made, since until then the host may still add to them.
+inline ZJoltResult CheckSimulable(const JPH::SoftBodySharedSettings &settings) {
+  if (!settings.IsRestoredStateValid(settings.mMaterials.size())) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "the shared settings have no vertex, a number that is not "
+                    "finite, or a face or constraint of a vertex that is not "
+                    "there");
+  }
+  if (!settings.IsOptimized()) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "the shared settings were not optimized after the last "
+                    "constraint was added: @see "
+                    "zjoltSoftBodySharedSettingsOptimize");
+  }
   return ZJOLT_RESULT_OK;
 }
 
