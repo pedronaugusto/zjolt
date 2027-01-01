@@ -30,6 +30,8 @@ the Zig API or in what the build guarantees.
   until it is, without waking it. A joint does nothing while one of its bodies
   is out of the simulation.
 - A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
+- A wheeled vehicle without a differential, the default, steps in a build with
+  assertions.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us.
 

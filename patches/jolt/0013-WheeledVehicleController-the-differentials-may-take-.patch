@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 09:43:29 +0000
+Subject: [PATCH] WheeledVehicleController: the differentials may take any
+ share of the torque
+
+The torque ratios of the differentials had to add up to 1, which asserted for a
+vehicle that has no differential, a trailer, and for one whose ratios are
+changed one at a time. The sum is the share of the engine's torque that reaches
+the wheels, and nothing depends on it being 1.
+---
+ Jolt/Physics/Vehicle/WheeledVehicleController.cpp | 8 --------
+ 1 file changed, 8 deletions(-)
+
+diff --git a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+index 8c3d17e..6cee082 100644
+--- a/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
++++ b/Jolt/Physics/Vehicle/WheeledVehicleController.cpp
+@@ -354,14 +354,6 @@ void WheeledVehicleController::PostCollide(float inDeltaTime, PhysicsSystem &inP
+ 			d.mClutchToDifferentialTorqueRatio = one_min_alpha * d.mClutchToDifferentialTorqueRatio + alpha * d.mTempTorqueFactor;
+ 	}
+ 
+-#ifdef JPH_ENABLE_ASSERTS
+-	// Assert the values add up to 1
+-	float sum_torque_factors = 0.0f;
+-	for (DrivenDifferential &d : driven_differentials)
+-		sum_torque_factors += d.mClutchToDifferentialTorqueRatio;
+-	JPH_ASSERT(abs(sum_torque_factors - 1.0f) < 1.0e-6f);
+-#endif // JPH_ENABLE_ASSERTS
+-
+ 	// Define a struct that collects information about the wheels that connect to the engine
+ 	struct DrivenWheel
+ 	{

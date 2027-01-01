@@ -833,12 +833,10 @@ ZJOLT_API ZJoltResult zjoltVehicleConstraintSetAntiRollBarStiffness(
 // one drives; everything else about them is live. Retuning takes effect on
 // the next step, so a mid-corner change is applied to that corner.
 //
-// One rule zjoltVehicleConstraintSetDifferential cannot check on its own:
-// `engine_torque_ratio` must sum to 1 ACROSS every differential, a property
-// of the set, not of one member. Moving torque between axles needs two
-// calls and is momentarily out of balance in between — fine as long as the
-// vehicle is not stepped until both land. Jolt asserts the sum next step in
-// an asserts-on build, and quietly scales the engine's output oddly without.
+// The `engine_torque_ratio` of all differentials together is the share of the
+// engine's torque that reaches the wheels: 1 for an ordinary vehicle, 0 for a
+// trailer, which has none. Moving torque between two axles takes two calls,
+// and a step between them has the sum they make by then.
 //===----------------------------------------------------------------------===//
 
 /// 0 against a tracked constraint, which has tracks instead.
@@ -855,8 +853,7 @@ ZJOLT_API bool zjoltVehicleConstraintGetDifferential(
 /// the field you mean. `left_wheel`/`right_wheel` are validated against the
 /// vehicle's wheel count (-1 = no wheel on that side); differential_ratio > 0,
 /// left_right_split in [0, 1], engine_torque_ratio >= 0, limited_slip_ratio >
-/// 1 — nothing applied when any fails. The one rule not checked here (the
-/// cross-differential engine_torque_ratio sum) is in this section's banner.
+/// 1 — nothing applied when any fails.
 ZJOLT_API ZJoltResult zjoltVehicleConstraintSetDifferential(
     ZJoltVehicleConstraint *constraint, uint32_t index,
     const ZJoltVehicleDifferentialDesc *desc);

@@ -154,7 +154,8 @@ pub const VehicleConstraint = struct {
             .clutch_strength = 10,
         },
 
-        /// Wheeled and motorcycle only. Borrowed for the duration of `init`.
+        /// Wheeled and motorcycle only. None is a vehicle that no engine
+        /// drives, a trailer. Borrowed for the duration of `init`.
         differentials: []const DifferentialDesc = &.{},
         /// Wheeled and motorcycle only.
         differential_limited_slip_ratio: f32 = 1.4,
@@ -933,10 +934,9 @@ pub const VehicleConstraint = struct {
 
     /// Replaces the differential whole — read via `differential` first, change
     /// the field you mean. Takes effect next step; `init`'s ranges apply, or
-    /// nothing is applied. NOT checked: `engine_torque_ratio` must sum to 1
-    /// ACROSS every differential — briefly out of balance across two calls is
-    /// fine if unstepped between; Jolt asserts the sum (or silently scales
-    /// engine output oddly without asserts).
+    /// nothing is applied. The `engine_torque_ratio` of all of them together
+    /// is the share of the engine's torque that reaches the wheels: 1 for an
+    /// ordinary vehicle.
     pub fn setDifferential(
         self: VehicleConstraint,
         index: u32,

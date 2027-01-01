@@ -1947,3 +1947,38 @@ test "a tire max impulse callback caps grip per wheel, and is handed the suspens
     const freed = try driveAndMeasure(&car, 2.0);
     try std.testing.expect(freed > 1.0);
 }
+
+//=============================================================================
+// What a vehicle may be made of
+//=============================================================================
+
+test "a vehicle with no differential is a trailer, and one with odd shares of torque drives" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var car = try buildWheeledCar(2);
+    defer car.deinit();
+    try car.settle(1);
+
+    // One axle at a time, with a step between: no sum of the two is special.
+    var front = car.vehicle.differential(0).?;
+    front.engine_torque_ratio = 0.9;
+    try car.vehicle.setDifferential(0, front);
+    try car.vehicle.setWheeledDriverInput(1, 0, 0, 0);
+    try car.settle(0.5);
+    try std.testing.expect(car.world.system.bodies().getPosition(car.chassis).z != 0);
+
+    const bodies = car.world.system.bodies();
+    const body = try bodies.createAndAdd(.{
+        .shape = car.chassis_shape,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(10, 2, 0),
+        .allow_sleeping = false,
+    }, .activate);
+    const trailer = try zjolt.VehicleConstraint.init(car.world.system, body, .{
+        .wheels = &.{ wheelAt(-wheel_x, 0), wheelAt(wheel_x, 0) },
+        .collision_tester = collisionTester(),
+    });
+    defer trailer.deinit();
+    try trailer.setWheeledDriverInput(1, 0, 0, 0);
+    try car.settle(0.5);
+}
