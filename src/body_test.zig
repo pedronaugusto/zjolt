@@ -688,7 +688,7 @@ test "hasMotionProperties tells a body allowed to switch motion type apart from 
     try std.testing.expectEqual(zjolt.MotionType.static, bodies.getMotionType(world.floor));
     try std.testing.expect(bodies.hasMotionProperties(switchable));
 
-    bodies.setMotionType(switchable, .dynamic, .dont_activate);
+    try bodies.setMotionType(switchable, .dynamic, .dont_activate);
     try std.testing.expectEqual(zjolt.MotionType.dynamic, bodies.getMotionType(switchable));
 }
 

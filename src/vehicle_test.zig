@@ -1952,6 +1952,19 @@ test "a tire max impulse callback caps grip per wheel, and is handed the suspens
 // What a vehicle may be made of
 //=============================================================================
 
+test "a vehicle needs a body that can move" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var car = try buildWheeledCar(2);
+    defer car.deinit();
+
+    try std.testing.expectError(error.InvalidArgument, zjolt.VehicleConstraint.init(
+        car.world.system,
+        car.world.floor,
+        .{ .wheels = &.{wheelAt(0, 0)}, .collision_tester = collisionTester() },
+    ));
+}
+
 test "a vehicle with no differential is a trailer, and one with odd shares of torque drives" {
     try zjolt.init(.{ .allocator = std.testing.allocator });
     defer zjolt.deinit();
@@ -1981,4 +1994,38 @@ test "a vehicle with no differential is a trailer, and one with odd shares of to
     defer trailer.deinit();
     try trailer.setWheeledDriverInput(1, 0, 0, 0);
     try car.settle(0.5);
+}
+
+test "a parked vehicle is not pushed by what its wheels stand on" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var car = try buildWheeledCar(2);
+    defer car.deinit();
+    const bodies = car.world.system.bodies();
+    try car.settle(1);
+
+    // Its wheels on a plate that is active, so the constraint would be too.
+    const plate = try zjolt.Shape.initBox(zjolt.vec3(5, 0.1, 5), .{});
+    defer plate.release();
+    const moving = try bodies.createAndAdd(.{
+        .shape = plate,
+        .object_layer = Layers.moving,
+        .motion_type = .kinematic,
+        .position = zjolt.rvec3(0, 0.1, 0),
+    }, .activate);
+    car.vehicle.overrideGravity(zjolt.vec3(0, -5, 0));
+
+    for ([_]zjolt.MotionType{ .static, .kinematic }) |parked| {
+        try bodies.setMotionType(car.chassis, parked, .activate);
+        const before = bodies.getPosition(car.chassis);
+        for (0..10) |_| {
+            try bodies.moveKinematic(moving, zjolt.rvec3(0, 0.1, 0), null, 1.0 / 60.0);
+            bodies.setLinearVelocity(moving, zjolt.vec3(0.01, 0, 0));
+            try car.settle(1.0 / 60.0);
+        }
+        try std.testing.expectEqual(before, bodies.getPosition(car.chassis));
+    }
+
+    try bodies.setMotionType(car.chassis, .dynamic, .activate);
+    try car.settle(0.1);
 }

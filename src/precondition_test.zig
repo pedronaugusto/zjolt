@@ -8,7 +8,9 @@ const std = @import("std");
 const zjolt = @import("zjolt.zig");
 const fixture = @import("integration_test.zig");
 const constraint = @import("constraint.zig");
+const softbody = @import("softbody.zig");
 const Chain = @import("ragdoll_test.zig").Chain;
+const buildGrid = @import("softbody_test.zig").buildGrid;
 
 const Layers = fixture.Layers;
 const World = fixture.World;
@@ -251,4 +253,92 @@ test "a ragdoll goes in once, and comes out of where it is" {
     ragdoll.removeFromPhysicsSystem(true);
     try std.testing.expect(!scene.bodies().isAdded(ids[0]));
     try std.testing.expectEqual(empty, constraint.count(system));
+}
+
+//=============================================================================
+// Static and soft bodies
+//=============================================================================
+
+test "a body that can never move is left alone or refused" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+
+    const rock = try scene.ball(0, .static);
+    try bodies.add(rock, .dont_activate);
+    try std.testing.expectError(error.InvalidArgument, bodies.setMotionType(rock, .dynamic, .activate));
+    try std.testing.expectError(error.InvalidArgument, bodies.setMotionType(rock, .kinematic, .activate));
+    try bodies.setMotionType(rock, .static, .activate);
+    try std.testing.expectError(
+        error.InvalidArgument,
+        bodies.moveKinematic(rock, zjolt.rvec3(0, 1, 0), null, 0.1),
+    );
+    bodies.resetSleepTimer(rock);
+    bodies.setMaxLinearVelocity(rock, 1);
+    bodies.setMaxAngularVelocity(rock, 1);
+
+    // Made static, but able to change.
+    const gate = try bodies.createAndAdd(.{
+        .shape = scene.sphere,
+        .object_layer = Layers.moving,
+        .motion_type = .static,
+        .allow_dynamic_or_kinematic = true,
+        .position = zjolt.rvec3(5, 3, 0),
+    }, .dont_activate);
+    try bodies.setMotionType(gate, .kinematic, .activate);
+    for ([_]f32{ 0, -0.1, std.math.nan(f32) }) |dt| {
+        try std.testing.expectError(
+            error.InvalidArgument,
+            bodies.moveKinematic(gate, zjolt.rvec3(5, 4, 0), null, dt),
+        );
+    }
+    try bodies.moveKinematic(gate, zjolt.rvec3(5, 4, 0), null, 0.1);
+    bodies.resetSleepTimer(gate);
+    bodies.setMaxLinearVelocity(gate, -1);
+    try std.testing.expectEqual(@as(f32, 500), bodies.getMaxLinearVelocity(gate));
+    try scene.world.stepFor(0.1);
+    try std.testing.expect(bodies.getPosition(gate).y > 3);
+
+    bodies.destroy(gate);
+    try std.testing.expectError(error.BodyNotFound, bodies.setMotionType(gate, .static, .activate));
+    try std.testing.expectError(
+        error.BodyNotFound,
+        bodies.moveKinematic(gate, zjolt.rvec3(5, 4, 0), null, 0.1),
+    );
+}
+
+test "a soft body refuses what only a rigid body can do" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const bodies = scene.bodies();
+
+    const settings = try buildGrid(4);
+    defer settings.release();
+    settings.optimize();
+    const cloth = try softbody.createAndAdd(scene.world.system, .{
+        .shared_settings = settings,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(0, 5, 0),
+    }, .activate);
+
+    try std.testing.expectError(error.InvalidArgument, bodies.setMotionType(cloth, .static, .activate));
+    try std.testing.expectError(
+        error.InvalidArgument,
+        bodies.moveKinematic(cloth, zjolt.rvec3(0, 6, 0), null, 0.1),
+    );
+    bodies.setIsSensor(cloth, true);
+    try std.testing.expect(!bodies.isSensor(cloth));
+    bodies.setUseManifoldReduction(cloth, false);
+    try std.testing.expect(!bodies.applyBuoyancyImpulse(
+        cloth,
+        zjolt.rvec3(0, 10, 0),
+        zjolt.vec3(0, 1, 0),
+        1,
+        0.5,
+        0.01,
+        zjolt.vec3_zero,
+        zjolt.vec3(0, -9.81, 0),
+        0.1,
+    ));
+    try scene.world.stepFor(0.1);
 }

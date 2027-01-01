@@ -156,7 +156,7 @@ ZJOLT_API void zjoltBodyDeactivate(ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body);
 
 /// Restarts the clock `time_before_sleep` counts down before an active body is
-/// allowed to sleep. A no-op on a body that is already asleep or not added.
+/// allowed to sleep. A no-op on a body that is static, asleep or not added.
 ZJOLT_API void zjoltBodyResetSleepTimer(ZJoltPhysicsSystem *system,
                                         ZJoltBodyId body);
 
@@ -182,9 +182,13 @@ ZJOLT_API ZJoltBodyType zjoltBodyGetBodyType(const ZJoltPhysicsSystem *system,
 /// Pure bit extraction: no ZJoltPhysicsSystem needed, live or not.
 ZJOLT_API uint8_t zjoltBodyIdGetSequenceNumber(ZJoltBodyId id);
 
-ZJOLT_API void zjoltBodySetMotionType(ZJoltPhysicsSystem *system,
-                                      ZJoltBodyId body, ZJoltMotionType type,
-                                      ZJoltActivation activation);
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a body that can never move, because it
+/// was made STATIC without allow_dynamic_or_kinematic, and for a soft body
+/// made anything but DYNAMIC.
+ZJOLT_API ZJoltResult zjoltBodySetMotionType(ZJoltPhysicsSystem *system,
+                                             ZJoltBodyId body,
+                                             ZJoltMotionType type,
+                                             ZJoltActivation activation);
 ZJOLT_API ZJoltMotionType zjoltBodyGetMotionType(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body);
 
@@ -372,11 +376,13 @@ ZJOLT_API void zjoltBodySetPositionAndRotationWhenChanged(
 /// Drives a kinematic body toward a target over `delta_time`, so it pushes
 /// dynamic bodies out of the way instead of teleporting through them. This is
 /// how a moving platform or an animated character should move.
-ZJOLT_API void zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system,
-                                      ZJoltBodyId body,
-                                      const ZJoltRVec3 *target_position,
-                                      const ZJoltQuat *target_rotation,
-                                      float delta_time);
+/// `target_rotation` may be NULL to keep the current one. INVALID_ARGUMENT for
+/// a static or a soft body, and for a `delta_time` that is not above 0.
+ZJOLT_API ZJoltResult zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system,
+                                             ZJoltBodyId body,
+                                             const ZJoltRVec3 *target_position,
+                                             const ZJoltQuat *target_rotation,
+                                             float delta_time);
 
 /// Sets position, rotation and both velocities in one lock. Cheaper than the
 /// equivalent separate calls when restoring a full motion state — a network
@@ -540,8 +546,8 @@ ZJOLT_API void zjoltBodySetGravityFactor(ZJoltPhysicsSystem *system,
 ZJOLT_API float zjoltBodyGetGravityFactor(const ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body);
 
-/// No-op on a static or kinematic body (no motion properties). `velocity`
-/// must not be negative — a negative one is undefined, not refused.
+/// No-op on a body without motion properties, which is one made STATIC without
+/// allow_dynamic_or_kinematic, and for a `velocity` that is negative.
 ///
 /// Getters answer 500 / 15*pi (Jolt's construction-time defaults) when
 /// `system` is NULL or the body lock fails.

@@ -1561,16 +1561,17 @@ int main(void) {
 
   const ZJoltRVec3 platform_target = {(ZJoltReal)0.0, (ZJoltReal)4.0,
                                       (ZJoltReal)0.0};
-  zjoltBodyMoveKinematic(system, platform_id, &platform_target, &identity,
-                         1.0f / 60.0f);
+  CHECK_OK(zjoltBodyMoveKinematic(system, platform_id, &platform_target,
+                                  &identity, 1.0f / 60.0f));
   CHECK_OK(zjoltPhysicsSystemStep(system, 1.0f / 60.0f, 1, NULL, jobs, NULL));
   ZJoltRVec3 platform_now;
   zjoltBodyGetPositionAndRotation(system, platform_id, &platform_now, NULL);
   CHECK(platform_now.y > (ZJoltReal)3.0,
         "the kinematic platform moved toward its target");
 
-  zjoltBodySetMotionType(system, platform_id, ZJOLT_MOTION_TYPE_DYNAMIC,
-                         ZJOLT_ACTIVATION_ACTIVATE);
+  CHECK_OK(zjoltBodySetMotionType(system, platform_id,
+                                  ZJOLT_MOTION_TYPE_DYNAMIC,
+                                  ZJOLT_ACTIVATION_ACTIVATE));
   CHECK(zjoltBodyGetMotionType(system, platform_id) ==
             ZJOLT_MOTION_TYPE_DYNAMIC,
         "the motion type changed");

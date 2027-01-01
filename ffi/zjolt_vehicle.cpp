@@ -1113,14 +1113,17 @@ ZJoltResult zjoltVehicleConstraintCreate(ZJoltPhysicsSystem *system,
   }
   settings.mController = controller_settings;
 
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(), zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "vehicle body not found");
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  if (!found->IsRigidBody() ||
+      found->GetMotionPropertiesUnchecked() == nullptr) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "a vehicle needs a rigid body that can move, not one "
+                           "made STATIC without allow_dynamic_or_kinematic");
   }
 
   JPH::VehicleConstraint *fresh =
-      zjolt::New<JPH::VehicleConstraint>(lock.GetBody(), settings);
+      zjolt::New<JPH::VehicleConstraint>(*found, settings);
   if (fresh == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
 
   JPH::VehicleCollisionTester *tester = BuildCollisionTester(desc->collision_tester);

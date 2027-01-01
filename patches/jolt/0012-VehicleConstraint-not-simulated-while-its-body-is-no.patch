@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 09:43:29 +0000
+Subject: [PATCH] VehicleConstraint: not simulated while its body is not
+ dynamic
+
+A vehicle whose body was made static or kinematic, a parked one or one in a
+cutscene, was solved as if its body still had a mass when a wheel stood on
+something that is active, or when its gravity is overridden. Both read the
+inverse mass of a body that has none, which asserts. Its wheels still follow the
+ground, and nothing pushes the body.
+---
+ Jolt/Physics/Vehicle/VehicleConstraint.cpp | 2 +-
+ Jolt/Physics/Vehicle/VehicleConstraint.h   | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.cpp b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+index 3a888dc..3871f86 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.cpp
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.cpp
+@@ -174,7 +174,7 @@ void VehicleConstraint::OnStep(const PhysicsStepListenerContext &inContext)
+ 	if (mIsGravityOverridden)
+ 	{
+ 		// If gravity is overridden, we replace the normal gravity calculations
+-		if (mBody->IsActive())
++		if (mBody->IsActive() && mBody->IsDynamic())
+ 		{
+ 			MotionProperties *mp = mBody->GetMotionProperties();
+ 			mp->SetGravityFactor(0.0f);
+diff --git a/Jolt/Physics/Vehicle/VehicleConstraint.h b/Jolt/Physics/Vehicle/VehicleConstraint.h
+index 91ae17a..921e20d 100644
+--- a/Jolt/Physics/Vehicle/VehicleConstraint.h
++++ b/Jolt/Physics/Vehicle/VehicleConstraint.h
+@@ -186,7 +186,7 @@ public:
+ 	uint						GetNumStepsBetweenCollisionTestInactive() const { return mNumStepsBetweenCollisionTestInactive; }
+ 
+ 	// Generic interface of a constraint
+-	virtual bool				IsActive() const override					{ return mIsActive && mBody->IsInBroadPhase() && Constraint::IsActive(); }
++	virtual bool				IsActive() const override					{ return mIsActive && mBody->IsInBroadPhase() && mBody->IsDynamic() && Constraint::IsActive(); }
+ 	virtual void				NotifyShapeChanged(const BodyID &inBodyID, Vec3Arg inDeltaCOM) override { /* Do nothing */ }
+ 	virtual void				SetupVelocityConstraint(float inDeltaTime) override;
+ 	virtual void				ResetWarmStart() override;

@@ -309,12 +309,12 @@ typedef struct ZJoltVehicleConstraintDesc {
 /// there is no default wheel to invent.
 ZJOLT_API void zjoltVehicleConstraintDescInit(ZJoltVehicleConstraintDesc *desc);
 
-/// Builds the constraint, attaches it to `body`, and both adds it to `system`
-/// as a constraint and registers it as a physics step listener — a vehicle
-/// constraint that is not stepped never moves its wheels. `body` must
-/// already be added to `system`. The constraint keeps a raw pointer to that
-/// body for its own lifetime; destroying the body while the constraint is
-/// still alive is the caller's mistake, not this ABI's to detect.
+/// Builds the constraint, attaches it to `body`, which must already be added,
+/// and both adds it to `system` and registers it as a step listener. It keeps a
+/// raw pointer to the body: destroy it before the body, which is not checked.
+/// INVALID_ARGUMENT for a body that can never move: one made STATIC without
+/// allow_dynamic_or_kinematic, or a soft body. While a body that can is not
+/// DYNAMIC, its wheels follow the ground and nothing pushes it.
 ZJOLT_API ZJoltResult zjoltVehicleConstraintCreate(
     ZJoltPhysicsSystem *system, ZJoltBodyId body,
     const ZJoltVehicleConstraintDesc *desc, ZJoltVehicleConstraint **out);

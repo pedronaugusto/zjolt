@@ -260,9 +260,10 @@ void zjoltBodyDeactivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
 }
 
 void zjoltBodyResetSleepTimer(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->ResetSleepTimer(zjolt::ToJolt(body));
+  if (system == nullptr) return;
+  const zjolt::WriteBody found(system, body);
+  if (!found || found->IsStatic()) return;
+  found->ResetSleepTimer();
 }
 
 ZJoltBodyType zjoltBodyGetBodyType(const ZJoltPhysicsSystem *system,
@@ -280,17 +281,32 @@ uint8_t zjoltBodyIdGetSequenceNumber(ZJoltBodyId id) {
 // Motion type and transform
 //===----------------------------------------------------------------------===//
 
-void zjoltBodySetMotionType(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                            ZJoltMotionType type, ZJoltActivation activation) {
+ZJoltResult zjoltBodySetMotionType(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                                   ZJoltMotionType type,
+                                   ZJoltActivation activation) {
+  ZJOLT_ENTER();
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_type = zjolt::RawEnum(type);
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetMotionType(zjolt::ToJolt(body),
-                       zjolt::ToJoltMotionType(raw_type),
-                       ToJoltActivation(raw_activation));
+  if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::EMotionType motion = zjolt::ToJoltMotionType(raw_type);
+  if (motion != JPH::EMotionType::Static &&
+      found->GetMotionPropertiesUnchecked() == nullptr) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "the body was made STATIC without "
+                           "allow_dynamic_or_kinematic, so it can never move");
+  }
+  if (motion != JPH::EMotionType::Dynamic && found->IsSoftBody()) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "a soft body is always DYNAMIC; give its vertices "
+                           "an inverse mass of 0 to hold them");
+  }
+  system->system.GetBodyInterfaceNoLock().SetMotionType(
+      found->GetID(), motion, ToJoltActivation(raw_activation));
+  return ZJOLT_RESULT_OK;
 }
 
 ZJoltMotionType zjoltBodyGetMotionType(const ZJoltPhysicsSystem *system,
@@ -671,18 +687,30 @@ void zjoltBodySetPositionAndRotationWhenChanged(ZJoltPhysicsSystem *system,
                                            ToJoltActivation(raw_activation));
 }
 
-void zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                            const ZJoltRVec3 *target_position,
-                            const ZJoltQuat *target_rotation,
-                            float delta_time) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || target_position == nullptr) return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  const JPH::Quat orientation = target_rotation != nullptr
-                                    ? zjolt::ToJoltRotation(*target_rotation)
-                                    : iface->GetRotation(id);
-  iface->MoveKinematic(id, zjolt::ToJoltR(*target_position), orientation,
-                       delta_time);
+ZJoltResult zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                                   const ZJoltRVec3 *target_position,
+                                   const ZJoltQuat *target_rotation,
+                                   float delta_time) {
+  ZJOLT_ENTER();
+  if (!zjolt::Present(system, target_position))
+    return ZJOLT_RESULT_INVALID_ARGUMENT;
+  if (!(delta_time > 0.0f)) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "delta_time: must be above 0");
+  }
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  if (found->IsStatic() || !found->IsRigidBody()) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "only a KINEMATIC or DYNAMIC rigid body can be moved "
+                           "towards a target");
+  }
+  system->system.GetBodyInterfaceNoLock().MoveKinematic(
+      found->GetID(), zjolt::ToJoltR(*target_position),
+      target_rotation != nullptr ? zjolt::ToJoltRotation(*target_rotation)
+                                 : found->GetRotation(),
+      delta_time);
+  return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodySetPositionRotationAndVelocity(
@@ -1011,7 +1039,7 @@ float zjoltBodyGetGravityFactor(const ZJoltPhysicsSystem *system,
 void zjoltBodySetMaxLinearVelocity(ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body, float velocity) {
   JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
+  if (iface == nullptr || !(velocity >= 0.0f)) return;
   iface->SetMaxLinearVelocity(zjolt::ToJolt(body), velocity);
 }
 
@@ -1027,7 +1055,7 @@ float zjoltBodyGetMaxLinearVelocity(const ZJoltPhysicsSystem *system,
 void zjoltBodySetMaxAngularVelocity(ZJoltPhysicsSystem *system,
                                     ZJoltBodyId body, float velocity) {
   JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
+  if (iface == nullptr || !(velocity >= 0.0f)) return;
   iface->SetMaxAngularVelocity(zjolt::ToJolt(body), velocity);
 }
 
@@ -1038,11 +1066,35 @@ float zjoltBodyGetMaxAngularVelocity(const ZJoltPhysicsSystem *system,
   return iface->GetMaxAngularVelocity(zjolt::ToJolt(body));
 }
 
+namespace {
+
+/// One Body::mFlags flag, changed under the body's own write lock and then
+/// followed by the contact-cache invalidation BodyInterface does for the one
+/// such flag Jolt itself wraps: a pair already resting on this body was
+/// resolved under the old value. Jolt's setters ASSERT IsRigidBody, so a soft
+/// body is left alone rather than corrupting a flag word it does not have.
+/// The invalidation happens after the lock is dropped, since it takes its own.
+void SetBodyFlag(ZJoltPhysicsSystem *system, ZJoltBodyId body, bool value,
+                 bool (JPH::Body::*get)() const,
+                 void (JPH::Body::*set)(bool)) {
+  if (system == nullptr) return;
+  {
+    const zjolt::WriteBody found(system, body);
+    if (!found) return;
+    JPH::Body &jolt_body = *found;
+    if (!jolt_body.IsRigidBody()) return;
+    if ((jolt_body.*get)() == value) return;
+    (jolt_body.*set)(value);
+  }
+  system->system.GetBodyInterface().InvalidateContactCache(zjolt::ToJolt(body));
+}
+
+}  // namespace
+
 void zjoltBodySetUseManifoldReduction(ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body, bool use_reduction) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetUseManifoldReduction(zjolt::ToJolt(body), use_reduction);
+  SetBodyFlag(system, body, use_reduction, &JPH::Body::GetUseManifoldReduction,
+              &JPH::Body::SetUseManifoldReduction);
 }
 
 bool zjoltBodyGetUseManifoldReduction(const ZJoltPhysicsSystem *system,
@@ -1134,9 +1186,10 @@ float zjoltBodyGetAngularDamping(const ZJoltPhysicsSystem *system,
 
 void zjoltBodySetIsSensor(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                           bool is_sensor) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetIsSensor(zjolt::ToJolt(body), is_sensor);
+  if (system == nullptr) return;
+  const zjolt::WriteBody found(system, body);
+  if (!found || !found->IsRigidBody()) return;
+  found->SetIsSensor(is_sensor);
 }
 
 bool zjoltBodyIsSensor(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
@@ -1213,31 +1266,6 @@ uint32_t zjoltBodyGetNumPositionStepsOverride(const ZJoltPhysicsSystem *system,
 // unlike the accessors around them they read correctly for any body type --
 // a body lock is still taken, the same as every other read in this file that
 // is not mediated by BodyInterface.
-
-namespace {
-
-/// One Body::mFlags flag, changed under the body's own write lock and then
-/// followed by the contact-cache invalidation BodyInterface does for the one
-/// such flag Jolt itself wraps: a pair already resting on this body was
-/// resolved under the old value. Jolt's setters ASSERT IsRigidBody, so a soft
-/// body is left alone rather than corrupting a flag word it does not have.
-/// The invalidation happens after the lock is dropped, since it takes its own.
-void SetBodyFlag(ZJoltPhysicsSystem *system, ZJoltBodyId body, bool value,
-                 bool (JPH::Body::*get)() const,
-                 void (JPH::Body::*set)(bool)) {
-  if (system == nullptr) return;
-  {
-    const zjolt::WriteBody found(system, body);
-    if (!found) return;
-    JPH::Body &jolt_body = *found;
-    if (!jolt_body.IsRigidBody()) return;
-    if ((jolt_body.*get)() == value) return;
-    (jolt_body.*set)(value);
-  }
-  system->system.GetBodyInterface().InvalidateContactCache(zjolt::ToJolt(body));
-}
-
-}  // namespace
 
 bool zjoltBodyGetApplyGyroscopicForce(const ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body) {

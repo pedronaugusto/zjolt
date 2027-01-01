@@ -20,6 +20,12 @@ the Zig API or in what the build guarantees.
   `c.character.zjoltRigidCharacterAddToPhysicsSystem`,
   `c.ragdoll.zjoltRagdollActivate` and
   `c.ragdoll.zjoltRagdollAddToPhysicsSystem` return a `ZJoltResult`.
+- `BodyInterface.moveKinematic` and `BodyInterface.setMotionType` return an
+  error: write `try`. Moving a static body, or for a time that is not above
+  zero, is `error.InvalidArgument`. So is a motion for a body that can never
+  move; make it with `allow_dynamic_or_kinematic`. In C,
+  `c.body.zjoltBodyMoveKinematic` and `c.body.zjoltBodySetMotionType` return a
+  `ZJoltResult`.
 
 ### Fixed
 
@@ -29,6 +35,8 @@ the Zig API or in what the build guarantees.
 - A force, an impulse or a velocity on a body that is not added yet is kept
   until it is, without waking it. A joint does nothing while one of its bodies
   is out of the simulation.
+- What only a rigid or a moving body can do no longer crashes on a soft or a
+  static one: it does nothing, or is an error where the call has one.
 - A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
 - A wheeled vehicle without a differential, the default, steps in a build with
   assertions.

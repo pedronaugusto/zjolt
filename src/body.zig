@@ -515,12 +515,14 @@ pub const BodyInterface = struct {
         target_position: math.RVec3,
         target_rotation: ?math.Quat,
         delta_time: f32,
-    ) void {
-        if (target_rotation) |r| {
-            c.zjoltBodyMoveKinematic(self.handle, body, &target_position, &r, delta_time);
-        } else {
-            c.zjoltBodyMoveKinematic(self.handle, body, &target_position, null, delta_time);
-        }
+    ) err.Error!void {
+        try err.check(c.zjoltBodyMoveKinematic(
+            self.handle,
+            body,
+            &target_position,
+            if (target_rotation) |*r| r else null,
+            delta_time,
+        ));
     }
 
     /// Sets position, rotation and both velocities in one lock — cheaper than
@@ -747,13 +749,16 @@ pub const BodyInterface = struct {
     // Properties
     //-------------------------------------------------------------------------
 
+    /// `error.InvalidArgument` for a body that can never move, because it was
+    /// made static without `allow_dynamic_or_kinematic`, and for a soft body
+    /// made anything but dynamic.
     pub fn setMotionType(
         self: BodyInterface,
         body: BodyId,
         motion_type: MotionType,
         activation: Activation,
-    ) void {
-        c.zjoltBodySetMotionType(self.handle, body, motion_type, activation);
+    ) err.Error!void {
+        try err.check(c.zjoltBodySetMotionType(self.handle, body, motion_type, activation));
     }
 
     pub fn getMotionType(self: BodyInterface, body: BodyId) MotionType {

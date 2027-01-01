@@ -984,7 +984,7 @@ test "a kinematic body moves toward its target and pushes what is in the way" {
     while (frame < 60) : (frame += 1) {
         const current = bodies.getPosition(platform);
         const target = zjolt.rvec3(current.x, current.y + 0.02, current.z);
-        bodies.moveKinematic(platform, target, null, dt);
+        try bodies.moveKinematic(platform, target, null, dt);
         _ = try world.system.step(dt, 1, world.jobs);
     }
 
@@ -997,7 +997,7 @@ test "a kinematic body moves toward its target and pushes what is in the way" {
     try std.testing.expectApproxEqAbs(@as(zjolt.Real, 10), teleported.x, 1e-4);
     try std.testing.expectApproxEqAbs(@as(zjolt.Real, 3), teleported.y, 1e-4);
 
-    bodies.setMotionType(platform, .dynamic, .activate);
+    try bodies.setMotionType(platform, .dynamic, .activate);
     try std.testing.expectEqual(zjolt.MotionType.dynamic, bodies.getMotionType(platform));
 }
 
