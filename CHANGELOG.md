@@ -90,6 +90,8 @@ the Zig API or in what the build guarantees.
   has the instruction, every ARM one among them, a simulation may step on
   otherwise than in 0.3.0, with the option or without it. Record replays and
   expected positions again.
+- `SwingTwistConstraintPart` takes its sines from Jolt, as the C++ it follows
+  does, and not from the C library, which differs between platforms.
 - A call with the id of a body that is gone no longer reaches the body that has
   its slot now, and none of them writes through a freed pointer. Destroying and
   removing what is gone, and setting a property of it, do nothing.

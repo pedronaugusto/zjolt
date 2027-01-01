@@ -16,6 +16,7 @@
 const std = @import("std");
 const constraint_mod = @import("constraint.zig");
 const c = @import("c/constraint.zig");
+const trig = @import("math.zig").trig;
 
 pub const SolverBody = constraint_mod.SolverBody;
 pub const SolverBodyPair = constraint_mod.SolverBodyPair;
@@ -1884,10 +1885,10 @@ pub const SwingTwistConstraintPart = struct {
             self.cos_twist_half_min_angle = 0;
             self.cos_twist_half_max_angle = 0;
         } else {
-            self.sin_twist_half_min_angle = @sin(0.5 * twist_min_angle);
-            self.sin_twist_half_max_angle = @sin(0.5 * twist_max_angle);
-            self.cos_twist_half_min_angle = @cos(0.5 * twist_min_angle);
-            self.cos_twist_half_max_angle = @cos(0.5 * twist_max_angle);
+            self.sin_twist_half_min_angle = trig.sin(0.5 * twist_min_angle);
+            self.sin_twist_half_max_angle = trig.sin(0.5 * twist_max_angle);
+            self.cos_twist_half_min_angle = trig.cos(0.5 * twist_min_angle);
+            self.cos_twist_half_max_angle = trig.cos(0.5 * twist_max_angle);
         }
 
         if (swing_y_min_angle > -locked_angle and swing_y_max_angle < locked_angle) {
@@ -1903,10 +1904,10 @@ pub const SwingTwistConstraintPart = struct {
             self.cos_swing_y_half_min_angle = 0;
             self.cos_swing_y_half_max_angle = 0;
         } else {
-            self.sin_swing_y_half_min_angle = @sin(self.swing_y_half_min_angle);
-            self.sin_swing_y_half_max_angle = @sin(self.swing_y_half_max_angle);
-            self.cos_swing_y_half_min_angle = @cos(self.swing_y_half_min_angle);
-            self.cos_swing_y_half_max_angle = @cos(self.swing_y_half_max_angle);
+            self.sin_swing_y_half_min_angle = trig.sin(self.swing_y_half_min_angle);
+            self.sin_swing_y_half_max_angle = trig.sin(self.swing_y_half_max_angle);
+            self.cos_swing_y_half_min_angle = trig.cos(self.swing_y_half_min_angle);
+            self.cos_swing_y_half_max_angle = trig.cos(self.swing_y_half_max_angle);
         }
 
         if (swing_z_min_angle > -locked_angle and swing_z_max_angle < locked_angle) {
@@ -1922,10 +1923,10 @@ pub const SwingTwistConstraintPart = struct {
             self.cos_swing_z_half_min_angle = 0;
             self.cos_swing_z_half_max_angle = 0;
         } else {
-            self.sin_swing_z_half_min_angle = @sin(self.swing_z_half_min_angle);
-            self.sin_swing_z_half_max_angle = @sin(self.swing_z_half_max_angle);
-            self.cos_swing_z_half_min_angle = @cos(self.swing_z_half_min_angle);
-            self.cos_swing_z_half_max_angle = @cos(self.swing_z_half_max_angle);
+            self.sin_swing_z_half_min_angle = trig.sin(self.swing_z_half_min_angle);
+            self.sin_swing_z_half_max_angle = trig.sin(self.swing_z_half_max_angle);
+            self.cos_swing_z_half_min_angle = trig.cos(self.swing_z_half_min_angle);
+            self.cos_swing_z_half_max_angle = trig.cos(self.swing_z_half_max_angle);
         }
     }
 
@@ -2035,10 +2036,10 @@ pub const SwingTwistConstraintPart = struct {
             const clamped_half_y = std.math.clamp(half_y, self.swing_y_half_min_angle, self.swing_y_half_max_angle);
             const clamped_half_z = std.math.clamp(half_z, self.swing_z_half_min_angle, self.swing_z_half_max_angle);
             if (half_y != clamped_half_y or half_z != clamped_half_z) {
-                const sy = @sin(clamped_half_y);
-                const cy = @cos(clamped_half_y);
-                const sz = @sin(clamped_half_z);
-                const cz = @cos(clamped_half_z);
+                const sy = trig.sin(clamped_half_y);
+                const cy = trig.cos(clamped_half_y);
+                const sz = trig.sin(clamped_half_z);
+                const cz = trig.cos(clamped_half_z);
                 swing = qNormalized(.{ .x = 0, .y = sy * cz, .z = cy * sz, .w = cy * cz });
                 clamped.swing_y_min = true;
                 clamped.swing_y_max = true;
@@ -2254,4 +2255,17 @@ fn forceAnalysis(comptime T: type, comptime depth: u8) void {
 test "every ConstraintPart, and the private helpers it is built from, compiles" {
     @setEvalBranchQuota(2_000_000);
     comptime forceAnalysis(@This(), 4);
+}
+
+test "a swing and twist limit has Jolt's own sine, which is the same on every platform" {
+    const max = 1.7;
+    for (6..1000) |i| { // below half a degree an axis is locked
+        const angle = max * @as(f32, @floatFromInt(i)) / 1000;
+        var part: SwingTwistConstraintPart = .{};
+        part.setLimits(-angle, angle, -angle, angle, -angle, angle);
+        for ([_]f32{ part.sin_twist_half_max_angle, part.sin_swing_y_half_max_angle, part.sin_swing_z_half_max_angle }) |sine|
+            try std.testing.expectEqual(trig.sin(0.5 * angle), sine);
+        for ([_]f32{ part.cos_twist_half_min_angle, part.cos_swing_y_half_min_angle, part.cos_swing_z_half_min_angle }) |cosine|
+            try std.testing.expectEqual(trig.cos(-0.5 * angle), cosine);
+    }
 }
