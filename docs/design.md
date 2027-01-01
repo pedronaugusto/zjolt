@@ -238,6 +238,11 @@ is not part of `ZJOLT_CONFIG_ID`: an instruction set changes speed, never a
 layout, so a consumer compiled for a different one still agrees about every
 struct and `zjoltInit` has no reason to refuse it.
 
+It changes results, though, in the last bits: Jolt multiplies and adds in one
+rounding where the processor can. `-Dcross_platform_deterministic` takes that
+out of Jolt's source, and `-ffp-contract=off` keeps Clang from putting it back.
+The flag is on every build, so that only Jolt's source decides where it is done.
+
 `JPH_DISABLE_CUSTOM_ALLOCATOR` is not an option either, and that one never
 will be: it compiles away the five function pointers
 `Jolt/Core/Memory.h` declares, which

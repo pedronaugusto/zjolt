@@ -432,9 +432,16 @@ fn addSources(module: *std.Build.Module, jolt: std.Build.LazyPath, options: Opti
 /// boundary uses only Jolt's public API) and no blanket -fno-sanitize=undefined
 /// (the `sanitize_c` option decides).
 fn cxxFlags(target: std.Build.ResolvedTarget) []const []const u8 {
-    if (target.result.abi == .msvc) return &.{"-std=c++17"};
-    return &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" };
+    if (target.result.abi == .msvc) return &.{ "-std=c++17", no_fusing };
+    return &.{ "-std=c++17", no_fusing, "-fno-exceptions", "-fno-rtti" };
 }
+
+/// Clang fuses a multiplication with the addition after it where the processor
+/// can, which rounds once in place of twice. Jolt's Build/CMakeLists.txt turns
+/// that off for its deterministic builds on line 262; here it is off in all. The
+/// precise mode of lines 155 and 205, and no -ffast-math (259), are what Clang
+/// does unasked.
+const no_fusing = "-ffp-contract=off";
 
 /// The one public header not in the tree: what a consumer's compiler has to
 /// agree about, written from the options this library was compiled with.
@@ -559,6 +566,8 @@ pub fn dev(b: *std.Build, tools: type) void {
     // The C smoke test and the example have one thread, and stay out.
     const tsan_arm: Arm = .{ .name = "tsan", .options = .{ .enable_asserts = asserts, .sanitize_thread = true } };
     tsan_step.dependOn(&b.addRunArtifact(suite.zigTests(tsan_arm, suite.package(tsan_arm.options).artifact("zjolt"))).step);
+
+    if (target.result.cpu.arch == .x86_64) test_step.dependOn(&b.addRunArtifact(suite.twoProcessors()).step);
 
     // The options that change the width of a type in the ABI have to be run,
     // not merely built: a compile proves the macros agree, only a run proves
@@ -730,6 +739,46 @@ const Suite = struct {
         example.root_module.sanitize_c = if (arm.options.sanitize_c) .full else .off;
         example.bundle_ubsan_rt = arm.options.sanitize_c;
         return example;
+    }
+
+    /// The same simulation built for two processors, and the test that runs both
+    /// and compares what they print.
+    fn twoProcessors(suite: Suite) *std.Build.Step.Compile {
+        const b = suite.b;
+        const programs = b.addOptions();
+        for ([_]*const std.Target.Cpu.Model{ &std.Target.x86.cpu.x86_64, &std.Target.x86.cpu.x86_64_v3 }) |model| {
+            var query = suite.target.query;
+            query.cpu_arch = .x86_64;
+            query.cpu_model = .{ .explicit = model };
+            query.cpu_features_add = .empty;
+            query.cpu_features_sub = .empty;
+            var arm = suite;
+            arm.target = b.resolveTargetQuery(query);
+            const program = b.addExecutable(.{
+                .name = b.fmt("zjolt-pile-{s}", .{model.name}),
+                .root_module = b.createModule(.{
+                    .root_source_file = suite.p.path("tests/pile.zig"),
+                    .target = arm.target,
+                    .optimize = suite.optimize,
+                    .imports = &.{.{ .name = "zjolt", .module = arm.package(.{
+                        .enable_asserts = suite.optimize == .debug,
+                        .cross_platform_deterministic = true,
+                    }).module("zjolt") }},
+                }),
+            });
+            programs.addOptionPath(model.name, program.getEmittedBin());
+        }
+        const tests = b.addTest(.{
+            .name = "zjolt-tests-two-processors",
+            .filters = suite.filters,
+            .root_module = b.createModule(.{
+                .root_source_file = suite.p.path("tests/two_processors.zig"),
+                .target = suite.target,
+                .optimize = suite.optimize,
+            }),
+        });
+        tests.root_module.addOptions("programs", programs);
+        return tests;
     }
 
     fn zigTests(suite: Suite, arm: Arm, library: *std.Build.Step.Compile) *std.Build.Step.Compile {

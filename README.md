@@ -64,7 +64,7 @@ world's limits it ran into, if any; this world is far from all of them.
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zjolt#v0.3.0
+zig fetch --save git+https://github.com/pedronaugusto/zjolt#v0.4.0
 ```
 
 Import the Zig module:
@@ -184,8 +184,8 @@ What a caller has to know. The reasoning is in
 - **Rollback is exact.** Restoring a saved state and stepping the same inputs
   again gives the same bytes, on one thread or several. The save must hold all
   of the state, characters included; a test replays every frame of a match and
-  compares whole snapshots. Across platforms that also takes
-  `-Dcross_platform_deterministic`.
+  compares whole snapshots. Across processors and platforms that also takes
+  `-Dcross_platform_deterministic`, below.
 - **Ids are distinct types.** A sub-shape, a character, a collision group and a
   joint index each have their own type, so one cannot be passed for another.
 - **The header and the Zig externs are compared by reflection.** A test pairs
@@ -230,7 +230,7 @@ up to a power of two. The defaults are 8 barriers and 2048 jobs.
 |---|---|---|
 | `-Ddouble_precision` | `false` | World positions become `f64` (`JPH_DOUBLE_PRECISION`), for worlds too large for float precision. Changes the ABI. |
 | `-Dobject_layer_bits` | `16` | Width of an object layer, 16 or 32. Changes the ABI. |
-| `-Dcross_platform_deterministic` | `false` | Trades speed for bit-identical results across platforms. |
+| `-Dcross_platform_deterministic` | `false` | The same calls in the same order give the same state, bit for bit, on every processor and platform, at some cost in speed. Without it Jolt uses what the processor has, as a fused multiply-add, and two processors part. |
 | `-Denable_asserts` | on in Debug | Keeps Jolt's internal assertions. |
 | `-Dsanitize_c` | `false` | Compiles the C and C++ with Zig's undefined-behaviour sanitizer. Off by default so the sanitizer runtime is never forced into a consumer's link; zjolt's own Debug runs turn it on. |
 | `-Dsanitize_thread` | `false` | Compiles the C and C++ with ThreadSanitizer, on Linux and macOS. For a program that is itself built with it: with the program alone sanitized, the sanitizer does not see Jolt's atomics and reports races that are none. |
@@ -243,6 +243,13 @@ up to a power of two. The defaults are 8 barriers and 2048 jobs.
 | `-Dtrack_broadphase_stats` | `false` | Tracks Jolt's broad-phase query stats (`JPH_TRACK_BROADPHASE_STATS`). |
 | `-Dtrack_narrowphase_stats` | `false` | Tracks Jolt's per-shape-pair narrow-phase timing stats (`JPH_TRACK_NARROWPHASE_STATS`). |
 | `-Dexternal_profile` | `false` | Routes Jolt's profile scopes to a host profiler (`JPH_EXTERNAL_PROFILE`) instead of Jolt's own. Mutually exclusive with `-Dprofile`, and wins over it. |
+
+`-Dcross_platform_deterministic` covers what zjolt computes. What the host
+computes and hands in has to agree as well: use `zjolt.trig` in place of the C
+library's sine, and compile C and C++ of your own with `-ffp-contract=off`, as
+zjolt does. The tests step one simulation as built for two x86-64 processors,
+with and without a fused multiply-add, and compare the states; between other
+processors and platforms it is Jolt that compares them, for its own releases.
 
 Exactly 2 rows change the ABI — the two marked "Changes the ABI." above — and
 each contributes one bit to `ZJOLT_CONFIG_ID`. The symbol names are identical
