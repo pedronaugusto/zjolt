@@ -441,7 +441,7 @@ pub const CombineInfo = c.CombineInfo;
 /// thrusters, wind), so each of several sub-steps gets one. `T` declares
 /// `onStep(*T, *const StepListenerContext)` (or `!void`). Every body/constraint
 /// mutex is held: READ/WRITE bodies, but no add/remove or calling back in. Not
-/// called with no active bodies or a zero dt. MUST NOT MOVE once attached.
+/// called with no active bodies or a zero dt. MUST NOT MOVE while attached.
 pub fn StepListener(comptime T: type) type {
     return struct {
         const Self = @This();
@@ -463,7 +463,11 @@ pub fn StepListener(comptime T: type) type {
             }
         }
 
+        /// Has the callback run from the next step on. A listener is attached
+        /// once, to one system: while it is, `error.InvalidArgument`. To be
+        /// called more often, or by another system, takes another listener.
         pub fn attach(self: *Self, system: PhysicsSystem) err.Error!void {
+            if (self.handle != null) return error.InvalidArgument;
             var handle: *c.StepListener = undefined;
             try err.check(c.zjoltPhysicsSystemAddStepListener(
                 system.handle,
@@ -474,13 +478,13 @@ pub fn StepListener(comptime T: type) type {
             self.handle = handle;
         }
 
-        /// Removes the listener. Attaching twice yields two listeners, so a
-        /// detach is per attach; detaching one that is not attached does
-        /// nothing.
+        /// Removes the listener, which has to be done before `system` is
+        /// destroyed. Detaching one that is not attached does nothing, and one
+        /// attached to another system is `error.InvalidArgument`.
         pub fn detach(self: *Self, system: PhysicsSystem) err.Error!void {
             const handle = self.handle orelse return;
-            self.handle = null;
             try err.check(c.zjoltPhysicsSystemRemoveStepListener(system.handle, handle));
+            self.handle = null;
         }
 
         /// Re-raises the first error the callback signalled since the last

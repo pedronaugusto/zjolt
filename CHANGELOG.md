@@ -32,6 +32,8 @@ the Zig API or in what the build guarantees.
   ragdoll or the bodies of a scene are made. In C,
   `c.body.zjoltBodySetObjectLayer` and `c.character.zjoltRigidCharacterSetLayer`
   return a `ZJoltResult`.
+- `StepListener.attach` refuses a listener that is attached. Make one listener
+  for each time it is to be called, or `detach` it first.
 - `JobSystem.initThreadPool` and `JobSystem.initSingleThreaded` refuse a
   `max_jobs` that no step fits in, and a step that does not get its jobs and a
   barrier is `error.InvalidArgument`. Give `max_barriers` of at least the number
@@ -61,6 +63,8 @@ the Zig API or in what the build guarantees.
   they could wait for ever.
 - A `max_jobs` that is not a power of two is rounded up to one. Jolt mixed the
   jobs of such a job system up.
+- `StepListener.detach` of a listener that is attached to another system leaves
+  it attached.
 - An assertion that trips with no `assert_failed` hook prints itself, its file
   and its line to stderr before the process ends.
 - Adding and removing a constraint takes constant time. With 8000 of them each

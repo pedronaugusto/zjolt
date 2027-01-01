@@ -719,3 +719,40 @@ test "more worlds than barriers step or are refused, and none hangs" {
     // The refused steps left nothing taken.
     for (&worlds) |*world| _ = try world.system.step(1.0 / 60.0, 1, jobs);
 }
+
+//=============================================================================
+// Listeners
+//=============================================================================
+
+test "a step listener is attached once, and detached it is called no more" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    try scene.bodies().add(try scene.ball(5, .dynamic), .activate);
+
+    const Counter = struct {
+        calls: u32 = 0,
+
+        pub fn onStep(self: *@This(), _: *const zjolt.StepListenerContext) void {
+            self.calls += 1;
+        }
+    };
+    var counter: Counter = .{};
+    var listener: zjolt.StepListener(Counter) = .init(&counter);
+    try listener.detach(system);
+
+    try listener.attach(system);
+    try std.testing.expectError(error.InvalidArgument, listener.attach(system));
+    _ = try system.step(1.0 / 60.0, 1, scene.world.jobs);
+    try std.testing.expectEqual(@as(u32, 1), counter.calls);
+
+    try listener.detach(system);
+    try listener.detach(system);
+    _ = try system.step(1.0 / 60.0, 1, scene.world.jobs);
+    try std.testing.expectEqual(@as(u32, 1), counter.calls);
+
+    try listener.attach(system);
+    _ = try system.step(1.0 / 60.0, 1, scene.world.jobs);
+    try std.testing.expectEqual(@as(u32, 2), counter.calls);
+    try listener.detach(system);
+}
