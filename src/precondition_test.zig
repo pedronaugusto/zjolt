@@ -291,6 +291,25 @@ test "a ragdoll goes in once, and comes out of where it is" {
     try std.testing.expectEqual(empty, constraint.count(system));
 }
 
+test "adding many joints one by one does not copy them each time" {
+    var memory: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+    try zjolt.init(.{ .allocator = memory.allocator() });
+    defer zjolt.deinit();
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    var world: World = try .init();
+    defer world.deinit();
+    const body = try world.system.bodies().create(.{ .shape = sphere, .object_layer = Layers.moving });
+
+    var joints: [300]zjolt.Constraint = undefined;
+    for (&joints) |*joint| joint.* = try .initPoint(world.system, body, constraint.world_body, .{});
+    defer for (joints) |joint| joint.release();
+    const before = memory.alloc_index + memory.resize_index;
+    for (joints) |joint| try joint.addTo(world.system);
+    try std.testing.expect(memory.alloc_index + memory.resize_index - before < 30);
+    for (joints) |joint| try joint.removeFrom(world.system);
+}
+
 test "a saved state does not go back onto a body that is not added" {
     var scene: Scene = try .init();
     defer scene.deinit();

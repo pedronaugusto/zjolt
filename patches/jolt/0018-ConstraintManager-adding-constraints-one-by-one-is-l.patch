@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 22:35:25 +0000
+Subject: [PATCH] ConstraintManager: adding constraints one by one is linear
+
+Add reserved the exact size that it needs, which copies the list of all
+constraints on every call. Without that the list doubles.
+---
+ Jolt/Physics/Constraints/ConstraintManager.cpp | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/Jolt/Physics/Constraints/ConstraintManager.cpp b/Jolt/Physics/Constraints/ConstraintManager.cpp
+index 2e7de15..9fcd81e 100644
+--- a/Jolt/Physics/Constraints/ConstraintManager.cpp
++++ b/Jolt/Physics/Constraints/ConstraintManager.cpp
+@@ -18,8 +18,6 @@ void ConstraintManager::Add(Constraint **inConstraints, int inNumber)
+ {
+ 	UniqueLock lock(mConstraintsMutex JPH_IF_ENABLE_ASSERTS(, mLockContext, EPhysicsLockTypes::ConstraintsList));
+ 
+-	mConstraints.reserve(mConstraints.size() + inNumber);
+-
+ 	for (Constraint **c = inConstraints, **c_end = inConstraints + inNumber; c < c_end; ++c)
+ 	{
+ 		Constraint *constraint = *c;

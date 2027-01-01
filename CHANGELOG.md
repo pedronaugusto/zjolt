@@ -126,7 +126,7 @@ the Zig API or in what the build guarantees.
 - Memory that runs out inside Jolt stops the process with a line to `trace`,
   where most failures were a write through null.
 - Adding and removing a constraint takes constant time. With 8000 of them each
-  took 73 us.
+  took 73 us. Jolt no longer copies its list of them at every one that is added.
 
 ### Changed
 
