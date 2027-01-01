@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Fri, 1 Jan 2027 22:35:26 +0000
+Subject: [PATCH] BodyCreationSettings: the check hands out the mass it
+ calculated
+
+IsRestoredStateValid calculates the mass properties of the shape twice and
+creating the body does it a third time, which is slow for a compound shape or a
+hull. The check now does it once and can give the result to the caller.
+---
+ Jolt/Physics/Body/BodyCreationSettings.cpp | 18 ++++++++++++------
+ Jolt/Physics/Body/BodyCreationSettings.h   |  9 +++++++--
+ 2 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/Jolt/Physics/Body/BodyCreationSettings.cpp b/Jolt/Physics/Body/BodyCreationSettings.cpp
+index ba37429..3425d38 100644
+--- a/Jolt/Physics/Body/BodyCreationSettings.cpp
++++ b/Jolt/Physics/Body/BodyCreationSettings.cpp
+@@ -111,7 +111,7 @@ void BodyCreationSettings::RestoreBinaryState(StreamIn &inStream)
+ 	mMassPropertiesOverride.RestoreBinaryState(inStream);
+ }
+ 
+-bool BodyCreationSettings::IsRestoredStateValid() const
++bool BodyCreationSettings::IsRestoredStateValid(MassProperties *outMassProperties) const
+ {
+ 	if (!IsFiniteCoordinate(mPosition) || !IsFiniteAndNormalized(mRotation)
+ 		|| !IsFiniteWhenSquared(mLinearVelocity) || !IsFiniteWhenSquared(mAngularVelocity)
+@@ -143,16 +143,19 @@ bool BodyCreationSettings::IsRestoredStateValid() const
+ 		return false;
+ 	if (mOverrideMassProperties != EOverrideMassProperties::CalculateMassAndInertia && mMassPropertiesOverride.mMass <= 0.0f)
+ 		return false;
++	MassProperties mass_properties;
+ 	if (mOverrideMassProperties != EOverrideMassProperties::MassAndInertiaProvided)
+ 	{
+-		MassProperties mass_properties = shape->GetMassProperties();
++		mass_properties = shape->GetMassProperties();
+ 		if (!IsFinite(mass_properties.mMass) || mass_properties.mMass < 0.0f || !IsFinite(mass_properties.mInertia))
+ 			return false;
+ 	}
+ 
+ 	// The simulation works with the inverse of the mass and the inertia
+ 	constexpr float cMinInverted = 1.0f / cLargeFloat;
+-	MassProperties mass_properties = GetMassProperties();
++	mass_properties = ApplyMassOverride(mass_properties);
++	if (outMassProperties != nullptr)
++		*outMassProperties = mass_properties;
+ 	if (!IsFiniteWhenSquared(mass_properties.mMass) || mass_properties.mMass < cMinInverted)
+ 		return false;
+ 	if ((mAllowedDOFs & (EAllowedDOFs::RotationX | EAllowedDOFs::RotationY | EAllowedDOFs::RotationZ)) == EAllowedDOFs::None)
+@@ -245,18 +248,21 @@ const Shape *BodyCreationSettings::GetShape() const
+ }
+ 
+ MassProperties BodyCreationSettings::GetMassProperties() const
++{
++	return ApplyMassOverride(mOverrideMassProperties != EOverrideMassProperties::MassAndInertiaProvided? GetShape()->GetMassProperties() : MassProperties());
++}
++
++MassProperties BodyCreationSettings::ApplyMassOverride(const MassProperties &inShapeMassProperties) const
+ {
+ 	// Calculate mass properties
+-	MassProperties mass_properties;
++	MassProperties mass_properties = inShapeMassProperties;
+ 	switch (mOverrideMassProperties)
+ 	{
+ 	case EOverrideMassProperties::CalculateMassAndInertia:
+-		mass_properties = GetShape()->GetMassProperties();
+ 		mass_properties.mInertia *= mInertiaMultiplier;
+ 		mass_properties.mInertia(3, 3) = 1.0f;
+ 		break;
+ 	case EOverrideMassProperties::CalculateInertia:
+-		mass_properties = GetShape()->GetMassProperties();
+ 		mass_properties.ScaleToMass(mMassPropertiesOverride.mMass);
+ 		mass_properties.mInertia *= mInertiaMultiplier;
+ 		mass_properties.mInertia(3, 3) = 1.0f;
+diff --git a/Jolt/Physics/Body/BodyCreationSettings.h b/Jolt/Physics/Body/BodyCreationSettings.h
+index 1111418..15bc49a 100644
+--- a/Jolt/Physics/Body/BodyCreationSettings.h
++++ b/Jolt/Physics/Body/BodyCreationSettings.h
+@@ -64,8 +64,10 @@ public:
+ 	/// Restore the state of this object from inStream. Doesn't restore the shape nor the group filter.
+ 	void					RestoreBinaryState(StreamIn &inStream);
+ 
+-	/// Check if a body can be created from what RestoreBinaryState read, the shape has to be set before calling this function
+-	bool					IsRestoredStateValid() const;
++	/// Check if a body can be created from what RestoreBinaryState read, the shape has to be set before calling this function.
++	/// This calculates the mass properties. Pass outMassProperties to get them: a body that is created with EOverrideMassProperties::MassAndInertiaProvided does not calculate them again.
++	/// Left untouched for a body without mass properties, see HasMassProperties.
++	bool					IsRestoredStateValid(MassProperties *outMassProperties = nullptr) const;
+ 
+ 	using GroupFilterToIDMap = StreamUtils::ObjectToIDMap<GroupFilter>;
+ 	using IDToGroupFilterMap = StreamUtils::IDToObjectMap<GroupFilter>;
+@@ -123,6 +125,9 @@ public:
+ 	MassProperties			mMassPropertiesOverride;										///< Contains replacement mass settings which override the automatically calculated values
+ 
+ private:
++	/// Calculate (or return when overridden) the mass and inertia for this body from those of its shape
++	MassProperties			ApplyMassOverride(const MassProperties &inShapeMassProperties) const;
++
+ 	/// Collision volume for the body
+ 	RefConst<ShapeSettings>	mShape;															///< Shape settings, can be serialized. Mutually exclusive with mShapePtr
+ 	RefConst<Shape>			mShapePtr;														///< Actual shape, cannot be serialized. Mutually exclusive with mShape

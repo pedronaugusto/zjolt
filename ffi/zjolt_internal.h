@@ -1434,9 +1434,12 @@ inline void ToJoltContactSettings(const ZJoltContactSettings &in,
 /// A body desc onto Jolt's settings, shape included. `no_shape` is the whole
 /// message for a missing shape, since a plain body, a scene body and a
 /// ragdoll part each name themselves. Every failure here is a value the host
-/// chose, so all of them report rather than assert.
+/// chose, so all of them report rather than assert. `out_mass` is what the
+/// check had to work out, for who makes the body at once; left as it is for a
+/// body without a mass.
 inline ZJoltResult ToJolt(const ZJoltBodyDesc &desc, const char *no_shape,
-                          JPH::BodyCreationSettings *out) {
+                          JPH::BodyCreationSettings *out,
+                          JPH::MassProperties *out_mass = nullptr) {
   if (desc.shape == nullptr) {
     return SetError(ZJOLT_RESULT_INVALID_ARGUMENT, no_shape);
   }
@@ -1512,7 +1515,7 @@ inline ZJoltResult ToJolt(const ZJoltBodyDesc &desc, const char *no_shape,
       break;
   }
   // The check that a body read back from a saved scene gets too.
-  if (!out->IsRestoredStateValid()) {
+  if (!out->IsRestoredStateValid(out_mass)) {
     return SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
         "the body has a number that is not finite or not in range, a velocity "

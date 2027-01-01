@@ -32,6 +32,8 @@ fn expectVec3Near(expected: zjolt.Vec3, actual: zjolt.Vec3, tolerance: f32) !voi
 const Sphere = struct {
     radius: f32,
     destroy_count: u32 = 0,
+    /// How often its mass was asked for.
+    mass_count: u32 = 0,
 
     fn support(user: ?*anyopaque, direction: zjolt.Vec3) callconv(.c) zjolt.Vec3 {
         const self: *const Sphere = @ptrCast(@alignCast(user.?));
@@ -55,7 +57,8 @@ const Sphere = struct {
     }
 
     fn massProperties(user: ?*const anyopaque, out: *zjolt.MassProperties) callconv(.c) void {
-        const self: *const Sphere = @ptrCast(@alignCast(user.?));
+        const self: *Sphere = @ptrCast(@alignCast(@constCast(user.?)));
+        self.mass_count += 1;
         // Solid sphere, density 1000 kg/m^3 -- Shape.initSphere's own
         // default with no `density` given -- so the two are directly
         // comparable.
@@ -124,6 +127,22 @@ test "a custom convex shape describing a unit sphere matches Shape.initSphere in
     const hit = try placed.castRayClosest(zjolt.rvec3(0, 5, 0), zjolt.vec3(0, -5, 0), null, null);
     try std.testing.expect(hit != null);
     try std.testing.expectApproxEqAbs(@as(f32, 0.8), hit.?.fraction, 1e-4);
+}
+
+test "the mass of a new body is computed once" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var world = try World.init();
+    defer world.deinit();
+
+    var host: Sphere = .{ .radius = 0.5 };
+    const shape = try customshape.initCustomConvex(Sphere.callbacks(), &host, null);
+    defer shape.release();
+    const body = try world.system.bodies().create(.{ .shape = shape, .object_layer = Layers.moving });
+    try std.testing.expectEqual(@as(u32, 1), host.mass_count);
+
+    const inverse = world.system.bodies().getInverseMassUnchecked(body);
+    try std.testing.expectApproxEqRel(1 / shape.massProperties().mass, inverse, 1e-6);
 }
 
 //=============================================================================

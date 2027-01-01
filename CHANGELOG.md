@@ -127,6 +127,7 @@ the Zig API or in what the build guarantees.
   where most failures were a write through null.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us. Jolt no longer copies its list of them at every one that is added.
+- The mass of a new body is computed once, and not once more to check it.
 
 ### Changed
 

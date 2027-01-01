@@ -31,13 +31,21 @@ const JPH::BodyInterface *Interface(const ZJoltPhysicsSystem *system) {
   return &system->system.GetBodyInterface();
 }
 
-/// The settings of a body that goes into `system` with its description.
+/// The settings of a body that goes into `system` with its description, and
+/// with the mass that the check of them worked out: creating it does not do
+/// that again.
 ZJoltResult SettingsFor(const ZJoltPhysicsSystem *system,
                         const ZJoltBodyDesc &desc,
                         JPH::BodyCreationSettings *out) {
+  JPH::MassProperties mass;
   const ZJoltResult built =
-      zjolt::ToJolt(desc, "a body needs a shape", out);
+      zjolt::ToJolt(desc, "a body needs a shape", out, &mass);
   if (built != ZJOLT_RESULT_OK) return built;
+  if (out->HasMassProperties()) {
+    out->mOverrideMassProperties =
+        JPH::EOverrideMassProperties::MassAndInertiaProvided;
+    out->mMassPropertiesOverride = mass;
+  }
   return zjolt::CheckObjectLayer(system, out->mObjectLayer);
 }
 
