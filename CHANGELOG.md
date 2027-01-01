@@ -32,6 +32,12 @@ the Zig API or in what the build guarantees.
   ragdoll or the bodies of a scene are made. In C,
   `c.body.zjoltBodySetObjectLayer` and `c.character.zjoltRigidCharacterSetLayer`
   return a `ZJoltResult`.
+- `Character.setCharacterVsCharacterCollision` takes the
+  `CharacterVsCharacterCollision` itself: write `collision` for
+  `collision.handle`, and `collider.collision()` for the handle of a
+  `CharacterVsCharacterCollider`.
+  `c.character.zjoltCharacterVsCharacterCollisionRemove` takes a character that
+  is not `const`.
 - `StepListener.attach` refuses a listener that is attached. Make one listener
   for each time it is to be called, or `detach` it first.
 - `JobSystem.initThreadPool` and `JobSystem.initSingleThreaded` refuse a
@@ -41,6 +47,10 @@ the Zig API or in what the build guarantees.
 - `Character.init` is an error when its inner body cannot be made: the id is
   taken, the world is full, or the shape has no mass.
 - `State.restoreBodyState` refuses a body that is not added. Add it first.
+
+### Added
+
+- `CharacterVsCharacterCollider.collision`.
 
 ### Fixed
 
@@ -66,6 +76,8 @@ the Zig API or in what the build guarantees.
   they could wait for ever.
 - A `max_jobs` that is not a power of two is rounded up to one. Jolt mixed the
   jobs of such a job system up.
+- A character that is destroyed leaves the collision lists it is in, and a list
+  that is destroyed leaves its characters.
 - `StepListener.detach` of a listener that is attached to another system leaves
   it attached.
 - An assertion that trips with no `assert_failed` hook prints itself, its file

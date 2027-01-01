@@ -728,16 +728,18 @@ pub const Character = struct {
         return c.zjoltCharacterGetListener(self.handle);
     }
 
-    /// Attaches a character-vs-character collision checker built by
-    /// `CharacterVsCharacterCollision.init` or
-    /// `CharacterVsCharacterCollider(T).attach` — pass its `.handle`, the way
-    /// `setListener` takes `ContactListener(T)`'s. `null` detaches: the
-    /// character then collides with no other character.
+    /// Has the character collide with those that `collision` names: a
+    /// `CharacterVsCharacterCollision`, or the `collision()` of a
+    /// `CharacterVsCharacterCollider`. With `null`, and once `collision` is
+    /// deinitialized, it collides with no other character.
     pub fn setCharacterVsCharacterCollision(
         self: Character,
-        collision: ?*c.CharacterVsCharacterCollision,
+        collision: ?CharacterVsCharacterCollision,
     ) void {
-        c.zjoltCharacterSetCharacterVsCharacterCollision(self.handle, collision);
+        c.zjoltCharacterSetCharacterVsCharacterCollision(
+            self.handle,
+            if (collision) |set| set.handle else null,
+        );
     }
 };
 
@@ -1078,7 +1080,9 @@ pub fn ContactListener(comptime T: type) type {
 //=============================================================================
 
 /// The characters that collide with each other, since none of them is a body.
-/// Add each, and give the set to each.
+/// Add each, and give the set to each. A character that is `deinit`ed leaves
+/// every set it is in, which like `remove` is not for another thread to do
+/// while a character checks the set.
 pub const CharacterVsCharacterCollision = struct {
     handle: *c.CharacterVsCharacterCollision,
 
@@ -1183,9 +1187,8 @@ pub fn CharacterVsCharacterCollider(comptime T: type) type {
             }
         };
 
-        /// Builds the collision object. `context` must outlive it. Install
-        /// it exactly like `CharacterVsCharacterCollision.init`'s result,
-        /// through `Character.setCharacterVsCharacterCollision`.
+        /// Builds the collision object. `context` must outlive it. Give its
+        /// `collision()` to `Character.setCharacterVsCharacterCollision`.
         pub fn attach(self: *Self) err.Error!void {
             const callbacks: c.CharacterVsCharacterCollisionCallbacks = .{
                 .collide_character = if (@hasDecl(T, "onCollideCharacter")) Thunks.collideCharacter else null,
@@ -1197,9 +1200,12 @@ pub fn CharacterVsCharacterCollider(comptime T: type) type {
             self.handle = handle;
         }
 
-        /// Detach from every character with
-        /// `setCharacterVsCharacterCollision(null)` first — one that outlives
-        /// this call is left pointing at freed memory.
+        /// What `attach` built, or null before it.
+        pub fn collision(self: *const Self) ?CharacterVsCharacterCollision {
+            return .{ .handle = self.handle orelse return null };
+        }
+
+        /// A character that still has this set then collides with no other.
         pub fn deinit(self: *Self) void {
             if (self.handle) |h| c.zjoltCharacterVsCharacterCollisionDestroy(h);
             self.handle = null;

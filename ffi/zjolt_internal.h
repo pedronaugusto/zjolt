@@ -2139,11 +2139,18 @@ inline JPH::Plane SupportingVolumeFor(const JPH::Shape *shape,
 
 }  // namespace zjolt
 
+struct ZJoltCharacterVsCharacterCollision;
+
 /// A character controller, plus the system it queries against. `owner` is
 /// null once that system has been destroyed.
 struct ZJoltCharacter {
   JPH::Ref<JPH::CharacterVirtual> impl;
   ZJoltPhysicsSystem *owner;
+  /// The collision object it asks, and each that it was added to. Jolt keeps
+  /// plain pointers both ways, so whichever goes first is taken out of the
+  /// other: @see zjoltCharacterDestroy.
+  ZJoltCharacterVsCharacterCollision *asks = nullptr;
+  JPH::Array<ZJoltCharacterVsCharacterCollision *> listed_in;
 };
 
 /// Jolt's rigid-body-backed character, plus the system its body lives in.

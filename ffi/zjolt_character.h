@@ -564,17 +564,19 @@ typedef struct ZJoltCharacterVsCharacterCollision ZJoltCharacterVsCharacterColli
 
 ZJOLT_API ZJoltResult zjoltCharacterVsCharacterCollisionCreate(
     ZJoltCharacterVsCharacterCollision **out);
+/// A character that still has `collision` set then collides with no other.
 ZJOLT_API void zjoltCharacterVsCharacterCollisionDestroy(
     ZJoltCharacterVsCharacterCollision *collision);
 
-/// Meaningful only on a handle from zjoltCharacterVsCharacterCollisionCreate;
-/// on one from zjoltCharacterVsCharacterCollisionCreateCustom, which has no
-/// list of its own, these do nothing.
+/// Adding twice is as adding once, and a character that is destroyed is removed
+/// from every list it is in. Meaningful only on a handle from
+/// zjoltCharacterVsCharacterCollisionCreate; on one from
+/// zjoltCharacterVsCharacterCollisionCreateCustom, which has no list of its
+/// own, these do nothing.
 ZJOLT_API void zjoltCharacterVsCharacterCollisionAdd(
     ZJoltCharacterVsCharacterCollision *collision, ZJoltCharacter *character);
 ZJOLT_API void zjoltCharacterVsCharacterCollisionRemove(
-    ZJoltCharacterVsCharacterCollision *collision,
-    const ZJoltCharacter *character);
+    ZJoltCharacterVsCharacterCollision *collision, ZJoltCharacter *character);
 
 /// NULL detaches: the character then collides with no other character.
 ZJOLT_API void zjoltCharacterSetCharacterVsCharacterCollision(

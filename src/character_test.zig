@@ -585,7 +585,7 @@ test "checkCollision finds another virtual character, which no system query can"
     defer crowd.deinit();
     crowd.add(walker);
     crowd.add(other);
-    walker.setCharacterVsCharacterCollision(crowd.handle);
+    walker.setCharacterVsCharacterCollision(crowd);
     defer walker.setCharacterVsCharacterCollision(null);
 
     var buffer: [16]zjolt.CharacterCollisionHit = undefined;
@@ -608,6 +608,44 @@ test "checkCollision finds another virtual character, which no system query can"
         }
     }
     try std.testing.expect(found);
+}
+
+test "a character leaves the lists it is in when it goes, and a list its characters" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    var world = try World.init();
+    defer world.deinit();
+    const capsule = try zjolt.Shape.initCapsule(0.5, 0.3, .{});
+    defer capsule.release();
+
+    const walker = try zjolt.Character.init(world.system, .{ .shape = capsule, .position = zjolt.rvec3(0, 1, 0) });
+    defer walker.deinit();
+    const other = try zjolt.Character.init(world.system, .{ .shape = capsule, .position = zjolt.rvec3(0.2, 1, 0) });
+
+    const crowd = try zjolt.CharacterVsCharacterCollision.init();
+    const second = try zjolt.CharacterVsCharacterCollision.init();
+    defer second.deinit();
+    // Twice in one list is as once, and it comes out of both.
+    for ([_]zjolt.Character{ walker, other, other }) |character| crowd.add(character);
+    second.add(other);
+    walker.setCharacterVsCharacterCollision(crowd);
+    other.setCharacterVsCharacterCollision(second);
+
+    var buffer: [16]zjolt.CharacterCollisionHit = undefined;
+    const query: character_mod.CollisionQuery = .{ .max_separation_distance = 0.1 };
+    const at = walker.getPosition();
+    try std.testing.expectEqual(1, (try walker.checkCollision(at, query, null, &buffer)).len);
+    other.deinit();
+    try std.testing.expectEqual(0, (try walker.checkCollision(at, query, null, &buffer)).len);
+
+    const last = try zjolt.Character.init(world.system, .{ .shape = capsule, .position = zjolt.rvec3(0.2, 1, 0) });
+    defer last.deinit();
+    crowd.add(last);
+    try std.testing.expectEqual(1, (try walker.checkCollision(at, query, null, &buffer)).len);
+    crowd.deinit();
+    try std.testing.expectEqual(0, (try walker.checkCollision(at, query, null, &buffer)).len);
+    try walker.update(1.0 / 60.0, zjolt.gravity_earth, null, null);
 }
 
 test "a custom character-vs-character callback excludes a pairing the built-in list would have collided" {
@@ -648,7 +686,7 @@ test "a custom character-vs-character callback excludes a pairing the built-in l
     crowd.add(walker);
     crowd.add(friend);
     crowd.add(foe);
-    walker.setCharacterVsCharacterCollision(crowd.handle);
+    walker.setCharacterVsCharacterCollision(crowd);
 
     const control_hits = try walker.checkCollision(
         walker.getPosition(),
@@ -691,7 +729,7 @@ test "a custom character-vs-character callback excludes a pairing the built-in l
         walker.setCharacterVsCharacterCollision(null);
         collider.deinit();
     }
-    walker.setCharacterVsCharacterCollision(collider.handle);
+    walker.setCharacterVsCharacterCollision(collider.collision());
 
     const filtered_hits = try walker.checkCollision(
         walker.getPosition(),

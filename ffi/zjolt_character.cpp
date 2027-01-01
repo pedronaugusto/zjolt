@@ -379,14 +379,40 @@ struct ZJoltCharacterContactListener final : public JPH::CharacterContactListene
 // The opaque handle is JPH::CharacterVsCharacterCollision itself (the
 // interface, not a fixed implementation), so the built-in brute-force list and
 // a host's own callbacks come out of Create as the same C type.
-// Add/Remove are declared here, virtual (not part of Jolt's own interface), so
-// the two concrete types below can give them their own meaning without a cast.
 //===----------------------------------------------------------------------===//
 
 struct ZJoltCharacterVsCharacterCollision : public JPH::CharacterVsCharacterCollision {
-  virtual void Add(JPH::CharacterVirtual *character) { (void)character; }
-  virtual void Remove(const JPH::CharacterVirtual *character) { (void)character; }
+  /// Jolt's list of the characters, or null where the host's callbacks choose.
+  virtual JPH::CharacterVsCharacterCollisionSimple *List() { return nullptr; }
+
+  /// The characters in List(), and those that ask this object.
+  JPH::Array<ZJoltCharacter *> listed;
+  JPH::Array<ZJoltCharacter *> asked_by;
 };
+
+namespace {
+
+/// Takes `character` out of the list of `collision`, if it is in it.
+void Unlist(ZJoltCharacterVsCharacterCollision *collision,
+            ZJoltCharacter *character) {
+  JPH::CharacterVsCharacterCollisionSimple *list = collision->List();
+  if (list == nullptr) return;
+  list->Remove(character->impl);
+  Unregister(&collision->listed, character);
+  Unregister(&character->listed_in, collision);
+}
+
+/// Has `character` ask `collision`, or nothing when that is null.
+void Ask(ZJoltCharacter *character,
+         ZJoltCharacterVsCharacterCollision *collision) {
+  if (character->asks != nullptr)
+    Unregister(&character->asks->asked_by, character);
+  character->asks = collision;
+  character->impl->SetCharacterVsCharacterCollision(collision);
+  if (collision != nullptr) collision->asked_by.push_back(character);
+}
+
+}  // namespace
 
 /// The brute-force list. Composes JPH::CharacterVsCharacterCollisionSimple
 /// rather than inheriting it: that type already derives from
@@ -397,8 +423,7 @@ struct ZJoltCharacterVsCharacterCollisionSimple final
     : public ZJoltCharacterVsCharacterCollision {
   JPH::CharacterVsCharacterCollisionSimple list;
 
-  void Add(JPH::CharacterVirtual *character) override { list.Add(character); }
-  void Remove(const JPH::CharacterVirtual *character) override { list.Remove(character); }
+  JPH::CharacterVsCharacterCollisionSimple *List() override { return &list; }
 
   void CollideCharacter(const JPH::CharacterVirtual *inCharacter,
                         JPH::RMat44Arg inCenterOfMassTransform,
@@ -748,6 +773,9 @@ void zjoltCharacterDestroy(ZJoltCharacter *character) {
   if (character == nullptr) return;
   Unregister(character->owner == nullptr ? nullptr : &character->owner->characters,
              character);
+  while (!character->listed_in.empty())
+    Unlist(character->listed_in.back(), character);
+  Ask(character, nullptr);
   // Dropping the Ref runs CharacterVirtual's destructor, which removes the
   // inner body from the system if there was one.
   character->impl = nullptr;
@@ -1466,30 +1494,34 @@ ZJoltResult zjoltCharacterVsCharacterCollisionCreateCustom(
 void zjoltCharacterVsCharacterCollisionDestroy(
     ZJoltCharacterVsCharacterCollision *collision) {
   if (collision == nullptr) return;
+  while (!collision->listed.empty()) Unlist(collision, collision->listed.back());
+  while (!collision->asked_by.empty()) Ask(collision->asked_by.back(), nullptr);
   zjolt::Delete(collision);
   zjolt::HandleDestroyed();
 }
 
 void zjoltCharacterVsCharacterCollisionAdd(
     ZJoltCharacterVsCharacterCollision *collision, ZJoltCharacter *character) {
-  JPH::CharacterVirtual *impl = Impl(character);
-  if (collision == nullptr || impl == nullptr) return;
-  collision->Add(impl);
+  if (collision == nullptr || character == nullptr) return;
+  JPH::CharacterVsCharacterCollisionSimple *list = collision->List();
+  if (list == nullptr) return;
+  // Once in the list is enough, and once is how often it is taken out.
+  Unlist(collision, character);
+  list->Add(character->impl);
+  collision->listed.push_back(character);
+  character->listed_in.push_back(collision);
 }
 
 void zjoltCharacterVsCharacterCollisionRemove(
-    ZJoltCharacterVsCharacterCollision *collision,
-    const ZJoltCharacter *character) {
-  const JPH::CharacterVirtual *impl = Impl(character);
-  if (collision == nullptr || impl == nullptr) return;
-  collision->Remove(impl);
+    ZJoltCharacterVsCharacterCollision *collision, ZJoltCharacter *character) {
+  if (collision == nullptr || character == nullptr) return;
+  Unlist(collision, character);
 }
 
 void zjoltCharacterSetCharacterVsCharacterCollision(
     ZJoltCharacter *character, ZJoltCharacterVsCharacterCollision *collision) {
-  JPH::CharacterVirtual *impl = Impl(character);
-  if (impl == nullptr) return;
-  impl->SetCharacterVsCharacterCollision(collision);
+  if (character == nullptr) return;
+  Ask(character, collision);
 }
 
 //===----------------------------------------------------------------------===//

@@ -275,7 +275,7 @@ pub extern fn zjoltCharacterVsCharacterCollisionDestroy(collision: ?*CharacterVs
 
 pub extern fn zjoltCharacterVsCharacterCollisionAdd(collision: *CharacterVsCharacterCollision, character: *Character) void;
 
-pub extern fn zjoltCharacterVsCharacterCollisionRemove(collision: *CharacterVsCharacterCollision, character: *const Character) void;
+pub extern fn zjoltCharacterVsCharacterCollisionRemove(collision: *CharacterVsCharacterCollision, character: *Character) void;
 
 pub extern fn zjoltCharacterSetCharacterVsCharacterCollision(character: *Character, collision: ?*CharacterVsCharacterCollision) void;
 
