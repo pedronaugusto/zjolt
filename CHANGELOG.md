@@ -26,6 +26,12 @@ the Zig API or in what the build guarantees.
   move; make it with `allow_dynamic_or_kinematic`. In C,
   `c.body.zjoltBodyMoveKinematic` and `c.body.zjoltBodySetMotionType` return a
   `ZJoltResult`.
+- `BodyInterface.setObjectLayer` and `RigidCharacter.setLayer` return an error:
+  write `try`. An object layer that the host's table gives no broad-phase layer
+  is `error.InvalidArgument`, here and where a body, a soft body, a character, a
+  ragdoll or the bodies of a scene are made. In C,
+  `c.body.zjoltBodySetObjectLayer` and `c.character.zjoltRigidCharacterSetLayer`
+  return a `ZJoltResult`.
 
 ### Fixed
 

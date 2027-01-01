@@ -27,23 +27,6 @@
 
 namespace zjolt {
 
-inline const JPH::SoftBodySharedSettings *ToJolt(
-    const ZJoltSoftBodySharedSettings *settings) {
-  return reinterpret_cast<const JPH::SoftBodySharedSettings *>(settings);
-}
-inline JPH::SoftBodySharedSettings *ToJolt(
-    ZJoltSoftBodySharedSettings *settings) {
-  return reinterpret_cast<JPH::SoftBodySharedSettings *>(settings);
-}
-inline ZJoltSoftBodySharedSettings *ToC(
-    JPH::SoftBodySharedSettings *settings) {
-  return reinterpret_cast<ZJoltSoftBodySharedSettings *>(settings);
-}
-inline const ZJoltSoftBodySharedSettings *ToC(
-    const JPH::SoftBodySharedSettings *settings) {
-  return reinterpret_cast<const ZJoltSoftBodySharedSettings *>(settings);
-}
-
 /// The manifold tag is the same never-completed, never-dereferenced kind, but
 /// it names something zjolt does not own at all: a SoftBodyManifold is built
 /// on the solver's stack and handed to one callback. There is deliberately no
@@ -207,14 +190,6 @@ ZJoltResult VertexInRange(const JPH::SoftBodyMotionProperties &motion,
       "there are");
 }
 
-/// The check Jolt's own SetVertexRadius meant to make.
-ZJoltResult VertexRadiusIsValid(float vertex_radius) {
-  if (vertex_radius >= 0.0f) return ZJOLT_RESULT_OK;
-  return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                         "vertex_radius must be >= 0; it is how far vertices "
-                         "are held OFF a surface, not a signed offset");
-}
-
 /// As VerticesExist, for the rod indices a bend-twist constraint carries.
 /// CalculateRodProperties indexes a connectivity array with them
 /// (SoftBodySharedSettings.cpp:389) and the solver indexes the rod array
@@ -226,14 +201,6 @@ bool RodsExist(const JoltSettings &settings, const uint32_t *rods,
   for (uint32_t i = 0; i < count; ++i)
     if (rods[i] >= have) return false;
   return true;
-}
-
-ZJoltResult NumIterationsIsValid(uint32_t num_iterations) {
-  if (num_iterations != 0) return ZJOLT_RESULT_OK;
-  return zjolt::SetError(
-      ZJOLT_RESULT_INVALID_ARGUMENT,
-      "num_iterations must be at least 1: Jolt divides the step's delta time "
-      "by it to size a sub-step, so zero makes every sub-step infinite");
 }
 
 //===----------------------------------------------------------------------===//
@@ -1031,41 +998,14 @@ ZJoltResult zjoltSoftBodySharedSettingsOptimizeWithRemap(
 
 namespace {
 
-ZJoltResult BuildSoftBodyCreationSettings(const ZJoltSoftBodyDesc &desc,
-                                          JPH::SoftBodyCreationSettings *out) {
-  if (desc.shared_settings == nullptr) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "a soft body needs shared settings");
-  }
-
-  // Both of these reach a Jolt that does not check them: Initialize forwards
-  // the radius to SetVertexRadius, whose assert reads the value it is about
-  // to overwrite rather than this one, and the iteration count becomes a
-  // divisor. @see zjoltSoftBodySetVertexRadius, ZJoltSoftBodyDesc.
-  const ZJoltResult radius_ok = VertexRadiusIsValid(desc.vertex_radius);
-  if (radius_ok != ZJOLT_RESULT_OK) return radius_ok;
-  const ZJoltResult iterations_ok = NumIterationsIsValid(desc.num_iterations);
-  if (iterations_ok != ZJOLT_RESULT_OK) return iterations_ok;
-
-  out->mSettings = zjolt::ToJolt(desc.shared_settings);
-  out->mCollisionGroup = zjolt::ToJolt(&desc.collision_group);
-  out->mPosition = zjolt::ToJoltR(desc.position);
-  out->mRotation = zjolt::ToJoltRotation(desc.rotation);
-  out->mUserData = desc.user_data;
-  out->mObjectLayer = static_cast<JPH::ObjectLayer>(desc.object_layer);
-  out->mNumIterations = desc.num_iterations;
-  out->mLinearDamping = desc.linear_damping;
-  out->mMaxLinearVelocity = desc.max_linear_velocity;
-  out->mRestitution = desc.restitution;
-  out->mFriction = desc.friction;
-  out->mPressure = desc.pressure;
-  out->mGravityFactor = desc.gravity_factor;
-  out->mVertexRadius = desc.vertex_radius;
-  out->mUpdatePosition = desc.update_position;
-  out->mMakeRotationIdentity = desc.make_rotation_identity;
-  out->mAllowSleeping = desc.allow_sleeping;
-  out->mFacesDoubleSided = desc.faces_double_sided;
-  return ZJOLT_RESULT_OK;
+/// The settings of a soft body that goes into `system` with its description.
+ZJoltResult SettingsFor(const ZJoltPhysicsSystem *system,
+                        const ZJoltSoftBodyDesc &desc,
+                        JPH::SoftBodyCreationSettings *out) {
+  const ZJoltResult built =
+      zjolt::ToJolt(desc, "a soft body needs shared settings", out);
+  if (built != ZJOLT_RESULT_OK) return built;
+  return zjolt::CheckObjectLayer(system, out->mObjectLayer);
 }
 
 }  // namespace
@@ -1109,7 +1049,7 @@ ZJoltResult zjoltSoftBodyCreate(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, desc, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   JPH::SoftBodyCreationSettings settings;
-  const ZJoltResult built = BuildSoftBodyCreationSettings(*desc, &settings);
+  const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   // CreateSoftBody, not CreateBody -- see the note at the top of
@@ -1158,7 +1098,7 @@ ZJoltResult zjoltSoftBodyCreateWithId(ZJoltPhysicsSystem *system,
   }
 
   JPH::SoftBodyCreationSettings settings;
-  const ZJoltResult built = BuildSoftBodyCreationSettings(*desc, &settings);
+  const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   JPH::Body *body = system->system.GetBodyInterface().CreateSoftBodyWithID(
@@ -1253,7 +1193,7 @@ ZJoltResult zjoltSoftBodySetNumIterations(ZJoltPhysicsSystem *system,
                                           uint32_t num_iterations) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult valid = NumIterationsIsValid(num_iterations);
+  const ZJoltResult valid = zjolt::NumIterationsIsValid(num_iterations);
   if (valid != ZJOLT_RESULT_OK) return valid;
   return WithSoftBodyWrite(
       system, body, [&](JPH::Body &, JPH::SoftBodyMotionProperties &motion) {
@@ -1349,7 +1289,7 @@ ZJoltResult zjoltSoftBodySetVertexRadius(ZJoltPhysicsSystem *system,
   // Checked BEFORE the lock, and on the incoming value: Jolt's own assert
   // reads the value it is about to overwrite instead, so a negative radius
   // gets in and is blamed on the next caller. @see VertexRadiusIsValid.
-  const ZJoltResult valid = VertexRadiusIsValid(vertex_radius);
+  const ZJoltResult valid = zjolt::VertexRadiusIsValid(vertex_radius);
   if (valid != ZJOLT_RESULT_OK) return valid;
   return WithSoftBodyWrite(
       system, body, [&](JPH::Body &, JPH::SoftBodyMotionProperties &motion) {

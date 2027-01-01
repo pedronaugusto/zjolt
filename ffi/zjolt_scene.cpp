@@ -51,17 +51,6 @@ inline const JPH::Constraint *ToJolt(const ZJoltConstraint *constraint) {
   return reinterpret_cast<const JPH::Constraint *>(constraint);
 }
 
-/// Likewise from zjolt_softbody.cpp. The const overload is new: that file
-/// only ever hands the mutable one out, and a scene only ever reads.
-inline const JPH::SoftBodySharedSettings *ToJolt(
-    const ZJoltSoftBodySharedSettings *settings) {
-  return reinterpret_cast<const JPH::SoftBodySharedSettings *>(settings);
-}
-inline const ZJoltSoftBodySharedSettings *ToC(
-    const JPH::SoftBodySharedSettings *settings) {
-  return reinterpret_cast<const ZJoltSoftBodySharedSettings *>(settings);
-}
-
 }  // namespace zjolt
 
 /// The two spellings of "no body" have to be the same number, because this ABI
@@ -74,40 +63,9 @@ namespace {
 //===----------------------------------------------------------------------===//
 // Descriptor conversion
 //
-// The rigid-body half is zjolt::ToJolt / zjolt::WriteBodyDesc in
-// zjolt_internal.h, shared with zjolt_body.cpp and zjolt_ragdoll.cpp. This
-// unit used to carry its own copy, and the copy was where six
-// BodyCreationSettings fields went missing. Only the soft-body half, which
-// has no second caller, lives here.
+// A desc becomes Jolt's settings through zjolt::ToJolt in zjolt_internal.h,
+// shared with the calls that put the same desc straight into a system.
 //===----------------------------------------------------------------------===//
-
-ZJoltResult BuildSoftBodyCreationSettings(const ZJoltSoftBodyDesc &desc,
-                                          JPH::SoftBodyCreationSettings *out) {
-  if (desc.shared_settings == nullptr) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "a soft body in a scene needs shared settings");
-  }
-
-  out->mSettings = zjolt::ToJolt(desc.shared_settings);
-  out->mCollisionGroup = zjolt::ToJolt(&desc.collision_group);
-  out->mPosition = zjolt::ToJoltR(desc.position);
-  out->mRotation = zjolt::ToJoltRotation(desc.rotation);
-  out->mUserData = desc.user_data;
-  out->mObjectLayer = static_cast<JPH::ObjectLayer>(desc.object_layer);
-  out->mNumIterations = desc.num_iterations;
-  out->mLinearDamping = desc.linear_damping;
-  out->mMaxLinearVelocity = desc.max_linear_velocity;
-  out->mRestitution = desc.restitution;
-  out->mFriction = desc.friction;
-  out->mPressure = desc.pressure;
-  out->mGravityFactor = desc.gravity_factor;
-  out->mVertexRadius = desc.vertex_radius;
-  out->mUpdatePosition = desc.update_position;
-  out->mMakeRotationIdentity = desc.make_rotation_identity;
-  out->mAllowSleeping = desc.allow_sleeping;
-  out->mFacesDoubleSided = desc.faces_double_sided;
-  return ZJOLT_RESULT_OK;
-}
 
 void ReadSoftBodyCreationSettings(const JPH::SoftBodyCreationSettings &settings,
                                   ZJoltSoftBodyDesc *out) {
@@ -294,7 +252,8 @@ ZJoltResult zjoltSceneAddSoftBody(ZJoltScene *scene,
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   JPH::SoftBodyCreationSettings settings;
-  const ZJoltResult built = BuildSoftBodyCreationSettings(*desc, &settings);
+  const ZJoltResult built = zjolt::ToJolt(
+      *desc, "a soft body in a scene needs shared settings", &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   JPH::PhysicsScene *jolt = zjolt::ToJolt(scene);
@@ -478,6 +437,17 @@ ZJoltResult zjoltSceneCreateBodies(const ZJoltScene *scene,
   const JPH::PhysicsScene *jolt = zjolt::ToJolt(scene);
   const ZJoltResult valid = ValidateInstantiable(*jolt);
   if (valid != ZJOLT_RESULT_OK) return valid;
+
+  for (const JPH::BodyCreationSettings &body : jolt->GetBodies()) {
+    const ZJoltResult checked =
+        zjolt::CheckObjectLayer(system, body.mObjectLayer);
+    if (checked != ZJOLT_RESULT_OK) return checked;
+  }
+  for (const JPH::SoftBodyCreationSettings &body : jolt->GetSoftBodies()) {
+    const ZJoltResult checked =
+        zjolt::CheckObjectLayer(system, body.mObjectLayer);
+    if (checked != ZJOLT_RESULT_OK) return checked;
+  }
 
   if (!jolt->CreateBodies(&system->system)) {
     return zjolt::SetError(

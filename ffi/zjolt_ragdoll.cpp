@@ -1682,6 +1682,11 @@ ZJoltResult zjoltRagdollSettingsCreateRagdoll(
   }
 
   const JPH::RagdollSettings *s = zjolt::ToJolt(settings);
+  for (const JPH::RagdollSettings::Part &part : s->mParts) {
+    const ZJoltResult checked =
+        zjolt::CheckObjectLayer(system, part.mObjectLayer);
+    if (checked != ZJOLT_RESULT_OK) return checked;
+  }
   JPH::Ragdoll *created = s->CreateRagdoll(
       static_cast<JPH::CollisionGroup::GroupID>(collision_group), user_data,
       &system->system);

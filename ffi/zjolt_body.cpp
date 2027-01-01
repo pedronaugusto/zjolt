@@ -31,6 +31,16 @@ const JPH::BodyInterface *Interface(const ZJoltPhysicsSystem *system) {
   return &system->system.GetBodyInterface();
 }
 
+/// The settings of a body that goes into `system` with its description.
+ZJoltResult SettingsFor(const ZJoltPhysicsSystem *system,
+                        const ZJoltBodyDesc &desc,
+                        JPH::BodyCreationSettings *out) {
+  const ZJoltResult built =
+      zjolt::ToJolt(desc, "a body needs a shape", out);
+  if (built != ZJOLT_RESULT_OK) return built;
+  return zjolt::CheckObjectLayer(system, out->mObjectLayer);
+}
+
 /// How many body ids one bulk read locks at a time.
 ///
 /// BodyLockMultiRead computes a single mutex mask per batch, so a larger
@@ -94,8 +104,7 @@ ZJoltResult zjoltBodyCreate(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, desc, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   JPH::BodyCreationSettings settings;
-  const ZJoltResult built =
-      zjolt::ToJolt(*desc, "a body needs a shape", &settings);
+  const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   JPH::Body *body = Interface(system)->CreateBody(settings);
@@ -130,8 +139,7 @@ ZJoltResult zjoltBodyCreateWithId(ZJoltPhysicsSystem *system,
   }
 
   JPH::BodyCreationSettings settings;
-  const ZJoltResult built =
-      zjolt::ToJolt(*desc, "a body needs a shape", &settings);
+  const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   JPH::Body *body =
@@ -179,8 +187,7 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, desc)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
   JPH::BodyCreationSettings settings;
-  const ZJoltResult built =
-      zjolt::ToJolt(*desc, "a body needs a shape", &settings);
+  const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
   const zjolt::WriteBody found(system, body);
@@ -965,12 +972,18 @@ void zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                   update_mass_properties, ToJoltActivation(raw_activation));
 }
 
-void zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system, ZJoltBodyId body,
-                             ZJoltObjectLayer layer) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetObjectLayer(zjolt::ToJolt(body),
-                        static_cast<JPH::ObjectLayer>(layer));
+ZJoltResult zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
+                                    ZJoltBodyId body, ZJoltObjectLayer layer) {
+  ZJOLT_ENTER();
+  if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const auto jolt_layer = static_cast<JPH::ObjectLayer>(layer);
+  const ZJoltResult checked = zjolt::CheckObjectLayer(system, jolt_layer);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  system->system.GetBodyInterfaceNoLock().SetObjectLayer(found->GetID(),
+                                                         jolt_layer);
+  return ZJOLT_RESULT_OK;
 }
 
 ZJoltObjectLayer zjoltBodyGetObjectLayer(const ZJoltPhysicsSystem *system,

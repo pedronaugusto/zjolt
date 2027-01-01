@@ -697,6 +697,9 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
     }
     settings.mInnerBodyLayer =
         static_cast<JPH::ObjectLayer>(desc->inner_body_layer);
+    const ZJoltResult checked =
+        zjolt::CheckObjectLayer(system, settings.mInnerBodyLayer);
+    if (checked != ZJOLT_RESULT_OK) return checked;
   }
 
   // The supporting volume is a plane through the character; a contact above it
@@ -1529,6 +1532,9 @@ ZJoltResult zjoltRigidCharacterCreate(ZJoltPhysicsSystem *system,
   settings.mMaxSlopeAngle = desc->max_slope_angle;
   settings.mEnhancedInternalEdgeRemoval = desc->enhanced_internal_edge_removal;
   settings.mLayer = static_cast<JPH::ObjectLayer>(desc->layer);
+  const ZJoltResult layer_ok =
+      zjolt::CheckObjectLayer(system, settings.mLayer);
+  if (layer_ok != ZJOLT_RESULT_OK) return layer_ok;
   settings.mMass = desc->mass;
   settings.mFriction = desc->friction;
   settings.mGravityFactor = desc->gravity_factor;
@@ -1730,11 +1736,17 @@ ZJoltObjectLayer zjoltRigidCharacterGetLayer(const ZJoltRigidCharacter *characte
   return static_cast<ZJoltObjectLayer>(impl->GetLayer());
 }
 
-void zjoltRigidCharacterSetLayer(ZJoltRigidCharacter *character,
-                                 ZJoltObjectLayer layer) {
+ZJoltResult zjoltRigidCharacterSetLayer(ZJoltRigidCharacter *character,
+                                        ZJoltObjectLayer layer) {
+  ZJOLT_ENTER();
   JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  impl->SetLayer(static_cast<JPH::ObjectLayer>(layer));
+  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const auto jolt_layer = static_cast<JPH::ObjectLayer>(layer);
+  const ZJoltResult checked =
+      zjolt::CheckObjectLayer(character->owner, jolt_layer);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  impl->SetLayer(jolt_layer);
+  return ZJOLT_RESULT_OK;
 }
 
 ZJoltResult zjoltRigidCharacterSetShape(ZJoltRigidCharacter *character,

@@ -342,3 +342,94 @@ test "a soft body refuses what only a rigid body can do" {
     ));
     try scene.world.stepFor(0.1);
 }
+
+//=============================================================================
+// Object layers
+//=============================================================================
+
+/// Two object layers, each its own broad-phase layer, and nothing said about
+/// any other, as a host's table is that is an array.
+const TwoLayers = struct {
+    pub const broadPhaseLayerCount = Layers.broadPhaseLayerCount;
+    pub const objectCanCollideWithBroadPhase = Layers.objectCanCollideWithBroadPhase;
+    pub const objectsCanCollide = Layers.objectsCanCollide;
+
+    pub fn broadPhaseLayerFor(layer: zjolt.ObjectLayer) zjolt.BroadPhaseLayer {
+        return @truncate(layer);
+    }
+};
+
+test "an object layer that the host's table does not place is refused at every door" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const system = try zjolt.PhysicsSystem.init(.{
+        .layers = zjolt.layersFromType(TwoLayers),
+        .max_bodies = 64,
+    });
+    defer system.deinit();
+    const bodies = system.bodies();
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    const cloth = try buildGrid(3);
+    defer cloth.release();
+
+    const refused = error.InvalidArgument;
+    // The first past the table, and Jolt's own "no layer".
+    for ([_]zjolt.ObjectLayer{ 2, std.math.maxInt(zjolt.ObjectLayer) }) |layer| {
+        const ball: zjolt.BodyDesc = .{ .shape = sphere, .object_layer = layer };
+        try std.testing.expectError(refused, bodies.create(ball));
+        try std.testing.expectError(refused, bodies.createAndAdd(ball, .activate));
+        try std.testing.expectError(refused, bodies.createWithId(ball, 7));
+        try std.testing.expectError(refused, softbody.create(system, .{
+            .shared_settings = cloth,
+            .object_layer = layer,
+        }));
+        try std.testing.expectError(refused, zjolt.Character.init(system, .{
+            .shape = sphere,
+            .inner_body_shape = sphere,
+            .inner_body_layer = layer,
+        }));
+        try std.testing.expectError(refused, zjolt.RigidCharacter.init(system, .{
+            .shape = sphere,
+            .layer = layer,
+        }));
+
+        const scene: zjolt.Scene = try .init();
+        defer scene.release();
+        _ = try scene.addBody(ball);
+        try std.testing.expectError(refused, scene.createBodies(system));
+    }
+    try std.testing.expectEqual(@as(u32, 0), system.numBodies());
+
+    const ball = try bodies.createAndAdd(.{ .shape = sphere, .object_layer = Layers.moving }, .activate);
+    try std.testing.expectError(refused, bodies.setObjectLayer(ball, 2));
+    try std.testing.expectEqual(Layers.moving, bodies.getObjectLayer(ball));
+    try bodies.setObjectLayer(ball, Layers.static);
+    bodies.destroy(ball);
+    try std.testing.expectError(error.BodyNotFound, bodies.setObjectLayer(ball, Layers.moving));
+
+    const walker: zjolt.RigidCharacter = try .init(system, .{ .shape = sphere, .layer = Layers.moving });
+    defer walker.deinit();
+    try std.testing.expectError(refused, walker.setLayer(2));
+    try walker.setLayer(Layers.static);
+
+    // A ragdoll's parts go in as its settings have them.
+    var one: zjolt.PhysicsSystem = try .init(.{
+        .layers = zjolt.layersFromType(OneLayer),
+        .max_bodies = 64,
+    });
+    defer one.deinit();
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    try std.testing.expectError(refused, chain.settings.createRagdoll(one, 1, 0));
+}
+
+const OneLayer = struct {
+    pub const broadPhaseLayerFor = TwoLayers.broadPhaseLayerFor;
+    pub const objectCanCollideWithBroadPhase = Layers.objectCanCollideWithBroadPhase;
+    pub const objectsCanCollide = Layers.objectsCanCollide;
+
+    pub fn broadPhaseLayerCount() u32 {
+        return 1;
+    }
+};

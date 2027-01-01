@@ -32,6 +32,7 @@
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/SoftBody/SoftBodyContactListener.h>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
 #include <Jolt/Physics/SoftBody/SoftBodyManifold.h>
 
 #include <cfloat>
@@ -70,6 +71,22 @@ inline const JPH::PhysicsMaterial *ToJolt(const ZJoltPhysicsMaterial *material) 
 }
 inline const ZJoltPhysicsMaterial *ToC(const JPH::PhysicsMaterial *material) {
   return reinterpret_cast<const ZJoltPhysicsMaterial *>(material);
+}
+inline const JPH::SoftBodySharedSettings *ToJolt(
+    const ZJoltSoftBodySharedSettings *settings) {
+  return reinterpret_cast<const JPH::SoftBodySharedSettings *>(settings);
+}
+inline JPH::SoftBodySharedSettings *ToJolt(
+    ZJoltSoftBodySharedSettings *settings) {
+  return reinterpret_cast<JPH::SoftBodySharedSettings *>(settings);
+}
+inline ZJoltSoftBodySharedSettings *ToC(
+    JPH::SoftBodySharedSettings *settings) {
+  return reinterpret_cast<ZJoltSoftBodySharedSettings *>(settings);
+}
+inline const ZJoltSoftBodySharedSettings *ToC(
+    const JPH::SoftBodySharedSettings *settings) {
+  return reinterpret_cast<const ZJoltSoftBodySharedSettings *>(settings);
 }
 inline const JPH::Body *ToJolt(const ZJoltBody *body) {
   return reinterpret_cast<const JPH::Body *>(body);
@@ -1463,6 +1480,61 @@ inline ZJoltResult ToJolt(const ZJoltBodyDesc &desc, const char *no_shape,
   return ZJOLT_RESULT_OK;
 }
 
+/// The check Jolt's own SetVertexRadius meant to make.
+inline ZJoltResult VertexRadiusIsValid(float vertex_radius) {
+  if (vertex_radius >= 0.0f) return ZJOLT_RESULT_OK;
+  return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                         "vertex_radius must be >= 0; it is how far vertices "
+                         "are held OFF a surface, not a signed offset");
+}
+
+inline ZJoltResult NumIterationsIsValid(uint32_t num_iterations) {
+  if (num_iterations != 0) return ZJOLT_RESULT_OK;
+  return SetError(
+      ZJOLT_RESULT_INVALID_ARGUMENT,
+      "num_iterations must be at least 1: Jolt divides the step's delta time "
+      "by it to size a sub-step, so zero makes every sub-step infinite");
+}
+
+/// As the body's, for a soft body: `no_settings` is the whole message for
+/// missing shared settings.
+inline ZJoltResult ToJolt(const ZJoltSoftBodyDesc &desc,
+                          const char *no_settings,
+                          JPH::SoftBodyCreationSettings *out) {
+  if (desc.shared_settings == nullptr) {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT, no_settings);
+  }
+
+  // Both of these reach a Jolt that does not check them: Initialize forwards
+  // the radius to SetVertexRadius, whose assert reads the value it is about
+  // to overwrite rather than this one, and the iteration count becomes a
+  // divisor. @see zjoltSoftBodySetVertexRadius, ZJoltSoftBodyDesc.
+  const ZJoltResult radius_ok = VertexRadiusIsValid(desc.vertex_radius);
+  if (radius_ok != ZJOLT_RESULT_OK) return radius_ok;
+  const ZJoltResult iterations_ok = NumIterationsIsValid(desc.num_iterations);
+  if (iterations_ok != ZJOLT_RESULT_OK) return iterations_ok;
+
+  out->mSettings = ToJolt(desc.shared_settings);
+  out->mCollisionGroup = ToJolt(&desc.collision_group);
+  out->mPosition = ToJoltR(desc.position);
+  out->mRotation = ToJoltRotation(desc.rotation);
+  out->mUserData = desc.user_data;
+  out->mObjectLayer = static_cast<JPH::ObjectLayer>(desc.object_layer);
+  out->mNumIterations = desc.num_iterations;
+  out->mLinearDamping = desc.linear_damping;
+  out->mMaxLinearVelocity = desc.max_linear_velocity;
+  out->mRestitution = desc.restitution;
+  out->mFriction = desc.friction;
+  out->mPressure = desc.pressure;
+  out->mGravityFactor = desc.gravity_factor;
+  out->mVertexRadius = desc.vertex_radius;
+  out->mUpdatePosition = desc.update_position;
+  out->mMakeRotationIdentity = desc.make_rotation_identity;
+  out->mAllowSleeping = desc.allow_sleeping;
+  out->mFacesDoubleSided = desc.faces_double_sided;
+  return ZJOLT_RESULT_OK;
+}
+
 /// The shape a BodyCreationSettings holds, or null -- without building one.
 ///
 /// GetShape() alone is unsafe here: if the settings carry unbuilt shape
@@ -1920,6 +1992,27 @@ class CheckedBody {
 
 using ReadBody = CheckedBody<JPH::BodyLockRead>;
 using WriteBody = CheckedBody<JPH::BodyLockWrite>;
+
+//===----------------------------------------------------------------------===//
+// Object layers
+//===----------------------------------------------------------------------===//
+
+/// Refuses an object layer that the host's own table places in no tree of the
+/// broad phase. Jolt indexes its trees with what the table answers, unchecked.
+/// Every call that gives a body a layer asks here.
+inline ZJoltResult CheckObjectLayer(const ZJoltPhysicsSystem *system,
+                                    JPH::ObjectLayer layer) {
+  const ZJoltBroadPhaseLayerInterfaceAdapter &table =
+      system->broad_phase_layers;
+  if (layer != JPH::cObjectLayerInvalid &&
+      table.GetBroadPhaseLayer(layer).GetValue() <
+          table.GetNumBroadPhaseLayers()) {
+    return ZJOLT_RESULT_OK;
+  }
+  return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                  "the object layer is not one that broad_phase_layers places "
+                  "in a broad-phase layer below num_broad_phase_layers");
+}
 
 /// What a push does to the sleep of the body it lands on: an impulse wakes one
 /// that sleeps, a force also restarts the clock of one that is awake.

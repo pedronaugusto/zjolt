@@ -1455,8 +1455,10 @@ pub const RigidCharacter = struct {
         return c.zjoltRigidCharacterGetLayer(self.handle);
     }
 
-    pub fn setLayer(self: RigidCharacter, new_layer: c.ObjectLayer) void {
-        c.zjoltRigidCharacterSetLayer(self.handle, new_layer);
+    /// As `BodyInterface.setObjectLayer` on the character's body, refusals
+    /// and all.
+    pub fn setLayer(self: RigidCharacter, new_layer: c.ObjectLayer) err.Error!void {
+        try err.check(c.zjoltRigidCharacterSetLayer(self.handle, new_layer));
     }
 
     /// Swaps the shape — crouching, and standing back up. Returns false, with

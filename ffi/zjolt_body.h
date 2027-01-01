@@ -522,9 +522,12 @@ ZJOLT_API void zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                  bool update_mass_properties,
                                  ZJoltActivation activation);
 
-ZJOLT_API void zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
-                                       ZJoltBodyId body,
-                                       ZJoltObjectLayer layer);
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a layer that the system's
+/// broad_phase_layers places in no broad-phase layer it has, as every call
+/// that takes a body's layer.
+ZJOLT_API ZJoltResult zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
+                                              ZJoltBodyId body,
+                                              ZJoltObjectLayer layer);
 ZJOLT_API ZJoltObjectLayer zjoltBodyGetObjectLayer(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body);
 

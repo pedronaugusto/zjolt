@@ -352,7 +352,7 @@ pub extern fn zjoltRigidCharacterGetCenterOfMassPosition(character: *const Rigid
 
 pub extern fn zjoltRigidCharacterGetLayer(character: *const RigidCharacter) ObjectLayer;
 
-pub extern fn zjoltRigidCharacterSetLayer(character: *RigidCharacter, layer: ObjectLayer) void;
+pub extern fn zjoltRigidCharacterSetLayer(character: *RigidCharacter, layer: ObjectLayer) Result;
 
 pub extern fn zjoltRigidCharacterSetShape(character: *RigidCharacter, shape: *const Shape, max_penetration_depth: f32, out_changed: ?*bool) Result;
 

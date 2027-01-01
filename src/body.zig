@@ -786,8 +786,10 @@ pub const BodyInterface = struct {
         c.zjoltBodySetShape(self.handle, body, shape.handle, update_mass_properties, activation);
     }
 
-    pub fn setObjectLayer(self: BodyInterface, body: BodyId, layer: ObjectLayer) void {
-        c.zjoltBodySetObjectLayer(self.handle, body, layer);
+    /// `error.InvalidArgument` for a layer that the system's `Layers` place in
+    /// no broad-phase layer it has, as every call that takes a body's layer.
+    pub fn setObjectLayer(self: BodyInterface, body: BodyId, layer: ObjectLayer) err.Error!void {
+        try err.check(c.zjoltBodySetObjectLayer(self.handle, body, layer));
     }
 
     pub fn getObjectLayer(self: BodyInterface, body: BodyId) ObjectLayer {

@@ -729,8 +729,9 @@ ZJOLT_API void zjoltRigidCharacterGetCenterOfMassPosition(
 
 ZJOLT_API ZJoltObjectLayer zjoltRigidCharacterGetLayer(
     const ZJoltRigidCharacter *character);
-ZJOLT_API void zjoltRigidCharacterSetLayer(ZJoltRigidCharacter *character,
-                                           ZJoltObjectLayer layer);
+/// As zjoltBodySetObjectLayer on the character's body, refusals and all.
+ZJOLT_API ZJoltResult zjoltRigidCharacterSetLayer(
+    ZJoltRigidCharacter *character, ZJoltObjectLayer layer);
 
 /// Swaps the shape — crouching. Fails without changing anything if the new
 /// shape would be more than `max_penetration_depth` inside the world.
