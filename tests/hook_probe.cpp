@@ -14,11 +14,14 @@
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/IssueReporting.h>
+#include <Jolt/Core/Memory.h>
 
 // Jolt's own list of the races it knows to be harmless, which one source of a
 // program built with ThreadSanitizer includes. Empty in any other build.
 #include <Jolt/Core/TSANSuppressions.h>
 
+#include <csetjmp>
+#include <csignal>
 #include <cstdio>
 
 #ifdef _WIN32
@@ -27,6 +30,11 @@
 #else
 #include <unistd.h>
 #endif
+
+namespace {
+std::jmp_buf g_before_abort;
+extern "C" void ReturnFromAbort(int) { std::longjmp(g_before_abort, 1); }
+}  // namespace
 
 extern "C" {
 
@@ -77,6 +85,25 @@ size_t zjoltTestAssertOutput(char *out, size_t capacity) {
   (void)capacity;
   return 0;
 #endif
+}
+
+/// Allocates, grows and allocates aligned as Jolt does, from an allocator that
+/// has nothing left. Returns how many of the three stop the process.
+int zjoltTestAllocationStops(void) {
+  const auto saved = std::signal(SIGABRT, ReturnFromAbort);
+  volatile int stops = 0;
+  for (volatile int call = 0; call < 3; call = call + 1) {
+    if (setjmp(g_before_abort) != 0) {
+      stops = stops + 1;
+      std::signal(SIGABRT, ReturnFromAbort);
+      continue;
+    }
+    if (call == 0) JPH::Allocate(64);
+    if (call == 1) JPH::Reallocate(nullptr, 0, 64);
+    if (call == 2) JPH::AlignedAllocate(64, 64);
+  }
+  std::signal(SIGABRT, saved);
+  return stops;
 }
 
 }  // extern "C"

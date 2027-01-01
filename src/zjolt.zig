@@ -555,6 +555,8 @@ pub const InitOptions = struct {
     /// malloc/free.
     ///
     /// Process-wide, because Jolt's allocator is. It must outlive `deinit`.
+    /// Jolt does not check what it gets: where an allocation inside it fails,
+    /// a line goes to `trace` and the process aborts.
     allocator: ?std.mem.Allocator = null,
     /// Receives Jolt's log output, already formatted. Null sends it to
     /// stderr — which is zjolt's fallback, not Jolt's: Jolt's own default

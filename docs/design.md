@@ -236,9 +236,10 @@ every public name that is new.
 
 What the binding still works around, checked against 5.7.0:
 
-- **`JPH_OVERRIDE_NEW_DELETE` does not check its allocation**, so what zjolt
-  itself constructs goes through a checked helper (`zjolt::New`). Jolt's own
-  containers abort when an allocation fails; that cannot be fixed from outside.
+- **Jolt does not check its allocations.** What zjolt itself constructs goes
+  through a checked helper (`zjolt::New`) and is `OutOfMemory`. Where memory
+  runs out inside Jolt there is no way back, so the allocation hook stops the
+  process there, with a line to `trace` that says how much was asked for.
 - **A character's `mSupportingVolume` defaults to a plane that supports
   everything**, which reports a wall as ground. `zjoltCharacterCreate` places
   it at the bottom of the shape.

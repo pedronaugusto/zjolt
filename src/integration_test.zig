@@ -282,6 +282,7 @@ const HookProbe = struct {
     extern fn zjoltTestTraceHook() ?*const anyopaque;
     extern fn zjoltTestAssertFailedHook() ?*const anyopaque;
     extern fn zjoltTestAssertOutput(out: [*]u8, capacity: usize) usize;
+    extern fn zjoltTestAllocationStops() c_int;
 
     const available = !zjolt.options.shared;
 
@@ -298,6 +299,10 @@ const HookProbe = struct {
     fn assertOutput(buffer: []u8) []const u8 {
         return buffer[0..if (available) zjoltTestAssertOutput(buffer.ptr, buffer.len) else 0];
     }
+
+    fn allocationStops() c_int {
+        return if (available) zjoltTestAllocationStops() else 0;
+    }
 };
 
 test "a tripped assertion says which one it is when no hook is installed" {
@@ -309,6 +314,27 @@ test "a tripped assertion says which one it is when no hook is installed" {
     try std.testing.expectEqualStrings(
         "here.cpp:7: Jolt assertion failed: 1 == 2 - they differ\n",
         std.mem.trimEnd(u8, HookProbe.assertOutput(&buffer), "\r"),
+    );
+}
+
+test "memory that runs out inside Jolt stops the process and says so" {
+    if (!HookProbe.available) return error.SkipZigTest;
+    TraceSink.reset();
+    var memory: std.testing.FailingAllocator = .init(std.testing.allocator, .{});
+    try zjolt.init(.{ .allocator = memory.allocator(), .trace = TraceSink.onTrace });
+    defer zjolt.deinit();
+
+    memory.fail_index = memory.alloc_index;
+    defer memory.fail_index = std.math.maxInt(usize);
+    // What zjolt makes itself is an error, and nothing stops.
+    try std.testing.expectError(error.OutOfMemory, zjolt.SubShapeIdCreator.init());
+    try std.testing.expectEqual(0, TraceSink.lines);
+
+    try std.testing.expectEqual(3, HookProbe.allocationStops());
+    try std.testing.expectEqual(3, TraceSink.lines);
+    try std.testing.expectEqualStrings(
+        "Out of memory: Jolt needs 64 bytes and cannot go on without.",
+        TraceSink.lastMessage(),
     );
 }
 

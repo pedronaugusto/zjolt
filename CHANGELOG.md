@@ -112,6 +112,8 @@ the Zig API or in what the build guarantees.
   it attached.
 - An assertion that trips with no `assert_failed` hook prints itself, its file
   and its line to stderr before the process ends.
+- Memory that runs out inside Jolt stops the process with a line to `trace`,
+  where most failures were a write through null.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us.
 

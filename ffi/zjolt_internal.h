@@ -113,12 +113,17 @@ inline const ZJoltBody *ToC(const JPH::Body *body) {
 // more than default alignment take the aligned path, chosen at compile time.
 //===----------------------------------------------------------------------===//
 
+/// What JPH::Allocate and JPH::AlignedAllocate call, which stop the process
+/// where these return null: Jolt does not look at what it gets.
+void *AllocateOrNull(size_t size);
+void *AlignedAllocateOrNull(size_t size, size_t alignment);
+
 template <typename T>
 inline void *AllocateFor() {
   if constexpr (alignof(T) > JPH_DEFAULT_ALLOCATE_ALIGNMENT)
-    return JPH::AlignedAllocate(sizeof(T), alignof(T));
+    return AlignedAllocateOrNull(sizeof(T), alignof(T));
   else
-    return JPH::Allocate(sizeof(T));
+    return AllocateOrNull(sizeof(T));
 }
 
 template <typename T>
@@ -129,10 +134,9 @@ inline void FreeFor(void *block) {
     JPH::Free(block);
 }
 
-/// Allocation-checked replacement for a bare `new`. Jolt's own containers abort
-/// on allocation failure; the objects zjolt creates report
-/// ZJOLT_RESULT_OUT_OF_MEMORY instead, which is what makes that result
-/// reachable rather than decorative.
+/// Allocation-checked replacement for a bare `new`: an object zjolt creates
+/// reports ZJOLT_RESULT_OUT_OF_MEMORY, where an allocation inside Jolt stops
+/// the process.
 template <typename T, typename... Args>
 T *New(Args &&...args) {
   void *block = AllocateFor<T>();

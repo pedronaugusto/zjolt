@@ -243,10 +243,11 @@ typedef enum ZJoltObjectStreamFormat {
 //===----------------------------------------------------------------------===//
 
 /// Host allocator, installed process-wide. Mirrors Jolt's five allocation
-/// function pointers verbatim, so a host can budget physics memory itself.
-///
-/// `free`/`aligned_free` get only the block pointer (no size or alignment);
-/// `reallocate` gets the old size. Record missing info in your own header.
+/// function pointers verbatim. `free`/`aligned_free` get only the block pointer
+/// (no size or alignment); `reallocate` gets the old size. Record missing info
+/// in your own header. A NULL is ZJOLT_RESULT_OUT_OF_MEMORY for what zjolt
+/// itself makes. Inside Jolt, which does not check, it is a trace message and
+/// abort().
 typedef struct ZJoltAllocator {
   /// Returns at least `size` bytes, aligned to at least
   /// zjoltDefaultAllocateAlignment(), or NULL. `size` is never 0.

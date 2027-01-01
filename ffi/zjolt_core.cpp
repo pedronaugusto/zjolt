@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -74,6 +75,34 @@ void *HostAlignedAllocate(size_t size, size_t alignment) {
 }
 void HostAlignedFree(void *block) {
   g_allocator.aligned_free(g_allocator.user, block);
+}
+
+/// The three that can fail, as the host or Jolt's default has them.
+JPH::AllocateFunction g_allocate = nullptr;
+JPH::ReallocateFunction g_reallocate = nullptr;
+JPH::AlignedAllocateFunction g_aligned_allocate = nullptr;
+
+/// Jolt writes to what it allocates without a look, so a null ends here.
+void *OrStop(void *block, size_t size) {
+  if (block != nullptr) return block;
+  JPH::Trace("Out of memory: Jolt needs %llu bytes and cannot go on without.",
+             static_cast<unsigned long long>(size));
+  std::abort();
+}
+void *AllocateOrStop(size_t size) { return OrStop(g_allocate(size), size); }
+void *ReallocateOrStop(void *block, size_t old_size, size_t new_size) {
+  return OrStop(g_reallocate(block, old_size, new_size), new_size);
+}
+void *AlignedAllocateOrStop(size_t size, size_t alignment) {
+  return OrStop(g_aligned_allocate(size, alignment), size);
+}
+
+/// Puts the checks above in front of the allocator that Jolt has now.
+void StopWithoutMemory() {
+  g_allocate = std::exchange(JPH::Allocate, AllocateOrStop);
+  g_reallocate = std::exchange(JPH::Reallocate, ReallocateOrStop);
+  g_aligned_allocate =
+      std::exchange(JPH::AlignedAllocate, AlignedAllocateOrStop);
 }
 
 //===----------------------------------------------------------------------===//
@@ -274,6 +303,12 @@ void ClearError() { g_error[0] = '\0'; }
 
 bool IsInitialized() { return g_initialized; }
 
+void *AllocateOrNull(size_t size) { return g_allocate(size); }
+
+void *AlignedAllocateOrNull(size_t size, size_t alignment) {
+  return g_aligned_allocate(size, alignment);
+}
+
 void HandleCreated() { g_live_handles.fetch_add(1, std::memory_order_relaxed); }
 
 void HandleDestroyed() { g_live_handles.fetch_sub(1, std::memory_order_relaxed); }
@@ -420,6 +455,7 @@ ZJoltResult zjoltInitWithConfig(const ZJoltInitDesc *desc, uint32_t config_id) {
     g_allocator = ZJoltAllocator{};
     JPH::RegisterDefaultAllocator();
   }
+  StopWithoutMemory();
 
   g_hooks_user = desc != nullptr ? desc->hooks_user : nullptr;
 
