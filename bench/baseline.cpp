@@ -116,6 +116,44 @@ float zjolt_baseline_position(void *handle, uint64_t times) {
   return sum;
 }
 
+float zjolt_baseline_rotation(void *handle, uint64_t times) {
+  const World *world = static_cast<const World *>(handle);
+  const JPH::BodyInterface &bodies = world->system.GetBodyInterface();
+  float sum = 0;
+  for (uint64_t i = 0; i < times; ++i) {
+    sum += bodies.GetRotation(world->boxes[size_t(i % world->boxes.size())]).GetW();
+  }
+  return sum;
+}
+
+float zjolt_baseline_velocity(void *handle, uint64_t times) {
+  const World *world = static_cast<const World *>(handle);
+  const JPH::BodyInterface &bodies = world->system.GetBodyInterface();
+  float sum = 0;
+  for (uint64_t i = 0; i < times; ++i) {
+    sum += bodies.GetLinearVelocity(world->boxes[size_t(i % world->boxes.size())]).GetY();
+  }
+  return sum;
+}
+
+void zjolt_baseline_set_velocity(void *handle, uint64_t times) {
+  World *world = static_cast<World *>(handle);
+  JPH::BodyInterface &bodies = world->system.GetBodyInterface();
+  for (uint64_t i = 0; i < times; ++i) {
+    bodies.SetLinearVelocity(world->boxes[size_t(i % world->boxes.size())],
+                             JPH::Vec3(0, i % 2 == 0 ? 1.0f : -1.0f, 0));
+  }
+}
+
+void zjolt_baseline_impulse(void *handle, uint64_t times) {
+  World *world = static_cast<World *>(handle);
+  JPH::BodyInterface &bodies = world->system.GetBodyInterface();
+  for (uint64_t i = 0; i < times; ++i) {
+    bodies.AddImpulse(world->boxes[size_t(i % world->boxes.size())],
+                      JPH::Vec3(0, i % 2 == 0 ? 1.0f : -1.0f, 0));
+  }
+}
+
 bool zjolt_baseline_rollback(void *handle, uint64_t times) {
   World *world = static_cast<World *>(handle);
   bool good = true;

@@ -89,6 +89,10 @@ const Context = struct {
     /// What the rest read: the pyramid after a second.
     settled: World,
     settled_c: *anyopaque,
+    /// What the rows that write to a body write to: the same boxes, never
+    /// stepped again, so no other row reads what these leave behind.
+    pushed: World,
+    pushed_c: *anyopaque,
     rays: [ray_count][3]f32,
     state: []u8,
 
@@ -145,6 +149,51 @@ const Context = struct {
         std.mem.doNotOptimizeAway(baseline.zjolt_baseline_position(c.settled_c, n));
     }
 
+    fn rotationZig(c: *Context, n: u64) Failed!void {
+        const bodies = c.settled.system.bodies();
+        var sum: f32 = 0;
+        for (0..n) |i| sum += bodies.getRotation(c.settled.boxes[i % box_count]).w;
+        std.mem.doNotOptimizeAway(sum);
+    }
+
+    fn rotationC(c: *Context, n: u64) Failed!void {
+        std.mem.doNotOptimizeAway(baseline.zjolt_baseline_rotation(c.settled_c, n));
+    }
+
+    fn velocityZig(c: *Context, n: u64) Failed!void {
+        const bodies = c.settled.system.bodies();
+        var sum: f32 = 0;
+        for (0..n) |i| sum += bodies.getLinearVelocity(c.settled.boxes[i % box_count]).y;
+        std.mem.doNotOptimizeAway(sum);
+    }
+
+    fn velocityC(c: *Context, n: u64) Failed!void {
+        std.mem.doNotOptimizeAway(baseline.zjolt_baseline_velocity(c.settled_c, n));
+    }
+
+    fn setVelocityZig(c: *Context, n: u64) Failed!void {
+        const bodies = c.pushed.system.bodies();
+        for (0..n) |i| bodies.setLinearVelocity(c.pushed.boxes[i % box_count], zjolt.vec3(0, sign(i), 0));
+    }
+
+    fn setVelocityC(c: *Context, n: u64) Failed!void {
+        baseline.zjolt_baseline_set_velocity(c.pushed_c, n);
+    }
+
+    fn impulseZig(c: *Context, n: u64) Failed!void {
+        const bodies = c.pushed.system.bodies();
+        for (0..n) |i| bodies.addImpulse(c.pushed.boxes[i % box_count], zjolt.vec3(0, sign(i), 0));
+    }
+
+    fn impulseC(c: *Context, n: u64) Failed!void {
+        baseline.zjolt_baseline_impulse(c.pushed_c, n);
+    }
+
+    /// One and minus one in turn, so what the writes add up to stays small.
+    fn sign(i: usize) f32 {
+        return if (i % 2 == 0) 1 else -1;
+    }
+
     fn rollbackZig(c: *Context, n: u64) Failed!void {
         const state = c.settled.system.state();
         for (0..n) |_| {
@@ -176,10 +225,14 @@ pub fn main(init: std.process.Init) !void {
     defer baseline.zjolt_baseline_close(settled_c);
     for (0..step_frames) |_| _ = try settled.system.step(frame, 1, settled.jobs);
     if (baseline.zjolt_baseline_step(settled_c, frame, step_frames) != 0) return error.BaselineStep;
+    const pushed = try World.init();
+    defer pushed.deinit();
+    const pushed_c = baseline.zjolt_baseline_open(pyramid_rows) orelse return error.BaselineOpen;
+    defer baseline.zjolt_baseline_close(pushed_c);
 
     const state = try gpa.alloc(u8, try settled.system.state().size(.{}));
     defer gpa.free(state);
-    var context: Context = .{ .settled = settled, .settled_c = settled_c, .rays = undefined, .state = state };
+    var context: Context = .{ .settled = settled, .settled_c = settled_c, .pushed = pushed, .pushed_c = pushed_c, .rays = undefined, .state = state };
     for (&context.rays, 0..) |*ray, i| ray.* = .{ @as(f32, @floatFromInt(i)) * pyramid_rows / ray_count, 50, 0.1 };
 
     const zig_world: Row.Fixture = .{ .lifetime = .batch, .setup = Context.openZig, .teardown = Context.closeZig };
@@ -191,6 +244,14 @@ pub fn main(init: std.process.Init) !void {
         .{ .name = "raycast_c", .unit = "ray", .initial = 100, .run = Context.raycastC },
         .{ .name = "position_zig", .unit = "read", .initial = 1000, .run = Context.positionZig },
         .{ .name = "position_c", .unit = "read", .initial = 1000, .run = Context.positionC },
+        .{ .name = "rotation_zig", .unit = "read", .initial = 1000, .run = Context.rotationZig },
+        .{ .name = "rotation_c", .unit = "read", .initial = 1000, .run = Context.rotationC },
+        .{ .name = "velocity_zig", .unit = "read", .initial = 1000, .run = Context.velocityZig },
+        .{ .name = "velocity_c", .unit = "read", .initial = 1000, .run = Context.velocityC },
+        .{ .name = "set_velocity_zig", .unit = "write", .initial = 1000, .run = Context.setVelocityZig },
+        .{ .name = "set_velocity_c", .unit = "write", .initial = 1000, .run = Context.setVelocityC },
+        .{ .name = "impulse_zig", .unit = "write", .initial = 1000, .run = Context.impulseZig },
+        .{ .name = "impulse_c", .unit = "write", .initial = 1000, .run = Context.impulseC },
         .{ .name = "rollback_zig", .unit = "restore", .initial = 10, .run = Context.rollbackZig },
         .{ .name = "rollback_c", .unit = "restore", .initial = 10, .run = Context.rollbackC },
     };
