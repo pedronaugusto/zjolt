@@ -36,7 +36,7 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(a);
     const filter: []const u8 = if (args.len > 1) args[1] else "";
     var buffer: [4096]u8 = undefined;
-    var stdout = Io.File.stdout().writer(io, &buffer);
+    var stdout = Io.File.stdout().writerStreaming(io, &buffer);
     const out = &stdout.interface;
     const bay = init.environ_map.get("BAY") orelse {
         try out.writeAll("probes: run through `bay dev probe`, which names itself in BAY\n");

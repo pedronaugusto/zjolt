@@ -164,7 +164,7 @@ pub fn main(init: std.process.Init) !void {
     const options = try shakedown.bench.Options.fromArguments(args[1..]);
     const metadata: shakedown.bench.Metadata = .{ .commit = provenance.commit };
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout = std.Io.File.stdout().writer(init.io, &stdout_buffer);
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &stdout_buffer);
     const Row = shakedown.bench.Row(Context, Failed);
 
     try zjolt.init(.{ .allocator = gpa });

@@ -50,7 +50,7 @@ pub fn main(init: std.process.Init) !u8 {
     for (files) |name| try check(a, name, try aegis.own.readFile(io, cwd, name, a, .fromRaw(max_file_bytes)), &findings);
     if (findings.items.len == 0) return 0;
     var buffer: [4096]u8 = undefined;
-    var stderr = Io.File.stderr().writer(io, &buffer);
+    var stderr = Io.File.stderr().writerStreaming(io, &buffer);
     try stderr.interface.writeAll(findings.items);
     try stderr.interface.flush();
     return 1;

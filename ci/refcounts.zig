@@ -39,7 +39,7 @@ pub fn main(init: std.process.Init) !u8 {
     try check.finish();
     if (check.findings.items.len == 0) return 0;
     var buffer: [4096]u8 = undefined;
-    var stderr = Io.File.stderr().writer(io, &buffer);
+    var stderr = Io.File.stderr().writerStreaming(io, &buffer);
     try stderr.interface.writeAll(check.findings.items);
     try stderr.interface.flush();
     return 1;

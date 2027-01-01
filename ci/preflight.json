@@ -15,7 +15,7 @@
     "zig build docs -- usage": {
       "source": "examples/usage.zig",
       "region": "usage",
-      "want_import": false
+      "imports": []
     }
   },
   "fuzz": {

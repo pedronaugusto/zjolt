@@ -14,13 +14,15 @@
         "CHANGELOG.md",
     },
     .dev_dependencies = .{
-        .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.26.0#4bbf3ea46f8d595399cb229c12929533c6c2d46a",
-            .hash = "preflight-0.26.0-LX1ZwkDiRwD1tHq6Eykhb5ln1NAj3xw08Q5yyd968Zj-",
-        },
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.10.0#d137824dd090c7e01769463bc2db44d0ca7431eb",
-            .hash = "shakedown-0.10.0-BR8U43U2JAAJ67hJ1SHjx5Cg4-jT3CyqMGTdqTLFIVUM",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.0#d05613a8c09b7247e22fd6b85ea745d596ff228c",
+            .hash = "shakedown-0.11.0-BR8U4-rzJwDEJvOC3zgB6VopjUc96zF5qt0oCDVq_Jh7",
+        },
+    },
+    .tools = .{
+        .preflight = .{
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.28.1#33f5b90fee310441ec88ee654b5074f76d8b14ad",
+            .hash = "preflight-0.28.1-LX1Zwnz7SwCjm9fUlSsgExoFMLZKirYMukAoWeVVS1C-",
         },
     },
     .dependencies = .{
@@ -29,12 +31,12 @@
             .hash = "N-V-__8AAJgyLAKn0VQnc3MlGUbJ7hXrEJNoZ4uxMLtBWrxJ",
         },
         .retrofit = .{
-            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.2.1#69d4fb5f018a1cbfcd4407a32bf87439c531941e",
-            .hash = "retrofit-0.2.1-5ZQtkVQnAgBGd3XtO5i-3Ulj-jx2rEiYmAy19cjghDKd",
+            .url = "git+https://github.com/pedronaugusto/retrofit?ref=v0.3.0#9bbf6996584d799d7c8f375908a00e7da3ca4135",
+            .hash = "retrofit-0.3.0-5ZQtkaL-BAB8qjJ9dGnfoJqvGli5dBjUWTyLwz0E24VH",
         },
         .aegis = .{
-            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.6.0#4316d55f13214f2c2ede08677e947c0dd57b1993",
-            .hash = "aegis-0.6.0-rsxouhplDwC0BU9owGD90dg7gLVM0sOEkevGPTkI4kAM",
+            .url = "git+https://github.com/pedronaugusto/aegis?ref=v0.7.0#fb7df57451b6b8e753ede69f61a803c04eea054e",
+            .hash = "aegis-0.7.0-rsxoui1IEgApoDllnN_VPRdbMe7LYm2hLSEkaT7HtLno",
         },
     },
 }

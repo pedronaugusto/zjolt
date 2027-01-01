@@ -19,7 +19,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer init.gpa.free(result.stdout);
     defer init.gpa.free(result.stderr);
     var buffer: [4096]u8 = undefined;
-    var stderr = Io.File.stderr().writer(io, &buffer);
+    var stderr = Io.File.stderr().writerStreaming(io, &buffer);
     const out = &stderr.interface;
     defer out.flush() catch {}; // glint-ignore: Z026 -- the exit code already reports the result
     if (result.term != .exited or result.term.exited != 0) {

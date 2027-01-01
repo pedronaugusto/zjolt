@@ -50,7 +50,7 @@ pub fn main(init: std.process.Init) !void {
     defer shape.release();
     const ball = try system.bodies().createAndAdd(.{ .shape = shape, .object_layer = 1, .position = zjolt.rvec3(0, 10, 0) }, .activate);
     for (0..60) |_| _ = try system.step(1.0 / 60.0, 1, jobs);
-    var stdout = std.Io.File.stdout().writer(init.io, &.{});
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &.{});
     try stdout.interface.print("a second later the ball is at y {d:.1}\n", .{system.bodies().getTransform(ball).position.y});
 }
 ```
@@ -64,7 +64,7 @@ world's limits it ran into, if any; this world is far from all of them.
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/pedronaugusto/zjolt?ref=v0.3.0
+zig fetch --save git+https://github.com/pedronaugusto/zjolt#v0.3.0
 ```
 
 Import the Zig module:

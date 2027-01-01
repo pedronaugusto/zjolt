@@ -73,8 +73,8 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.minimal.args.toSlice(a);
     var out_buffer: [4096]u8 = undefined;
     var err_buffer: [4096]u8 = undefined;
-    var stdout = Io.File.stdout().writer(init.io, &out_buffer);
-    var stderr = Io.File.stderr().writer(init.io, &err_buffer);
+    var stdout = Io.File.stdout().writerStreaming(init.io, &out_buffer);
+    var stderr = Io.File.stderr().writerStreaming(init.io, &err_buffer);
     const code = try run(a, init.io, &stdout.interface, &stderr.interface, args[1..]);
     try stdout.interface.flush();
     try stderr.interface.flush();
