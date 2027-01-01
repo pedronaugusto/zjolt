@@ -124,7 +124,9 @@ A second kind is Jolt's own diagnostics. Its default trace function is a stub
 whose body is `JPH_ASSERT(false)`, so an application that never installs one
 dies the first time Jolt has something to say. zjolt installs a trace thunk
 unconditionally and falls back to stderr, so a missing hook costs you a line of
-text rather than the process.
+text rather than the process. The assertion hook has the same fallback: an
+assertion that trips with no hook installed prints its text, file and line
+before the process ends.
 
 One it does *not* work around, because the judgement is upstream's to make:
 `PhysicsSystem::Update` asserts that its error mask is empty one line before

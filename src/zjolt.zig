@@ -551,9 +551,10 @@ pub const InitOptions = struct {
     /// trace function is a stub whose body is an assertion, so an unhooked
     /// Jolt aborts the first time it has something to report.
     trace: ?TraceFn = null,
-    /// Called when a Jolt assertion fails; return true to break. Requires
-    /// `options.enable_asserts`. Assertions reachable through this API are
-    /// returned as errors instead, so this fires only on a zjolt defect.
+    /// Called when a Jolt assertion fails; return true to break. Null prints
+    /// the assertion, its file and line to stderr and breaks. Requires
+    /// `options.enable_asserts`. Ordinary misuse is refused before it reaches
+    /// one of them, so this is a defect, or a use that the docs rule out.
     assert_failed: ?AssertFailedFn = null,
     /// Passed back to `trace` and `assert_failed`.
     hooks_user: ?*anyopaque = null,

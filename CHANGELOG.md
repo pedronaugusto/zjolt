@@ -48,6 +48,8 @@ the Zig API or in what the build guarantees.
   first.
 - A wheeled vehicle without a differential, the default, steps in a build with
   assertions.
+- An assertion that trips with no `assert_failed` hook prints itself, its file
+  and its line to stderr before the process ends.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us.
 

@@ -19,6 +19,15 @@
 // program built with ThreadSanitizer includes. Empty in any other build.
 #include <Jolt/Core/TSANSuppressions.h>
 
+#include <cstdio>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 extern "C" {
 
 /// `JPH::Trace` as it stands right now, as an opaque address: a test compares
@@ -35,6 +44,38 @@ const void *zjoltTestAssertFailedHook(void) {
   return reinterpret_cast<const void *>(JPH::AssertFailed);
 #else
   return nullptr;
+#endif
+}
+
+/// Calls the installed `JPH::AssertFailed` as a tripped assertion would, and
+/// copies what it writes to stderr into `out`. Returns the length, 0 in a build
+/// without asserts or for a hook that does not ask for a breakpoint.
+size_t zjoltTestAssertOutput(char *out, size_t capacity) {
+#ifdef JPH_ENABLE_ASSERTS
+#ifdef _WIN32
+  const auto pipe = [](int *ends) { return _pipe(ends, 4096, _O_BINARY); };
+  const auto dup = _dup;
+  const auto dup2 = _dup2;
+  const auto read = _read;
+  const auto close = _close;
+#endif
+  int ends[2];
+  if (pipe(ends) != 0) return 0;
+  fflush(stderr);
+  const int saved = dup(2);
+  dup2(ends[1], 2);
+  const bool breaks = JPH::AssertFailed("1 == 2", "they differ", "here.cpp", 7);
+  fflush(stderr);
+  dup2(saved, 2);
+  close(saved);
+  close(ends[1]);
+  const auto length = read(ends[0], out, static_cast<unsigned>(capacity));
+  close(ends[0]);
+  return breaks && length > 0 ? static_cast<size_t>(length) : 0;
+#else
+  (void)out;
+  (void)capacity;
+  return 0;
 #endif
 }
 

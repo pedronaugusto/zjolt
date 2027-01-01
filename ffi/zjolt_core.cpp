@@ -108,11 +108,17 @@ void TraceThunk(const char *format, ...) {
 }
 
 #ifdef JPH_ENABLE_ASSERTS
+/// Installed unconditionally too: Jolt's own default breaks without a word,
+/// and a process that ends there has to say which assertion it was.
 bool AssertFailedThunk(const char *expression, const char *message,
                        const char *file, JPH::uint line) {
-  if (g_assert_failed == nullptr) return true;
-  return g_assert_failed(g_hooks_user, expression, message, file,
-                         static_cast<uint32_t>(line));
+  if (g_assert_failed != nullptr)
+    return g_assert_failed(g_hooks_user, expression, message, file, line);
+  fprintf(stderr, "%s:%u: Jolt assertion failed: %s%s%s\n", file, line,
+          expression, message != nullptr ? " - " : "",
+          message != nullptr ? message : "");
+  fflush(stderr);
+  return true;
 }
 #endif
 
@@ -418,7 +424,7 @@ ZJoltResult zjoltInitWithConfig(const ZJoltInitDesc *desc, uint32_t config_id) {
 #ifdef JPH_ENABLE_ASSERTS
   g_saved_assert_failed = JPH::AssertFailed;
   g_assert_failed = desc != nullptr ? desc->assert_failed : nullptr;
-  if (g_assert_failed != nullptr) JPH::AssertFailed = AssertFailedThunk;
+  JPH::AssertFailed = AssertFailedThunk;
 #else
   // Recorded so a host can see its hook was accepted but will never fire.
   g_assert_failed = desc != nullptr ? desc->assert_failed : nullptr;

@@ -294,10 +294,10 @@ typedef struct ZJoltInitDesc {
   const ZJoltAllocator *allocator;
   /// NULL sends Jolt's diagnostics to stderr. @see ZJoltTraceFn.
   ZJoltTraceFn trace;
-  /// NULL leaves Jolt's default, which triggers a debugger breakpoint — the
-  /// right behaviour for a game, and fatal in a build without a debugger
-  /// attached. Every assertion zjolt found to be reachable through this ABI
-  /// has been turned into a returned error instead; see docs/design.md.
+  /// NULL prints the assertion, its file and line to stderr and then triggers
+  /// a debugger breakpoint, which ends a process that has no debugger. Every
+  /// assertion zjolt found to be reachable through this ABI has been turned
+  /// into a returned error instead; see docs/design.md.
   ZJoltAssertFailedFn assert_failed;
   /// Passed back to `trace` and `assert_failed`. Must outlive zjoltDeinit.
   void *hooks_user;

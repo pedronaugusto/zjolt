@@ -281,6 +281,7 @@ test "deinit refuses while a handle is still alive, and says so" {
 const HookProbe = struct {
     extern fn zjoltTestTraceHook() ?*const anyopaque;
     extern fn zjoltTestAssertFailedHook() ?*const anyopaque;
+    extern fn zjoltTestAssertOutput(out: [*]u8, capacity: usize) usize;
 
     const available = !zjolt.options.shared;
 
@@ -293,7 +294,23 @@ const HookProbe = struct {
     fn assertHook() ?*const anyopaque {
         return if (available) zjoltTestAssertFailedHook() else null;
     }
+
+    fn assertOutput(buffer: []u8) []const u8 {
+        return buffer[0..if (available) zjoltTestAssertOutput(buffer.ptr, buffer.len) else 0];
+    }
 };
+
+test "a tripped assertion says which one it is when no hook is installed" {
+    if (!HookProbe.available or !zjolt.options.enable_asserts) return error.SkipZigTest;
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    var buffer: [256]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        "here.cpp:7: Jolt assertion failed: 1 == 2 - they differ\n",
+        std.mem.trimEnd(u8, HookProbe.assertOutput(&buffer), "\r"),
+    );
+}
 
 /// An allocator that refuses everything. Init installs the allocator and the
 /// hooks before it allocates Jolt's factory, so this reaches the one failure
