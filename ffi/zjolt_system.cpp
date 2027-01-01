@@ -581,9 +581,11 @@ class StepReservation {
         system->system.GetNumJobsPerCollisionStep(
             static_cast<int>(concurrency)));
     if (system->has_soft_bodies.load()) each += 2 * concurrency + 1;
-    // The collision steps run one after the other, but for what one adds while
-    // it runs: jobs for fast bodies, and to find collisions.
-    const uint64_t jobs = collision_steps * each + 2 * concurrency;
+    // What a collision step adds while it runs: jobs for fast bodies, and to
+    // find collisions. Every job of a step lives until its last collision step
+    // is done.
+    each += 2 * concurrency;
+    const uint64_t jobs = collision_steps * each;
     if (jobs > JPH::cMaxPhysicsJobs) {
       refusal_ = "collision_steps takes more jobs than the 2048 that one step "
                  "can have";

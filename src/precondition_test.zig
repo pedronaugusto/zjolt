@@ -997,6 +997,36 @@ test "a collision step takes no more jobs than the docs say" {
     }
 }
 
+test "a step of many collision steps has the jobs for all of them" {
+    for ([_]u32{ 1, 4 }) |threads| {
+        var scene: Scene = try .init();
+        defer scene.deinit();
+        try fillWithBalls(&scene);
+        var counted: CountedJobs = .{ .threads = threads };
+        const jobs = try zjolt.JobSystem.initHost(CountedJobs, &counted, 1);
+        defer jobs.deinit();
+        for (1..17) |collision_steps| {
+            counted.count = 0;
+            _ = try scene.world.system.step(1.0 / 60.0, @intCast(collision_steps), jobs);
+            try std.testing.expect(counted.count <= collision_steps * (12 + 12 * threads));
+        }
+    }
+    if (builtin.single_threaded) return;
+
+    // All of them live until the last one is done, and a pool that has too few
+    // waits for one for ever.
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    try fillWithBalls(&scene);
+    const pool = try zjolt.JobSystem.initThreadPool(.{ .max_jobs = 256, .num_threads = 3 });
+    defer pool.deinit();
+    const fits = 255 / (12 + 12 * 4);
+    for (1..fits + 1) |collision_steps|
+        _ = try scene.world.system.step(1.0 / 60.0, @intCast(collision_steps), pool);
+    for ([_]i32{ 7, 8, 9, 16 }) |collision_steps|
+        try std.testing.expectError(error.InvalidArgument, scene.world.system.step(1.0 / 60.0, collision_steps, pool));
+}
+
 test "more worlds than barriers step or are refused, and none hangs" {
     if (builtin.single_threaded) return error.SkipZigTest;
     try zjolt.init(.{ .allocator = std.testing.allocator });

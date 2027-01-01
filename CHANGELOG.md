@@ -56,8 +56,9 @@ the Zig API or in what the build guarantees.
   for each time it is to be called, or `detach` it first.
 - `JobSystem.initThreadPool` and `JobSystem.initSingleThreaded` refuse a
   `max_jobs` that no step fits in, and a step that does not get its jobs and a
-  barrier is `error.InvalidArgument`. Give `max_barriers` of at least the number
-  of worlds that step at the same time; the README says how many jobs they take.
+  barrier is `error.InvalidArgument`. Every collision step takes jobs of its own
+  until the last one is done. Give `max_barriers` of at least the number of
+  worlds that step at the same time; the README says how many jobs they take.
 - `PhysicsSystem.init` refuses a `temp_allocator_size` of 4 GiB or more, which
   was cut to 32 bits, and a `max_body_pairs` above Jolt's limit.
 - `Character.init` is an error when its inner body cannot be made: the id is

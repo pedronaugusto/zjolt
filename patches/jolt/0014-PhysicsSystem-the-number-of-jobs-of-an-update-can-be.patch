@@ -7,12 +7,13 @@ Update works out how many jobs it creates from what is in the world, and a job
 system that is too small for them waits for ever. The count is now a function,
 so that a caller can compare it with the job system before the update.
 ---
- Jolt/Physics/PhysicsSystem.cpp | 73 ++++++++++++++++++++++++----------
- Jolt/Physics/PhysicsSystem.h   | 17 ++++++++
- 2 files changed, 68 insertions(+), 22 deletions(-)
+ Jolt/Physics/PhysicsSystem.cpp      | 84 +++++++++++++++++++++--------
+ Jolt/Physics/PhysicsSystem.h        | 18 +++++++
+ Jolt/Physics/PhysicsUpdateContext.h |  1 +
+ 3 files changed, 81 insertions(+), 22 deletions(-)
 
 diff --git a/Jolt/Physics/PhysicsSystem.cpp b/Jolt/Physics/PhysicsSystem.cpp
-index 34dd307..bc12419 100644
+index 34dd307..89a29f2 100644
 --- a/Jolt/Physics/PhysicsSystem.cpp
 +++ b/Jolt/Physics/PhysicsSystem.cpp
 @@ -173,6 +173,49 @@ void PhysicsSystem::GatherIslandStats()
@@ -102,23 +103,49 @@ index 34dd307..bc12419 100644
  
  	{
  		JPH_PROFILE("Build Jobs");
+@@ -848,6 +877,10 @@ void PhysicsSystem::TrySpawnJobFindCollisions(PhysicsUpdateContext::Step *ioStep
+ 	if (CountBits(ioStep->mActiveFindCollisionJobs.load(memory_order_relaxed)) >= max_jobs)
+ 		return;
+ 
++	// The jobs of a collision step stay allocated until the end of the update, so a step cannot go on spawning them (see GetNumJobsPerCollisionStep)
++	if (ioStep->mNumFindCollisionJobsAdded.load(memory_order_relaxed) >= max_jobs)
++		return;
++
+ 	// Count how many body pairs we have waiting
+ 	uint32 num_body_pairs = 0;
+ 	for (const PhysicsUpdateContext::BodyPairQueue &queue : ioStep->mBodyPairQueues)
+@@ -872,6 +905,13 @@ void PhysicsSystem::TrySpawnJobFindCollisions(PhysicsUpdateContext::Step *ioStep
+ 		PhysicsUpdateContext::JobMask prev_value = ioStep->mActiveFindCollisionJobs.fetch_or(job_mask, memory_order_acquire);
+ 		if ((prev_value & job_mask) == 0)
+ 		{
++			// Claim one of the jobs that this collision step can still add
++			if (ioStep->mNumFindCollisionJobsAdded.fetch_add(1, memory_order_relaxed) >= max_jobs)
++			{
++				ioStep->mActiveFindCollisionJobs.fetch_and(~job_mask, memory_order_release);
++				return;
++			}
++
+ 			// Add dependencies from the find collisions job to the next jobs
+ 			ioStep->mUpdateBroadphaseFinalize.AddDependency();
+ 			ioStep->mFinalizeIslands.AddDependency();
 diff --git a/Jolt/Physics/PhysicsSystem.h b/Jolt/Physics/PhysicsSystem.h
-index 4e132aa..96b376f 100644
+index 4e132aa..8501643 100644
 --- a/Jolt/Physics/PhysicsSystem.h
 +++ b/Jolt/Physics/PhysicsSystem.h
-@@ -164,6 +164,11 @@ public:
+@@ -164,6 +164,12 @@ public:
  	/// and data to solve the contacts between bodies. At the end of the Update call, all allocated memory will have been freed.
  	EPhysicsUpdateError			Update(float inDeltaTime, int inCollisionSteps, TempAllocator *inTempAllocator, JobSystem *inJobSystem);
  
 +	/// The number of jobs that Update creates for each collision step before it waits for any, for a job system with inMaxConcurrency (at most PhysicsUpdateContext::cMaxConcurrency).
-+	/// While it runs, a collision step adds at most inMaxConcurrency jobs for CCD, as many again to find collisions, and 2 * inMaxConcurrency + 1 when there are active soft bodies.
-+	/// Update takes at most cMaxPhysicsJobs, and a job system that cannot hold its jobs stalls or asserts.
++	/// While it runs, each collision step adds at most inMaxConcurrency jobs for CCD, as many again to find collisions, and 2 * inMaxConcurrency + 1 when there are active soft bodies.
++	/// A job system has to hold both for all collision steps together: Update gives the jobs of every collision step to its barrier before the first one runs, and a barrier frees jobs in the order
++	/// in which it got them, so what a collision step adds stays until the last collision step is done. Update takes at most cMaxPhysicsJobs, and a job system that cannot hold its jobs stalls or asserts.
 +	int							GetNumJobsPerCollisionStep(int inMaxConcurrency) const;
 +
  	/// Saving state for replay
  	void						SaveState(StateRecorder &inStream, EStateRecorderState inState = EStateRecorderState::All, const StateRecorderFilter *inFilter = nullptr) const;
  
-@@ -333,6 +338,18 @@ private:
+@@ -333,6 +339,18 @@ private:
  	/// Number of contacts that need to be queued before another narrow phase job is started
  	static constexpr int		cNarrowPhaseBatchSize = 16;
  
@@ -137,3 +164,15 @@ index 4e132aa..96b376f 100644
  	/// Number of continuous collision shape casts that need to be queued before another job is started
  	static constexpr int		cNumCCDBodiesPerJob = 4;
  
+diff --git a/Jolt/Physics/PhysicsUpdateContext.h b/Jolt/Physics/PhysicsUpdateContext.h
+index 01f4a14..7d03a38 100644
+--- a/Jolt/Physics/PhysicsUpdateContext.h
++++ b/Jolt/Physics/PhysicsUpdateContext.h
+@@ -89,6 +89,7 @@ public:
+ 		uint32				mMaxBodyPairsPerQueue;									///< Amount of body pairs that we can queue per queue
+ 
+ 		atomic<JobMask>		mActiveFindCollisionJobs;								///< A bitmask that indicates which jobs are still active
++		atomic<uint>		mNumFindCollisionJobsAdded = 0;							///< Number of jobs that were added to find collisions while the step was running
+ 
+ 		atomic<uint>		mNumBodyPairs { 0 };									///< The number of body pairs found in this step (used to size the contact cache in the next step)
+ 		atomic<uint>		mNumManifolds { 0 };									///< The number of manifolds found in this step (used to size the contact cache in the next step)
