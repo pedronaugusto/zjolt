@@ -360,7 +360,12 @@ inline ZJoltConstraintSettings *ToC(JPH::ConstraintSettings *settings) {
   return reinterpret_cast<ZJoltConstraintSettings *>(settings);
 }
 
-inline JPH::BodyID ToJolt(ZJoltBodyId id) { return JPH::BodyID(id); }
+/// Bit 31 is the broad phase's own, and `JPH::BodyID` asserts that it is
+/// clear. An id that sets it names no body, which is what it becomes here.
+inline JPH::BodyID ToJolt(ZJoltBodyId id) {
+  return (id & JPH::BodyID::cBroadPhaseBit) != 0 ? JPH::BodyID()
+                                                 : JPH::BodyID(id);
+}
 
 /// Takes the raw integer rather than the enum -- @see RawEnum. A host can
 /// put any bit pattern in an enum parameter; an unknown one is a rigid body,
@@ -1837,6 +1842,86 @@ struct ZJoltPhysicsSystem {
         object_vs_broad_phase_filter(desc.object_vs_broad_phase_filter),
         object_layer_pair_filter(desc.object_layer_pair_filter) {}
 };
+
+namespace zjolt {
+
+//===----------------------------------------------------------------------===//
+// What a call needs of the body it names
+//
+// Jolt checks a body id in some of its calls and only asserts it in the rest:
+// a stale id, a body added twice or one activated outside the simulation is a
+// write through a freed or null pointer where assertions are off. Every call
+// that takes a body id, one or many, asks here, and acts under the same lock.
+//===----------------------------------------------------------------------===//
+
+enum class Require {
+  /// A live body, added or not.
+  Live,
+  /// A live body in the simulation: ready to be removed or woken.
+  LiveAndAdded,
+  /// A live body outside the simulation: ready to be added.
+  LiveAndNotAdded,
+};
+
+inline bool Satisfies(const JPH::Body *body, Require require) {
+  if (body == nullptr) return false;
+  switch (require) {
+    case Require::LiveAndNotAdded:
+      return !body->IsInBroadPhase();
+    case Require::LiveAndAdded:
+      return body->IsInBroadPhase();
+    case Require::Live:
+      break;
+  }
+  return true;
+}
+
+/// The error for a body that does not satisfy `require`; `body` is null for an
+/// id that names none.
+inline ZJoltResult RefuseBody(const JPH::Body *body, Require require) {
+  if (body == nullptr) {
+    return SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
+                    "body id does not name a live body in this system");
+  }
+  return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                  require == Require::LiveAndNotAdded
+                      ? "the body is already added to the system"
+                      : "the body is not added to the system");
+}
+
+/// One body under its own lock, if it is what the call needs. `Lock` is
+/// JPH::BodyLockRead or JPH::BodyLockWrite. What the caller then does through
+/// `GetBodyInterfaceNoLock` happens under the lock the check was made under.
+template <typename Lock>
+class CheckedBody {
+ public:
+  CheckedBody(const ZJoltPhysicsSystem *system, ZJoltBodyId id,
+              Require require = Require::Live)
+      : lock_(system->system.GetBodyLockInterface(), ToJolt(id)),
+        require_(require),
+        held_(Satisfies(Found(), require)) {}
+
+  explicit operator bool() const { return held_; }
+  auto &operator*() const { return lock_.GetBody(); }
+  auto *operator->() const { return &lock_.GetBody(); }
+
+  /// Why this is not the body the call needs.
+  ZJoltResult Refusal() const { return RefuseBody(Found(), require_); }
+
+ private:
+  const JPH::Body *Found() const {
+    return lock_.Succeeded() ? &lock_.GetBody() : nullptr;
+  }
+
+  Lock lock_;
+  Require require_;
+  bool held_;
+};
+
+using ReadBody = CheckedBody<JPH::BodyLockRead>;
+using WriteBody = CheckedBody<JPH::BodyLockWrite>;
+
+}  // namespace zjolt
 
 namespace zjolt {
 

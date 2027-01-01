@@ -183,13 +183,9 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
       zjolt::ToJolt(*desc, "a body needs a shape", &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsInBroadPhase()) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -207,11 +203,13 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
 }
 
 void zjoltBodyDestroy(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
+  if (system == nullptr) return;
+  const zjolt::WriteBody found(system, body);
+  if (!found) return;
   const JPH::BodyID id = zjolt::ToJolt(body);
-  if (iface->IsAdded(id)) iface->RemoveBody(id);
-  iface->DestroyBody(id);
+  JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
+  iface.RemoveBody(id);  // nothing to do for a body that is not added
+  iface.DestroyBody(id);
 }
 
 void zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
@@ -387,13 +385,9 @@ ZJoltResult zjoltBodyGetInverseInertia(const ZJoltPhysicsSystem *system,
   // under the SAME lock: between two separate calls the body could be made
   // static, and the second would then reach Body::GetInverseInertia's
   // assertion after the first had cleared it.
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsDynamic()) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -413,13 +407,9 @@ ZJoltResult zjoltBodyGetLocalSpaceInverseInertia(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsDynamic()) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -437,13 +427,9 @@ ZJoltResult zjoltBodyGetInverseInertiaForRotation(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, rotation, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsDynamic()) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -458,10 +444,9 @@ ZJoltResult zjoltBodyGetInverseInertiaForRotation(
 float zjoltBodyGetInverseMassUnchecked(const ZJoltPhysicsSystem *system,
                                        ZJoltBodyId body) {
   if (system == nullptr) return 0.0f;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return 0.0f;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return 0.0f;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return 0.0f;
   return jolt_body.GetMotionProperties()->GetInverseMassUnchecked();
 }
@@ -469,10 +454,9 @@ float zjoltBodyGetInverseMassUnchecked(const ZJoltPhysicsSystem *system,
 uint32_t zjoltBodyGetAllowedDOFs(const ZJoltPhysicsSystem *system,
                                  ZJoltBodyId body) {
   if (system == nullptr) return ZJOLT_ALLOWED_DOFS_ALL;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return ZJOLT_ALLOWED_DOFS_ALL;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return ZJOLT_ALLOWED_DOFS_ALL;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return ZJOLT_ALLOWED_DOFS_ALL;
   return static_cast<uint32_t>(jolt_body.GetMotionProperties()->GetAllowedDOFs());
 }
@@ -480,23 +464,18 @@ uint32_t zjoltBodyGetAllowedDOFs(const ZJoltPhysicsSystem *system,
 bool zjoltBodyHasMotionProperties(const ZJoltPhysicsSystem *system,
                                   ZJoltBodyId body) {
   if (system == nullptr) return false;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return false;
-  return lock.GetBody().GetMotionPropertiesUnchecked() != nullptr;
+  const zjolt::ReadBody found(system, body);
+  if (!found) return false;
+  return found->GetMotionPropertiesUnchecked() != nullptr;
 }
 
 ZJoltResult zjoltBodySetInverseMass(ZJoltPhysicsSystem *system,
                                     ZJoltBodyId body, float inverse_mass) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return ZJOLT_RESULT_OK;
   jolt_body.GetMotionProperties()->SetInverseMass(inverse_mass);
   return ZJOLT_RESULT_OK;
@@ -509,13 +488,9 @@ ZJoltResult zjoltBodySetInverseInertia(ZJoltPhysicsSystem *system,
   ZJOLT_ENTER();
   if (!zjolt::Present(system, diagonal, rotation))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return ZJOLT_RESULT_OK;
   jolt_body.GetMotionProperties()->SetInverseInertia(
       zjolt::ToJolt(*diagonal), zjolt::ToJoltRotation(*rotation));
@@ -530,13 +505,9 @@ ZJoltResult zjoltBodyScaleToMass(ZJoltPhysicsSystem *system, ZJoltBodyId body,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "mass: must be positive");
   }
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return ZJOLT_RESULT_OK;
   JPH::MotionProperties *mp = jolt_body.GetMotionProperties();
   if (!(mp->GetInverseMassUnchecked() > 0.0f)) {
@@ -566,13 +537,9 @@ ZJoltResult zjoltBodySetMassProperties(ZJoltPhysicsSystem *system,
         "mass_properties->mass: must be positive when allowed_dofs permits "
         "any translation");
   }
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return ZJOLT_RESULT_OK;
   jolt_body.GetMotionProperties()->SetMassProperties(
       static_cast<JPH::EAllowedDOFs>(allowed_dofs),
@@ -594,10 +561,9 @@ void MaskDOFs(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
   if (out == nullptr || v == nullptr) return;
   *out = *v;
   if (system == nullptr) return;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return;
   const JPH::MotionProperties &mp = *jolt_body.GetMotionProperties();
   const JPH::Vec3 in = zjolt::ToJolt(*v);
@@ -623,13 +589,9 @@ ZJoltResult zjoltBodyClampLinearVelocity(ZJoltPhysicsSystem *system,
                                          ZJoltBodyId body) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsStatic()) jolt_body.GetMotionProperties()->ClampLinearVelocity();
   return ZJOLT_RESULT_OK;
 }
@@ -638,13 +600,9 @@ ZJoltResult zjoltBodyClampAngularVelocity(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsStatic()) jolt_body.GetMotionProperties()->ClampAngularVelocity();
   return ZJOLT_RESULT_OK;
 }
@@ -655,13 +613,9 @@ ZJoltResult zjoltBodyMultiplyWorldSpaceInverseInertiaByVector(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, v, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsDynamic()) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -678,13 +632,9 @@ ZJoltResult zjoltBodyGetLocalSpaceInverseInertiaUnchecked(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   const JPH::MotionProperties *mp = jolt_body.GetMotionPropertiesUnchecked();
   if (mp == nullptr) {
     return zjolt::SetError(
@@ -872,10 +822,9 @@ void zjoltBodyGetAccumulatedForce(const ZJoltPhysicsSystem *system,
   if (out == nullptr) return;
   *out = ZJoltVec3{0, 0, 0};
   if (system == nullptr) return;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
-  zjolt::WriteVec3(out, lock.GetBody().GetAccumulatedForce());
+  const zjolt::ReadBody found(system, body);
+  if (!found || !found->IsDynamic()) return;
+  zjolt::WriteVec3(out, found->GetAccumulatedForce());
 }
 
 void zjoltBodyGetAccumulatedTorque(const ZJoltPhysicsSystem *system,
@@ -883,26 +832,23 @@ void zjoltBodyGetAccumulatedTorque(const ZJoltPhysicsSystem *system,
   if (out == nullptr) return;
   *out = ZJoltVec3{0, 0, 0};
   if (system == nullptr) return;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
-  zjolt::WriteVec3(out, lock.GetBody().GetAccumulatedTorque());
+  const zjolt::ReadBody found(system, body);
+  if (!found || !found->IsDynamic()) return;
+  zjolt::WriteVec3(out, found->GetAccumulatedTorque());
 }
 
 void zjoltBodyResetForce(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
-  lock.GetBody().ResetForce();
+  const zjolt::WriteBody found(system, body);
+  if (!found || !found->IsDynamic()) return;
+  found->ResetForce();
 }
 
 void zjoltBodyResetTorque(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return;
-  lock.GetBody().ResetTorque();
+  const zjolt::WriteBody found(system, body);
+  if (!found || !found->IsDynamic()) return;
+  found->ResetTorque();
 }
 
 void zjoltBodyAddImpulse(ZJoltPhysicsSystem *system, ZJoltBodyId body,
@@ -1089,10 +1035,9 @@ bool zjoltBodyGetUseManifoldReduction(const ZJoltPhysicsSystem *system,
 void zjoltBodySetAllowSleeping(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                bool allow) {
   if (system == nullptr) return;
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return;
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return;
+  JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return;
   jolt_body.SetAllowSleeping(allow);
 }
@@ -1100,10 +1045,9 @@ void zjoltBodySetAllowSleeping(ZJoltPhysicsSystem *system, ZJoltBodyId body,
 bool zjoltBodyGetAllowSleeping(const ZJoltPhysicsSystem *system,
                                ZJoltBodyId body) {
   if (system == nullptr) return true;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return true;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return true;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return true;
   return jolt_body.GetAllowSleeping();
 }
@@ -1116,13 +1060,9 @@ ZJoltResult zjoltBodySetLinearDamping(ZJoltPhysicsSystem *system,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "damping: must not be negative");
   }
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsStatic()) {
     jolt_body.GetMotionProperties()->SetLinearDamping(damping);
   }
@@ -1132,10 +1072,9 @@ ZJoltResult zjoltBodySetLinearDamping(ZJoltPhysicsSystem *system,
 float zjoltBodyGetLinearDamping(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body) {
   if (system == nullptr) return 0.05f;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return 0.05f;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return 0.05f;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return 0.05f;
   return jolt_body.GetMotionProperties()->GetLinearDamping();
 }
@@ -1148,13 +1087,9 @@ ZJoltResult zjoltBodySetAngularDamping(ZJoltPhysicsSystem *system,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "damping: must not be negative");
   }
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsStatic()) {
     jolt_body.GetMotionProperties()->SetAngularDamping(damping);
   }
@@ -1164,10 +1099,9 @@ ZJoltResult zjoltBodySetAngularDamping(ZJoltPhysicsSystem *system,
 float zjoltBodyGetAngularDamping(const ZJoltPhysicsSystem *system,
                                  ZJoltBodyId body) {
   if (system == nullptr) return 0.05f;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return 0.05f;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return 0.05f;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return 0.05f;
   return jolt_body.GetMotionProperties()->GetAngularDamping();
 }
@@ -1198,13 +1132,9 @@ ZJoltResult SetStepsOverride(ZJoltPhysicsSystem *system, ZJoltBodyId body,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "steps: must be below 256");
   }
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
-  }
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsStatic()) {
     (jolt_body.GetMotionProperties()->*set)(steps);
   }
@@ -1214,10 +1144,9 @@ ZJoltResult SetStepsOverride(ZJoltPhysicsSystem *system, ZJoltBodyId body,
 uint32_t GetStepsOverride(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
                           JPH::uint (JPH::MotionProperties::*get)() const) {
   if (system == nullptr) return 0;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return 0;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return 0;
+  const JPH::Body &jolt_body = *found;
   if (jolt_body.IsStatic()) return 0;
   return static_cast<uint32_t>((jolt_body.GetMotionProperties()->*get)());
 }
@@ -1272,10 +1201,9 @@ void SetBodyFlag(ZJoltPhysicsSystem *system, ZJoltBodyId body, bool value,
                  void (JPH::Body::*set)(bool)) {
   if (system == nullptr) return;
   {
-    JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                            zjolt::ToJolt(body));
-    if (!lock.Succeeded()) return;
-    JPH::Body &jolt_body = lock.GetBody();
+    const zjolt::WriteBody found(system, body);
+    if (!found) return;
+    JPH::Body &jolt_body = *found;
     if (!jolt_body.IsRigidBody()) return;
     if ((jolt_body.*get)() == value) return;
     (jolt_body.*set)(value);
@@ -1288,10 +1216,9 @@ void SetBodyFlag(ZJoltPhysicsSystem *system, ZJoltBodyId body, bool value,
 bool zjoltBodyGetApplyGyroscopicForce(const ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body) {
   if (system == nullptr) return false;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return false;
-  return lock.GetBody().GetApplyGyroscopicForce();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return false;
+  return found->GetApplyGyroscopicForce();
 }
 
 void zjoltBodySetApplyGyroscopicForce(ZJoltPhysicsSystem *system,
@@ -1303,10 +1230,9 @@ void zjoltBodySetApplyGyroscopicForce(ZJoltPhysicsSystem *system,
 bool zjoltBodyGetCollideKinematicVsNonDynamic(const ZJoltPhysicsSystem *system,
                                               ZJoltBodyId body) {
   if (system == nullptr) return false;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return false;
-  return lock.GetBody().GetCollideKinematicVsNonDynamic();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return false;
+  return found->GetCollideKinematicVsNonDynamic();
 }
 
 void zjoltBodySetCollideKinematicVsNonDynamic(ZJoltPhysicsSystem *system,
@@ -1319,10 +1245,9 @@ void zjoltBodySetCollideKinematicVsNonDynamic(ZJoltPhysicsSystem *system,
 bool zjoltBodyGetEnhancedInternalEdgeRemoval(const ZJoltPhysicsSystem *system,
                                              ZJoltBodyId body) {
   if (system == nullptr) return false;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return false;
-  return lock.GetBody().GetEnhancedInternalEdgeRemoval();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return false;
+  return found->GetEnhancedInternalEdgeRemoval();
 }
 
 void zjoltBodySetEnhancedInternalEdgeRemoval(ZJoltPhysicsSystem *system,
@@ -1334,10 +1259,9 @@ void zjoltBodySetEnhancedInternalEdgeRemoval(ZJoltPhysicsSystem *system,
 bool zjoltBodyIsCollisionCacheInvalid(const ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body) {
   if (system == nullptr) return false;
-  JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return false;
-  return lock.GetBody().IsCollisionCacheInvalid();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return false;
+  return found->IsCollisionCacheInvalid();
 }
 
 namespace {
@@ -1828,35 +1752,21 @@ ZJoltResult zjoltBodyUnassignId(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  const JPH::BodyID id = zjolt::ToJolt(body);
-
-  // BodyManager::RemoveBodies (which UnassignBodyID calls) indexes its body
-  // table directly rather than through a lock-checked lookup -- the same
-  // hazard zjolt_batch.cpp documents for its own plural calls -- so liveness
-  // is confirmed under an ordinary body lock, which IS bounds- and
-  // generation-checked, before anything reaches that path.
-  {
-    JPH::BodyLockRead lock(system->system.GetBodyLockInterface(), id);
-    if (!lock.Succeeded()) {
-      return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                             "body id does not name a live body in this system");
-    }
-  }
-
   ZJoltUnassignedBody *handle = zjolt::New<ZJoltUnassignedBody>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
 
-  JPH::BodyInterface &iface = system->system.GetBodyInterface();
-  if (iface.IsAdded(id)) iface.RemoveBody(id);
-  JPH::Body *unassigned = iface.UnassignBodyID(id);
-  if (unassigned == nullptr) {
-    // Lost a race with a concurrent destroy between the check above and here.
-    zjolt::Delete(handle);
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "body id does not name a live body in this system");
+  {
+    const zjolt::WriteBody found(system, body);
+    if (!found) {
+      zjolt::Delete(handle);
+      return found.Refusal();
+    }
+    const JPH::BodyID id = zjolt::ToJolt(body);
+    JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
+    iface.RemoveBody(id);  // nothing to do for a body that is not added
+    handle->body = iface.UnassignBodyID(id);
   }
 
-  handle->body = unassigned;
   handle->owner = system;
   zjolt::HandleCreated();
   *out = handle;

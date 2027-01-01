@@ -35,30 +35,6 @@ struct ZJoltBodyAddBatch {
 
 namespace {
 
-/// What a batch entry point requires of each id.
-enum class Require {
-  /// A live body that is not in the broad phase — ready to be added.
-  LiveAndNotAdded,
-  /// A live body that is in the broad phase — ready to be removed, activated
-  /// or deactivated.
-  LiveAndAdded,
-  /// A live body, added or not.
-  Live,
-};
-
-bool Satisfies(const JPH::Body *body, Require require) {
-  if (body == nullptr) return false;
-  switch (require) {
-    case Require::LiveAndNotAdded:
-      return !body->IsInBroadPhase();
-    case Require::LiveAndAdded:
-      return body->IsInBroadPhase();
-    case Require::Live:
-      break;
-  }
-  return true;
-}
-
 /// Copies `bodies` into `out`, checking each under one multi-body read lock.
 ///
 /// `strict` sets what a failing id means: refuse the whole batch, or drop
@@ -66,7 +42,7 @@ bool Satisfies(const JPH::Body *body, Require require) {
 /// inserted into the broad phase); drop when the caller's list is simply
 /// older than the world, e.g. ids collected last frame.
 ZJoltResult GatherBodies(ZJoltPhysicsSystem *system, const ZJoltBodyId *bodies,
-                         uint32_t count, Require require, bool strict,
+                         uint32_t count, zjolt::Require require, bool strict,
                          JPH::Array<JPH::BodyID> &out) {
   out.clear();
   if (count == 0) return ZJOLT_RESULT_OK;
@@ -80,22 +56,12 @@ ZJoltResult GatherBodies(ZJoltPhysicsSystem *system, const ZJoltBodyId *bodies,
   size_t kept = 0;
   for (uint32_t i = 0; i < count; ++i) {
     const JPH::Body *body = lock.GetBody(static_cast<int>(i));
-    if (Satisfies(body, require)) {
+    if (zjolt::Satisfies(body, require)) {
       out[kept++] = out[i];
       continue;
     }
     if (!strict) continue;
-
-    if (body == nullptr) {
-      return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                             "the batch names a body that does not exist");
-    }
-    return zjolt::SetError(
-        ZJOLT_RESULT_INVALID_ARGUMENT,
-        require == Require::LiveAndNotAdded
-            ? "the batch names a body that is already added to the simulation"
-            : "the batch names a body that has not been added to the "
-              "simulation");
+    return zjolt::RefuseBody(body, require);
   }
   out.resize(kept);
   return ZJOLT_RESULT_OK;
@@ -206,7 +172,7 @@ ZJoltResult zjoltBodyAddBatchPrepare(ZJoltPhysicsSystem *system,
   batch->owner = system;
 
   ZJoltResult result = GatherBodies(system, bodies, count,
-                                    Require::LiveAndNotAdded, true, batch->ids);
+                                    zjolt::Require::LiveAndNotAdded, true, batch->ids);
   if (result == ZJOLT_RESULT_OK) result = RefuseDuplicates(batch->ids);
   if (result != ZJOLT_RESULT_OK) {
     zjolt::Delete(batch);
@@ -283,7 +249,7 @@ ZJoltResult zjoltBodyRemoveBatch(ZJoltPhysicsSystem *system,
   // untouched and may have been a temporary.
   JPH::Array<JPH::BodyID> ids;
   const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, Require::LiveAndAdded, true, ids);
+      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, true, ids);
   if (gathered != ZJOLT_RESULT_OK) return gathered;
   if (ids.empty()) return ZJOLT_RESULT_OK;
 
@@ -304,7 +270,7 @@ ZJoltResult zjoltBodyDestroyBatch(ZJoltPhysicsSystem *system,
   // that refuses the whole set over it would leave the rest alive.
   JPH::Array<JPH::BodyID> live;
   const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, Require::Live, false, live);
+      GatherBodies(system, bodies, count, zjolt::Require::Live, false, live);
   if (gathered != ZJOLT_RESULT_OK) return gathered;
   if (live.empty()) return ZJOLT_RESULT_OK;
 
@@ -396,7 +362,7 @@ ZJoltResult zjoltBodyActivateBatch(ZJoltPhysicsSystem *system,
 
   JPH::Array<JPH::BodyID> ids;
   const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, Require::LiveAndAdded, false, ids);
+      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, false, ids);
   if (gathered != ZJOLT_RESULT_OK) return gathered;
   if (ids.empty()) return ZJOLT_RESULT_OK;
 
@@ -415,7 +381,7 @@ ZJoltResult zjoltBodyDeactivateBatch(ZJoltPhysicsSystem *system,
 
   JPH::Array<JPH::BodyID> ids;
   const ZJoltResult gathered =
-      GatherBodies(system, bodies, count, Require::LiveAndAdded, false, ids);
+      GatherBodies(system, bodies, count, zjolt::Require::LiveAndAdded, false, ids);
   if (gathered != ZJOLT_RESULT_OK) return gathered;
   if (ids.empty()) return ZJOLT_RESULT_OK;
 

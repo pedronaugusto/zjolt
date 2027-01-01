@@ -797,6 +797,7 @@ test {
     _ = factory_mod;
     _ = @import("integration_test.zig");
     _ = @import("body_test.zig");
+    _ = @import("precondition_test.zig");
     _ = @import("constraint_test.zig");
     _ = @import("shape_test.zig");
     _ = @import("ragdoll_test.zig");

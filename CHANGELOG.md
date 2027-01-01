@@ -8,6 +8,12 @@ the Zig API or in what the build guarantees.
 
 ## [Unreleased]
 
+### Fixed
+
+- A call with the id of a body that is gone no longer reaches the body that has
+  its slot now, and none of them writes through a freed pointer. Destroying and
+  removing what is gone, and setting a property of it, do nothing.
+
 ### Changed
 
 - aegis 0.7.0, shakedown 0.11.0, retrofit 0.3.0 and preflight 0.28.1.
