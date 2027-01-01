@@ -58,10 +58,16 @@ typedef struct ZJoltObjectLayerPairFilter {
 //===----------------------------------------------------------------------===//
 // Listeners
 //
-// IMPORTANT: contact callbacks run on Jolt's job threads, in parallel,
-// inside zjoltPhysicsSystemStep — re-entrant, no calls back into the
-// system. Activation callbacks run under the body manager's lock,
-// serialised.
+// Contact callbacks run in parallel on the threads of a step, activation
+// callbacks one at a time. Every callback of a step runs under the locks of
+// its system, so there:
+//   * what would change the system, a body, a constraint, a character or a
+//     ragdoll is ZJOLT_RESULT_INVALID_ARGUMENT, or does nothing where the call
+//     returns no result. Do it after the step.
+//   * what only reads is answered without a lock. An assertion trips on what
+//     other jobs write at that moment: velocities as a body falls asleep, and
+//     places too as a contact ends.
+//   * the live bodies a callback is given are for the zjoltBody*Locked calls.
 //===----------------------------------------------------------------------===//
 
 /// One contact manifold, projected into plain data.
@@ -90,10 +96,8 @@ typedef struct ZJoltContactInfo {
   uint64_t user_data2;
   /// The live body, exactly as `OnContactAdded`/`OnContactPersisted` receive
   /// it in C++ — read velocity, shape, motion type or layer off it with
-  /// the zjoltBody*Locked family. No lock of your own is needed or may be
-  /// taken: this runs already excluded from what a lock protects, so a
-  /// fresh lock request here is the deadlock this path avoids. Borrowed;
-  /// valid only for the duration of the callback.
+  /// the zjoltBody*Locked family, as the step holds its lock. Borrowed; valid
+  /// only for the duration of the callback.
   const ZJoltBody *live_body1;
   const ZJoltBody *live_body2;
   ZJoltContactManifold manifold;
@@ -299,6 +303,7 @@ ZJOLT_API void zjoltPhysicsSystemGetGravity(const ZJoltPhysicsSystem *system,
 /// after bulk-loading static geometry, and never per frame.
 ZJOLT_API void zjoltPhysicsSystemOptimizeBroadPhase(ZJoltPhysicsSystem *system);
 
+/// 0 in a callback of a step, which cannot count the bodies.
 ZJOLT_API uint32_t zjoltPhysicsSystemGetNumBodies(
     const ZJoltPhysicsSystem *system);
 
@@ -533,7 +538,8 @@ typedef struct ZJoltBodyStats {
 } ZJoltBodyStats;
 
 /// Slow: iterates every body in the system. Meant for an occasional debug
-/// overlay, not a per-frame call. All-zero if `system` is NULL.
+/// overlay, not a per-frame call. All-zero if `system` is NULL, and in a
+/// callback of a step.
 ZJOLT_API void zjoltPhysicsSystemGetBodyStats(const ZJoltPhysicsSystem *system,
                                               ZJoltBodyStats *out);
 
@@ -566,10 +572,9 @@ ZJOLT_API bool zjoltPhysicsSystemWereBodiesInContact(
 //===----------------------------------------------------------------------===//
 // The unlocked path
 //
-// Every zjoltBody* accessor locks unless it is a *Locked one, wrong inside a
-// step where a listener already holds
-// the relevant locks. This is the unlocked way to get a ZJoltBody* for that
-// case — "use with great care".
+// A ZJoltBody* without a lock, for a callback of a step, which has the lock of
+// every body already and gets none from zjoltBodyLockRead and its like. "Use
+// with great care" anywhere else.
 //===----------------------------------------------------------------------===//
 
 /// The body named by `body`, with NO lock taken — @see the section comment
@@ -767,9 +772,10 @@ ZJOLT_API void zjoltPhysicsSystemGetCombineRestitution(
 //===----------------------------------------------------------------------===//
 // Step listeners
 //
-// Called once per collision step, before collision detection, with every
-// body/constraint mutex held: read/write
-// bodies, but do not add or remove them. Nothing may unwind out of one, same as
+// Called once per collision step, before collision detection, under the locks
+// of the system. The velocity of a body can be changed here, by the body of
+// zjoltPhysicsSystemTryGetBodyNoLock and the zjoltBody*Locked calls; its place,
+// and what is in the simulation, cannot. Nothing may unwind out of one, same as
 // ZJoltCombineFn.
 //===----------------------------------------------------------------------===//
 

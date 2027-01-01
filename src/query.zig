@@ -858,8 +858,9 @@ pub const Queries = struct {
     //=========================================================================
     // The unlocked path
     //
-    // For inside a callback where locks are already held (contact/combine
-    // listener, step listener); USE WITH GREAT CARE — nothing stops another thread mutating a body one of these reads while it reads it.
+    // For who has the locks already. A callback of a step does, but the locked
+    // ones know it. USE WITH GREAT CARE — anywhere else nothing stops another
+    // thread mutating a body one of these reads while it reads it.
     //=========================================================================
 
     /// @see `castRayClosest`.

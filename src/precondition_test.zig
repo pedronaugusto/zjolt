@@ -291,6 +291,93 @@ test "a ragdoll goes in once, and comes out of where it is" {
     try std.testing.expectEqual(empty, constraint.count(system));
 }
 
+test "a ragdoll that lost a part says so, and the rest of it still goes" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const empty = constraint.count(system);
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    const ragdoll = try chain.settings.createRagdoll(system, .init(1), 0);
+    var pose = try zjolt.SkeletonPose.init();
+    defer pose.deinit();
+    try pose.setSkeleton(chain.skeleton);
+    try pose.calculateJointMatrices();
+
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    var ids: [2]zjolt.BodyId = undefined;
+    _ = try ragdoll.getBodyIds(&ids);
+    scene.bodies().destroy(ids[1]);
+    // Its slot goes to a body that the ragdoll has nothing to do with.
+    const other = try scene.ball(20, .dynamic);
+    try std.testing.expectEqual(slotOf(ids[1]), slotOf(other));
+
+    const gone = error.BodyNotFound;
+    const push = zjolt.vec3(1, 0, 0);
+    try std.testing.expect(ragdoll.isActive(true));
+    try std.testing.expectError(gone, ragdoll.setGroupId(.init(3), true));
+    try std.testing.expectError(gone, ragdoll.activate(true));
+    try std.testing.expectError(gone, ragdoll.rootTransform(true));
+    try std.testing.expectError(gone, ragdoll.getPose(pose, true));
+    try std.testing.expectError(gone, ragdoll.setPose(pose, true));
+    try std.testing.expectError(gone, ragdoll.driveToPoseUsingKinematics(pose, 0.1, true));
+    try std.testing.expectError(gone, ragdoll.driveToPoseUsingMotors(pose, true));
+    try std.testing.expectError(gone, ragdoll.driveToPoseUsingMotorsWithVelocity(pose, pose, 0.1, true));
+    try std.testing.expectError(gone, ragdoll.setLinearVelocity(push, true));
+    try std.testing.expectError(gone, ragdoll.addLinearVelocity(push, true));
+    try std.testing.expectError(gone, ragdoll.setLinearAndAngularVelocity(push, push, true));
+    try std.testing.expectError(gone, ragdoll.addImpulse(push, true));
+    ragdoll.resetWarmStart();
+    try scene.world.stepFor(0.1);
+
+    ragdoll.removeFromPhysicsSystem(true);
+    try std.testing.expect(!ragdoll.isActive(true));
+    try std.testing.expectError(gone, ragdoll.addToPhysicsSystem(.activate, true));
+    try std.testing.expectEqual(empty, constraint.count(system));
+    ragdoll.release();
+    try std.testing.expect(!scene.bodies().isAdded(other));
+    try scene.world.stepFor(0.1);
+}
+
+test "a ragdoll does not put a joint in the world a second time" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const empty = constraint.count(system);
+    var chain: Chain = try .build(.dynamic);
+    defer chain.deinit();
+    const ragdoll = try chain.settings.createRagdoll(system, .init(1), 0);
+    var ids: [2]zjolt.BodyId = undefined;
+    _ = try ragdoll.getBodyIds(&ids);
+
+    // Its bodies taken out by their ids, and its joint left.
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    try system.batch().remove(&ids);
+    try std.testing.expectError(error.InvalidArgument, ragdoll.addToPhysicsSystem(.activate, true));
+    for (ids) |id| try std.testing.expect(!scene.bodies().isAdded(id));
+    try std.testing.expectEqual(empty + 1, constraint.count(system));
+    ragdoll.removeFromPhysicsSystem(true);
+    try std.testing.expectEqual(empty, constraint.count(system));
+
+    // Its joint put in by hand before it.
+    const joint = ragdoll.getConstraint(0).?;
+    try joint.addTo(system);
+    try std.testing.expectError(error.InvalidArgument, ragdoll.addToPhysicsSystem(.activate, true));
+    try joint.removeFrom(system);
+    try ragdoll.addToPhysicsSystem(.activate, true);
+    try std.testing.expectEqual(empty + 1, constraint.count(system));
+    try scene.world.stepFor(0.1);
+
+    ragdoll.release();
+    try std.testing.expectEqual(empty, constraint.count(system));
+    for (0..50) |_| _ = try scene.bodies().createAndAdd(.{
+        .shape = scene.sphere,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(0, 3, 0),
+    }, .activate);
+    try scene.world.stepFor(0.1);
+}
+
 test "a joint outlives the bodies it joins" {
     var scene: Scene = try .init();
     defer scene.deinit();
@@ -336,6 +423,30 @@ test "adding many joints one by one does not copy them each time" {
     for (joints) |joint| try joint.addTo(world.system);
     try std.testing.expect(memory.alloc_index + memory.resize_index - before < 30);
     for (joints) |joint| try joint.removeFrom(world.system);
+}
+
+test "a character whose body was destroyed by its id says so" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const walker = try zjolt.RigidCharacter.init(system, .{ .shape = scene.sphere, .layer = Layers.moving });
+    defer walker.deinit();
+    scene.bodies().destroy(walker.bodyId());
+    try std.testing.expectError(error.BodyNotFound, walker.setLayer(Layers.static));
+    try std.testing.expectError(error.BodyNotFound, walker.setShape(scene.sphere, 1));
+    // Also where the new shape would have no room.
+    _ = try scene.bodies().createAndAdd(.{ .shape = scene.sphere, .motion_type = .static, .object_layer = Layers.static }, .dont_activate);
+    try std.testing.expectError(error.BodyNotFound, walker.setShape(scene.sphere, 0.01));
+    try std.testing.expectError(error.BodyNotFound, walker.activate());
+    walker.postSimulation(0.05);
+
+    // The body inside a virtual character, which goes on without it.
+    const ghost = try zjolt.Character.init(system, .{ .shape = scene.sphere, .inner_body_shape = scene.sphere, .inner_body_layer = Layers.moving });
+    defer ghost.deinit();
+    scene.bodies().destroy(ghost.innerBodyId());
+    ghost.setPosition(zjolt.rvec3(0, 5, 0));
+    ghost.setUserData(7);
+    try ghost.update(1.0 / 60.0, zjolt.gravity_earth, null, null);
 }
 
 test "a saved state does not go back onto a body that is not added" {
@@ -703,7 +814,7 @@ test "a batch that names a body twice is refused whole" {
     try scene.world.stepFor(0.1);
 }
 
-test "a staged body is not added or moved to another layer, and can be destroyed" {
+test "a staged body is not added, and can be destroyed" {
     var scene: Scene = try .init();
     defer scene.deinit();
     const bodies = scene.bodies();
@@ -716,7 +827,6 @@ test "a staged body is not added or moved to another layer, and can be destroyed
     try std.testing.expectError(error.InvalidArgument, bodies.add(ids[0], .activate));
     try std.testing.expectError(error.InvalidArgument, batch.add(ids[0..1], .activate));
     try std.testing.expectError(error.InvalidArgument, batch.prepare(ids[0..1]));
-    try std.testing.expectError(error.InvalidArgument, bodies.setObjectLayer(ids[0], Layers.static));
     try scene.world.stepFor(0.1);
 
     // Out of the batch by each of the ways a body goes, and its slot taken by
@@ -746,6 +856,108 @@ test "a staged body is not added or moved to another layer, and can be destroyed
     const dropped = try batch.prepare(last[1..]);
     try batch.abort(dropped);
     try bodies.add(last[1], .activate);
+}
+
+test "a staged body goes in where and as it was last put" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+    const bodies = scene.bodies();
+    const batch = system.batch();
+    const big = try zjolt.Shape.initSphere(1, .{});
+    defer big.release();
+    const walker = try zjolt.RigidCharacter.init(system, .{ .shape = scene.sphere, .layer = Layers.moving });
+    defer walker.deinit();
+
+    // Each changed by another of the calls that reach a body's place, shape or
+    // layer, after the tree of the batch was built.
+    var ids: [6]zjolt.BodyId = undefined;
+    for (ids[0..5]) |*id| id.* = try scene.ball(3, .dynamic);
+    ids[5] = walker.bodyId();
+    const staged = try batch.prepare(&ids);
+    try bodies.setObjectLayer(ids[0], Layers.static);
+    bodies.setPositionAndRotation(ids[0], zjolt.rvec3(0, 50, 0), null, .dont_activate);
+    try bodies.applyBodyCreationSettings(ids[1], .{
+        .shape = scene.sphere,
+        .object_layer = Layers.static,
+        .position = zjolt.rvec3(10, 50, 0),
+    });
+    try bodies.setShape(ids[2], big, true, .dont_activate);
+    bodies.setPositionAndRotation(ids[2], zjolt.rvec3(20, 50, 0), null, .dont_activate);
+    bodies.setPositionAndRotation(ids[3], zjolt.rvec3(30, 50, 0), zjolt.quat_identity, .dont_activate);
+    bodies.setPositionAndRotation(ids[4], zjolt.rvec3(40, 50, 0), null, .dont_activate);
+    try walker.setLayer(Layers.static);
+    walker.setPosition(zjolt.rvec3(50, 50, 0), .dont_activate);
+    try batch.finalize(staged, .dont_activate);
+
+    // The broad phase has each where it is now, and a layer that it was not in
+    // then lets it go again.
+    for (ids, 0..) |id, i| {
+        const hit = (try system.queries().castRayClosest(
+            zjolt.rvec3(@floatFromInt(10 * i), 60, 0),
+            zjolt.vec3(0, -20, 0),
+            .{},
+            null,
+        )) orelse return error.TestExpectedEqual;
+        try std.testing.expectEqual(id, hit.body);
+    }
+    try scene.world.stepFor(0.1);
+    for (ids[0..5]) |id| bodies.destroy(id);
+    try scene.world.stepFor(0.1);
+}
+
+test "a batch call that is refused leaves the batch that holds its bodies" {
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const batch = scene.world.system.batch();
+    const ids = [_]zjolt.BodyId{ try scene.ball(3, .dynamic), try scene.ball(6, .dynamic) };
+    const twice = [_]zjolt.BodyId{ ids[0], ids[0] };
+
+    const staged = try batch.prepare(&ids);
+    try std.testing.expectError(error.InvalidArgument, batch.destroy(&twice));
+    try std.testing.expectError(error.InvalidArgument, batch.unassignIds(std.testing.allocator, &twice));
+    try batch.finalize(staged, .activate);
+    for (ids) |id| try std.testing.expect(scene.bodies().isAdded(id));
+}
+
+test "a body destroyed while another thread prepares it is in no batch" {
+    if (builtin.single_threaded) return error.SkipZigTest;
+    var scene: Scene = try .init();
+    defer scene.deinit();
+    const system = scene.world.system;
+
+    const Destroyer = struct {
+        /// Odd while it is the other thread's turn.
+        turn: std.atomic.Value(u32) = .init(0),
+        done: std.atomic.Value(bool) = .init(false),
+        id: zjolt.BodyId = undefined,
+
+        fn run(self: *@This(), bodies: zjolt.BodyInterface) void {
+            while (!self.done.load(.acquire)) {
+                const now = self.turn.load(.acquire);
+                if (now % 2 == 0) continue;
+                bodies.destroy(self.id);
+                self.turn.store(now +% 1, .release);
+            }
+        }
+    };
+    var destroyer: Destroyer = .{};
+    const thread: std.Thread = try .spawn(.{}, Destroyer.run, .{ &destroyer, scene.bodies() });
+    defer {
+        destroyer.done.store(true, .release);
+        thread.join();
+    }
+
+    for (0..20_000) |round| {
+        destroyer.id = try scene.ball(3, .dynamic);
+        destroyer.turn.store(1, .release);
+        for (0..round % 200) |_| std.atomic.spinLoopHint();
+        const staged = system.batch().prepare(&.{destroyer.id});
+        while (destroyer.turn.load(.acquire) != 2) std.atomic.spinLoopHint();
+        if (staged) |batch| try system.batch().finalize(batch, .activate) else |refused| try std.testing.expectEqual(error.BodyNotFound, refused);
+        try std.testing.expectEqual(@as(u32, 0), system.numActiveBodies(.rigid_body));
+    }
+    try scene.world.stepFor(0.1);
 }
 
 test "several threads prepare batches while the world steps" {

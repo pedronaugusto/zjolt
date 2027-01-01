@@ -7,10 +7,10 @@
 // (*Destroy), per type. Query results borrow nothing; callback pointers are
 // valid only for the call. Aggregates pass by pointer; scalars by value.
 //
-// Thread safety: a ZJoltPhysicsSystem steps from one thread at a time.
-// Contact/activation callbacks run on Jolt's job threads, concurrently,
-// during zjoltPhysicsSystemStep (see ZJoltContactListener). Body reads
-// outside a step need a body lock.
+// Thread safety: one thread steps a ZJoltPhysicsSystem at a time. Others may
+// call it with its bodies meanwhile, and wait where the step has the locks.
+// Callbacks run on Jolt's job threads, concurrently, and may not change the
+// system: see "Listeners" in zjolt_system.h.
 //===----------------------------------------------------------------------===//
 
 #ifndef ZJOLT_CORE_H_

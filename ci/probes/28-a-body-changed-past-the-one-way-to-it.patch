@@ -1,0 +1,16 @@
+# expect: goes past ffi/zjolt_access.h
+# run: zig build check-access
+--- a/ffi/zjolt_body.cpp
++++ b/ffi/zjolt_body.cpp
+@@ -1007,9 +1007,8 @@
+ 
+ void zjoltBodySetFriction(ZJoltPhysicsSystem *system, ZJoltBodyId body,
+                           float friction) {
+-  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+-    iface.SetFriction(id, friction);
+-  });
++  if (system == nullptr) return;
++  system->system.GetBodyInterface().SetFriction(zjolt::ToJolt(body), friction);
+ }
+ 
+ float zjoltBodyGetFriction(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {

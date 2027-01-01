@@ -12,14 +12,13 @@
 // itself needs no bridge: JPH::Hair works through any ComputeSystem.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include <Jolt/Compute/ComputeBuffer.h>
 #include <Jolt/Compute/ComputeQueue.h>
 #include <Jolt/Compute/ComputeShader.h>
 #include <Jolt/Compute/ComputeSystem.h>
 #include <Jolt/Geometry/IndexedTriangle.h>
-#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Hair/Hair.h>
 #include <Jolt/Physics/Hair/HairSettings.h>
 #include <Jolt/Physics/Hair/HairShaders.h>
@@ -1114,15 +1113,10 @@ ZJoltResult zjoltHairFollowBody(ZJoltHair *hair,
   ZJOLT_ENTER();
   if (!zjolt::Present(hair, system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  const JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                               zjolt::ToJolt(body));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "the body id does not name a body in this system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
-  hair->position = jolt_body.GetPosition();
-  hair->rotation = jolt_body.GetRotation();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  hair->position = found->GetPosition();
+  hair->rotation = found->GetRotation();
   hair->hair->SetPosition(hair->position);
   hair->hair->SetRotation(hair->rotation);
   return ZJOLT_RESULT_OK;

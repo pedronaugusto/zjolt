@@ -13,11 +13,10 @@
 // result set before copying it out; this file allocates nothing at all.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 #include "zjolt_query_internal.h"
 
 #include <Jolt/Physics/Body/Body.h>
-#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
@@ -971,7 +970,7 @@ ZJoltResult zjoltCastRayClosest(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(out_hit, out_hit_any);
   if (!zjolt::Present(system, origin, direction, out_hit, out_hit_any))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CastRayClosestImpl(system->system.GetNarrowPhaseQuery(), origin,
+  return CastRayClosestImpl(zjolt::Queries(system), origin,
                             direction, settings, filters, out_hit,
                             out_hit_any);
 }
@@ -1002,7 +1001,7 @@ ZJoltResult zjoltCastRayAll(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, origin, direction, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CastRayAllImpl(system->system.GetNarrowPhaseQuery(), origin,
+  return CastRayAllImpl(zjolt::Queries(system), origin,
                         direction, settings, filters, out_hits, capacity,
                         out_count);
 }
@@ -1033,7 +1032,7 @@ ZJoltResult zjoltCastRayEach(const ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, origin, direction))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CastRayEachImpl(system->system.GetNarrowPhaseQuery(), origin,
+  return CastRayEachImpl(zjolt::Queries(system), origin,
                          direction, settings, filters, on_hit, user, nullptr,
                          nullptr);
 }
@@ -1067,7 +1066,7 @@ ZJoltResult zjoltCastRayEachWithBody(const ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, origin, direction))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CastRayEachImpl(system->system.GetNarrowPhaseQuery(), origin,
+  return CastRayEachImpl(zjolt::Queries(system), origin,
                          direction, settings, filters, on_hit, user, on_body,
                          on_body_user);
 }
@@ -1092,7 +1091,7 @@ ZJoltResult zjoltCastShapeClosest(
                       out_hit_any)) {
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   }
-  return CastShapeClosestImpl(system->system.GetNarrowPhaseQuery(), shape,
+  return CastShapeClosestImpl(zjolt::Queries(system), shape,
                               scale, position, rotation, direction, settings,
                               filters, out_hit, out_hit_any);
 }
@@ -1123,7 +1122,7 @@ ZJoltResult zjoltCastShapeAll(
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, shape, position, rotation, direction, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CastShapeAllImpl(system->system.GetNarrowPhaseQuery(), shape, scale,
+  return CastShapeAllImpl(zjolt::Queries(system), shape, scale,
                           position, rotation, direction, settings, filters,
                           out_hits, capacity, out_count);
 }
@@ -1153,7 +1152,7 @@ ZJoltResult zjoltCastShapeEach(
   if (!zjolt::Present(system, shape, position, rotation, direction))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CastShapeEachImpl(system->system.GetNarrowPhaseQuery(), shape, scale,
+  return CastShapeEachImpl(zjolt::Queries(system), shape, scale,
                            position, rotation, direction, settings, filters,
                            on_hit, user, nullptr, nullptr);
 }
@@ -1186,7 +1185,7 @@ ZJoltResult zjoltCastShapeEachWithBody(
   if (!zjolt::Present(system, shape, position, rotation, direction))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CastShapeEachImpl(system->system.GetNarrowPhaseQuery(), shape, scale,
+  return CastShapeEachImpl(zjolt::Queries(system), shape, scale,
                            position, rotation, direction, settings, filters,
                            on_hit, user, on_body, on_body_user);
 }
@@ -1210,7 +1209,7 @@ ZJoltResult zjoltCollideShapeClosest(
                       out_hit_any)) {
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   }
-  return CollideShapeClosestImpl(system->system.GetNarrowPhaseQuery(), false,
+  return CollideShapeClosestImpl(zjolt::Queries(system), false,
                                  shape, scale, position, rotation, settings,
                                  filters, out_hit, out_hit_any);
 }
@@ -1241,7 +1240,7 @@ ZJoltResult zjoltCollideShapeAll(
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, shape, position, rotation, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CollideShapeAllImpl(system->system.GetNarrowPhaseQuery(), false,
+  return CollideShapeAllImpl(zjolt::Queries(system), false,
                              shape, scale, position, rotation, settings,
                              filters, out_hits, capacity, out_count);
 }
@@ -1272,7 +1271,7 @@ ZJoltResult zjoltCollideShapeEach(
   if (!zjolt::Present(system, shape, position, rotation))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollideShapeEachImpl(system->system.GetNarrowPhaseQuery(), false,
+  return CollideShapeEachImpl(zjolt::Queries(system), false,
                               shape, scale, position, rotation, settings,
                               filters, on_hit, user, nullptr, nullptr);
 }
@@ -1305,7 +1304,7 @@ ZJoltResult zjoltCollideShapeEachWithBody(
   if (!zjolt::Present(system, shape, position, rotation))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollideShapeEachImpl(system->system.GetNarrowPhaseQuery(), false,
+  return CollideShapeEachImpl(zjolt::Queries(system), false,
                               shape, scale, position, rotation, settings,
                               filters, on_hit, user, on_body, on_body_user);
 }
@@ -1330,7 +1329,7 @@ ZJoltResult zjoltCollideShapeWithInternalEdgeRemovalClosest(
                       out_hit_any)) {
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   }
-  return CollideShapeClosestImpl(system->system.GetNarrowPhaseQuery(), true,
+  return CollideShapeClosestImpl(zjolt::Queries(system), true,
                                  shape, scale, position, rotation, settings,
                                  filters, out_hit, out_hit_any);
 }
@@ -1361,7 +1360,7 @@ ZJoltResult zjoltCollideShapeWithInternalEdgeRemovalAll(
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, shape, position, rotation, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CollideShapeAllImpl(system->system.GetNarrowPhaseQuery(), true,
+  return CollideShapeAllImpl(zjolt::Queries(system), true,
                              shape, scale, position, rotation, settings,
                              filters, out_hits, capacity, out_count);
 }
@@ -1391,7 +1390,7 @@ ZJoltResult zjoltCollideShapeWithInternalEdgeRemovalEach(
   if (!zjolt::Present(system, shape, position, rotation))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollideShapeEachImpl(system->system.GetNarrowPhaseQuery(), true,
+  return CollideShapeEachImpl(zjolt::Queries(system), true,
                               shape, scale, position, rotation, settings,
                               filters, on_hit, user, nullptr, nullptr);
 }
@@ -1424,7 +1423,7 @@ ZJoltResult zjoltCollideShapeWithInternalEdgeRemovalEachWithBody(
   if (!zjolt::Present(system, shape, position, rotation))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollideShapeEachImpl(system->system.GetNarrowPhaseQuery(), true,
+  return CollideShapeEachImpl(zjolt::Queries(system), true,
                               shape, scale, position, rotation, settings,
                               filters, on_hit, user, on_body, on_body_user);
 }
@@ -1441,7 +1440,7 @@ ZJoltResult zjoltCollidePointAll(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, point, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return CollidePointAllImpl(system->system.GetNarrowPhaseQuery(), point,
+  return CollidePointAllImpl(zjolt::Queries(system), point,
                              filters, out_hits, capacity, out_count);
 }
 
@@ -1466,7 +1465,7 @@ ZJoltResult zjoltCollidePointEach(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER();
   if (!zjolt::Present(system, point)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollidePointEachImpl(system->system.GetNarrowPhaseQuery(), point,
+  return CollidePointEachImpl(zjolt::Queries(system), point,
                               filters, on_hit, user, nullptr, nullptr);
 }
 
@@ -1493,7 +1492,7 @@ ZJoltResult zjoltCollidePointEachWithBody(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER();
   if (!zjolt::Present(system, point)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (on_hit == nullptr) return MissingCallback();
-  return CollidePointEachImpl(system->system.GetNarrowPhaseQuery(), point,
+  return CollidePointEachImpl(zjolt::Queries(system), point,
                               filters, on_hit, user, on_body, on_body_user);
 }
 
@@ -1780,11 +1779,8 @@ ZJoltResult zjoltEstimateCollisionResponse(
   // lock for this exact pair — taking it again would deadlock. This is
   // read-only and does the same, assuming a caller elsewhere has made
   // the body pair safe to read some other way.
-  const JPH::BodyID ids[2] = {zjolt::ToJolt(body1), zjolt::ToJolt(body2)};
-  JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterfaceNoLock(),
-                              ids, 2);
-  const JPH::Body *jolt_body1 = lock.GetBody(0);
-  const JPH::Body *jolt_body2 = lock.GetBody(1);
+  const JPH::Body *jolt_body1 = zjolt::BodyInStep(system->system, body1);
+  const JPH::Body *jolt_body2 = zjolt::BodyInStep(system->system, body2);
   if (jolt_body1 == nullptr || jolt_body2 == nullptr) {
     return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
                            "body1 or body2 does not name a live body");

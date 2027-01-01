@@ -671,23 +671,23 @@ ZJOLT_API uint32_t zjoltRagdollGetRefCount(const ZJoltRagdoll *ragdoll);
 
 /// Adds every body and constraint to the system passed to
 /// zjoltRagdollSettingsCreateRagdoll. ZJOLT_RESULT_INVALID_ARGUMENT, and
-/// nothing added, if a body of it is in the system already.
+/// nothing added, if a body or a constraint of it is in the system already.
 ZJOLT_API ZJoltResult zjoltRagdollAddToPhysicsSystem(ZJoltRagdoll *ragdoll,
                                                      ZJoltActivation activation,
                                                      bool lock_bodies);
 
-/// Takes them back out again, leaving the ragdoll alive and addable again.
-/// Nothing to do for a ragdoll that is not in the system, and not something
-/// zjoltRagdollRelease needs done for it.
+/// Takes out of the system what of the ragdoll is in it, leaving the ragdoll
+/// alive and addable again. Not something zjoltRagdollRelease needs done for
+/// it.
 ZJOLT_API void zjoltRagdollRemoveFromPhysicsSystem(ZJoltRagdoll *ragdoll,
                                                    bool lock_bodies);
 
 /// The body ids of the ragdoll's parts, indexed by joint — index `i` is
 /// the body built from skeleton joint `i`. Maps a hit's ZJoltBodyId back
-/// to a limb, and lets zjoltBodyInterface* reach one part directly.
+/// to a limb, and lets zjoltBody* reach one part directly.
 ///
-/// Two-call protocol: NULL array is a size query. Ids stay valid until
-/// the last reference drops — do not destroy one directly.
+/// Two-call protocol: NULL array is a size query. Once a part was destroyed by
+/// its id, a call that returns a result is ZJOLT_RESULT_BODY_NOT_FOUND.
 ZJOLT_API ZJoltResult zjoltRagdollGetBodyIds(const ZJoltRagdoll *ragdoll,
                                              ZJoltBodyId *out_ids,
                                              uint32_t capacity,
@@ -705,11 +705,10 @@ ZJOLT_API const ZJoltRagdollSettings *zjoltRagdollGetRagdollSettings(
 ZJOLT_API uint32_t zjoltRagdollGetConstraintCount(const ZJoltRagdoll *ragdoll);
 
 /// One of them, NULL if `index` is past the end or `ragdoll` is NULL.
-/// Borrowed, owned by the ragdoll: do not Release or Remove it by hand
-/// (RemoveFromPhysicsSystem moves the whole ragdoll as one batch).
+/// Borrowed, owned by the ragdoll: do not Release it.
 ///
 /// Joint-index order, skipping the root: constraint `i` attaches the
-/// `i`-th non-root joint to its parent. Always a swing-twist constraint.
+/// `i`-th non-root joint to its parent. Additional constraints come last.
 ZJOLT_API ZJoltConstraint *zjoltRagdollGetConstraint(ZJoltRagdoll *ragdoll,
                                                      uint32_t index);
 
@@ -717,8 +716,7 @@ ZJOLT_API ZJoltConstraint *zjoltRagdollGetConstraint(ZJoltRagdoll *ragdoll,
 /// skeleton's first joint — what a camera, footstep or distance cull
 /// wants without reading every part back.
 ///
-/// ZJOLT_RESULT_INVALID_ARGUMENT for a ragdoll with no parts. If the
-/// body lock fails, outputs are zeroed/identity but the call still succeeds.
+/// ZJOLT_RESULT_INVALID_ARGUMENT for a ragdoll with no parts.
 ZJOLT_API ZJoltResult zjoltRagdollGetRootTransform(const ZJoltRagdoll *ragdoll,
                                                    ZJoltRVec3 *out_position,
                                                    ZJoltQuat *out_rotation,
@@ -730,8 +728,9 @@ ZJOLT_API ZJoltResult zjoltRagdollGetRootTransform(const ZJoltRagdoll *ragdoll,
 /// Two ragdolls sharing a DisableParentChildCollisions filter must not
 /// hold the same id: a filter is consulted only within one group id, so
 /// sharing lets every part of one ragdoll pass through the other's.
-ZJOLT_API void zjoltRagdollSetGroupId(ZJoltRagdoll *ragdoll, uint32_t group_id,
-                                      bool lock_bodies);
+ZJOLT_API ZJoltResult zjoltRagdollSetGroupId(ZJoltRagdoll *ragdoll,
+                                             uint32_t group_id,
+                                             bool lock_bodies);
 
 /// Wakes every part. ZJOLT_RESULT_INVALID_ARGUMENT for a ragdoll that was not
 /// added.
@@ -756,6 +755,7 @@ ZJOLT_API ZJoltResult zjoltRagdollAddLinearVelocity(
 /// takes it without being woken, as zjoltBodyAddImpulse.
 ZJOLT_API ZJoltResult zjoltRagdollAddImpulse(
     ZJoltRagdoll *ragdoll, const ZJoltVec3 *impulse, bool lock_bodies);
+/// Whether a part is awake, of those that are alive.
 ZJOLT_API bool zjoltRagdollIsActive(const ZJoltRagdoll *ragdoll,
                                     bool lock_bodies);
 
@@ -790,13 +790,11 @@ ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingKinematics(
     ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *pose, float delta_time,
     bool lock_bodies);
 
-/// Drives every constrained body toward `pose` by activating that joint's
-/// constraint motor in position mode. Reads `pose`'s LOCAL joint rotations
-/// directly (zjoltSkeletonPoseSetJoints is enough; unlike zjoltRagdollSetPose
-/// this does not need zjoltSkeletonPoseCalculateJointMatrices first). `pose`'s
-/// skeleton must be the ragdoll's.
+/// Drives every constrained body toward `pose` by the position motor of its
+/// joint. Reads `pose`'s LOCAL joint rotations (zjoltSkeletonPoseSetJoints is
+/// enough). `pose`'s skeleton must be the ragdoll's.
 ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingMotors(
-    ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *pose);
+    ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *pose, bool lock_bodies);
 
 /// As zjoltRagdollDriveToPoseUsingMotors, but also drives each motor's target
 /// velocity — computed from how `pose` differs from `prev_pose` over
@@ -804,7 +802,7 @@ ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingMotors(
 /// ragdoll's; `delta_time` must be positive.
 ZJOLT_API ZJoltResult zjoltRagdollDriveToPoseUsingMotorsWithVelocity(
     ZJoltRagdoll *ragdoll, const ZJoltSkeletonPose *prev_pose,
-    const ZJoltSkeletonPose *pose, float delta_time);
+    const ZJoltSkeletonPose *pose, float delta_time, bool lock_bodies);
 
 #ifdef __cplusplus
 }

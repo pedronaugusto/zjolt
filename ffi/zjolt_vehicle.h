@@ -1102,10 +1102,10 @@ ZJOLT_API void zjoltVehicleConstraintGetCollisionTesterCallback(
 //===----------------------------------------------------------------------===//
 // Step callbacks: the only place a host can act on wheel contacts in the
 // step that found them — reading afterward is always stale. Called from
-// PhysicsSystem::Update, every body/constraint mutex held, on whichever job
+// PhysicsSystem::Update, under the locks of the system, on whichever job
 // thread steps this vehicle (several vehicles' callbacks can run at once):
-//   * Read/write bodies and constraints; do not add/remove them or destroy
-//     this vehicle from its own callback.
+//   * As in a step listener, set the input of this vehicle or the velocity
+//     of a body, and add, remove or destroy nothing.
 //   * Do not assume single-threading — a shared `user` pointer's race is
 //     the caller's to avoid.
 //   * NOTHING MAY UNWIND OUT: a throw is std::terminate; an escape past the

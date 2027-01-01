@@ -8,7 +8,7 @@
 // build a body need the complete type too.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 namespace {
 
@@ -174,15 +174,12 @@ ZJoltResult zjoltGroupFilterTableIsCollisionEnabled(
 
 void zjoltBodySetCollisionGroup(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltCollisionGroup *group) {
-  if (system == nullptr) return;
-
   // A NULL `group` converts to the default-constructed CollisionGroup, which
   // already means "no group, no filter".
   const JPH::CollisionGroup jolt = zjolt::ToJolt(group);
-  // Takes a body write lock and does nothing if the id is stale, so this is
-  // safe to call with an id that has gone.
-  system->system.GetBodyInterface().SetCollisionGroup(zjolt::ToJolt(body),
-                                                      jolt);
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetCollisionGroup(id, jolt);
+  });
 }
 
 void zjoltBodyGetCollisionGroup(const ZJoltPhysicsSystem *system,
@@ -197,7 +194,7 @@ void zjoltBodyGetCollisionGroup(const ZJoltPhysicsSystem *system,
   // group-less body are the same answer here. That is upstream's choice, and
   // it is documented rather than papered over.
   const JPH::CollisionGroup &group =
-      system->system.GetBodyInterface().GetCollisionGroup(zjolt::ToJolt(body));
+      zjolt::Reads(system).GetCollisionGroup(zjolt::ToJolt(body));
 
   // The downcast is sound because the only filters that can reach a body
   // through this ABI came out of zjoltGroupFilterTableCreate or
@@ -211,8 +208,9 @@ void zjoltBodyGetCollisionGroup(const ZJoltPhysicsSystem *system,
 
 void zjoltBodyInvalidateContactCache(ZJoltPhysicsSystem *system,
                                      ZJoltBodyId body) {
-  if (system == nullptr) return;
-  system->system.GetBodyInterface().InvalidateContactCache(zjolt::ToJolt(body));
+  zjolt::ChangeBody(system, body, [](auto &iface, const auto &id) {
+    iface.InvalidateContactCache(id);
+  });
 }
 
 }  // extern "C"

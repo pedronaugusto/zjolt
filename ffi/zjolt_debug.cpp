@@ -9,7 +9,7 @@
 // and only the plain, always-available C structs cross it.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include "zjolt_debug.h"
 
@@ -21,7 +21,6 @@
 #include <Jolt/Physics/Constraints/ConstraintManager.h>
 #include <Jolt/Renderer/DebugRendererPlayback.h>
 #include <Jolt/Renderer/DebugRendererRecorder.h>
-#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
 #include <Jolt/Renderer/DebugRendererSimple.h>
 
@@ -422,12 +421,9 @@ constexpr zjolt::ContainerFormat kRecordingContainer = {
 template <typename Fn>
 ZJoltResult WithSoftBodyDraw(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
                              const ZJoltRMat44 *com_transform, Fn &&fn) {
-  const JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                               zjolt::ToJolt(body));
-  if (!lock.Succeeded())
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "no body with that id is in this physics system");
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsSoftBody())
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "that body is not a soft body");
@@ -1042,6 +1038,8 @@ ZJoltResult zjoltPhysicsSystemDrawBodies(
     jolt_filter = &filter_impl;
   }
 
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   system->system.DrawBodies(draw_settings, ToBase(renderer), jolt_filter);
   return ZJOLT_RESULT_OK;
 #else
@@ -1054,6 +1052,8 @@ ZJoltResult zjoltPhysicsSystemDrawConstraints(ZJoltPhysicsSystem *system,
   ZJOLT_ENTER();
   if (!zjolt::Present(system, renderer)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 #ifdef JPH_DEBUG_RENDERER
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   system->system.DrawConstraints(ToBase(renderer));
   return ZJOLT_RESULT_OK;
 #else
@@ -1066,6 +1066,8 @@ ZJoltResult zjoltPhysicsSystemDrawConstraintLimits(
   ZJOLT_ENTER();
   if (!zjolt::Present(system, renderer)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 #ifdef JPH_DEBUG_RENDERER
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   system->system.DrawConstraintLimits(ToBase(renderer));
   return ZJOLT_RESULT_OK;
 #else
@@ -1078,6 +1080,8 @@ ZJoltResult zjoltPhysicsSystemDrawConstraintReferenceFrame(
   ZJOLT_ENTER();
   if (!zjolt::Present(system, renderer)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 #ifdef JPH_DEBUG_RENDERER
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   system->system.DrawConstraintReferenceFrame(ToBase(renderer));
   return ZJOLT_RESULT_OK;
 #else

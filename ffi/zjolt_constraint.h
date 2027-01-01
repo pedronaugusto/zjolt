@@ -554,9 +554,9 @@ ZJOLT_API uint32_t zjoltConstraintGetRefCount(const ZJoltConstraint *constraint)
 
 /// Starts simulating `constraint` in `system`, and takes a reference of its
 /// own — see Ownership at the top of this file. It does nothing until both of
-/// its bodies are added, and while one of them is taken out. Refused when it is
-/// already in a system (Jolt asserts on a second add) or its bodies are not
-/// part of this one (Jolt would index the wrong body manager).
+/// its bodies are added, while one is taken out, and once one is destroyed.
+/// Refused when it is in a system already, when its bodies are not of this one,
+/// and with ZJOLT_RESULT_BODY_NOT_FOUND when one of them was destroyed.
 ZJOLT_API ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
                                          ZJoltConstraint *constraint);
 
@@ -568,7 +568,8 @@ ZJOLT_API ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
 ZJOLT_API ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
                                             ZJoltConstraint *constraint);
 
-/// Whether `constraint` is currently in `system`. Takes constant time.
+/// Whether `constraint` is currently in `system`. Takes constant time. Here and
+/// in the count below, nothing is in the system for a callback of a step.
 ZJOLT_API bool zjoltConstraintIsAdded(const ZJoltPhysicsSystem *system,
                                       const ZJoltConstraint *constraint);
 

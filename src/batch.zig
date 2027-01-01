@@ -56,11 +56,11 @@ pub const Batch = struct {
         ));
     }
 
-    /// Sorts and stages a batch: the half that can run on a worker thread, or
-    /// on several, while the simulation steps; `finalize` is the half that
-    /// cannot. Until then do not move a staged body or change its shape: the
-    /// tree is built for the place it has now. `add` and `setObjectLayer`
-    /// refuse it, and destroying it takes it out of the batch.
+    /// Sorts and stages a batch: the half that can run on worker threads,
+    /// several at once, and which waits for a step that is running. A staged
+    /// body is in no other batch and is not added by itself. Changing its place,
+    /// shape or layer makes `finalize` sort again, and destroying it takes it
+    /// out of the batch.
     pub fn prepare(self: Batch, bodies: []const body_mod.BodyId) err.Error!AddBatch {
         var handle: *c.BodyAddBatch = undefined;
         try err.check(c.zjoltBodyAddBatchPrepare(

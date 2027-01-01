@@ -29,9 +29,9 @@ ZJOLT_API ZJoltResult zjoltBodyAddBatch(ZJoltPhysicsSystem *system,
 
 /// Stages a batch for exactly one of Finalize/Abort. Owned by the system and
 /// aborted with it (not counted by zjoltLiveHandleCount). Any thread may call
-/// this, several at once, during a step too. Until then, do not move a staged
-/// body or change its shape; add and set-object-layer refuse it, and destroying
-/// it takes it out of the batch.
+/// this, several at once; one that calls during a step waits for its end.
+/// A staged body is in no other batch and is not added by itself. Changing its
+/// place, shape or layer makes finalize sort again; destroying it takes it out.
 ZJOLT_API ZJoltResult zjoltBodyAddBatchPrepare(ZJoltPhysicsSystem *system,
                                                const ZJoltBodyId *bodies,
                                                uint32_t count,

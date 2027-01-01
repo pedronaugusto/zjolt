@@ -277,7 +277,7 @@ pub extern fn zjoltRagdollGetConstraint(ragdoll: *Ragdoll, index: u32) ?*Constra
 
 pub extern fn zjoltRagdollGetRootTransform(ragdoll: *const Ragdoll, out_position: *RVec3, out_rotation: *Quat, lock_bodies: bool) Result;
 
-pub extern fn zjoltRagdollSetGroupId(ragdoll: *Ragdoll, group_id: group.GroupId, lock_bodies: bool) void;
+pub extern fn zjoltRagdollSetGroupId(ragdoll: *Ragdoll, group_id: group.GroupId, lock_bodies: bool) Result;
 
 pub extern fn zjoltRagdollActivate(ragdoll: *Ragdoll, lock_bodies: bool) Result;
 
@@ -299,6 +299,6 @@ pub extern fn zjoltRagdollGetPose(ragdoll: *Ragdoll, pose: *SkeletonPose, lock_b
 
 pub extern fn zjoltRagdollDriveToPoseUsingKinematics(ragdoll: *Ragdoll, pose: *const SkeletonPose, delta_time: f32, lock_bodies: bool) Result;
 
-pub extern fn zjoltRagdollDriveToPoseUsingMotors(ragdoll: *Ragdoll, pose: *const SkeletonPose) Result;
+pub extern fn zjoltRagdollDriveToPoseUsingMotors(ragdoll: *Ragdoll, pose: *const SkeletonPose, lock_bodies: bool) Result;
 
-pub extern fn zjoltRagdollDriveToPoseUsingMotorsWithVelocity(ragdoll: *Ragdoll, prev_pose: *const SkeletonPose, pose: *const SkeletonPose, delta_time: f32) Result;
+pub extern fn zjoltRagdollDriveToPoseUsingMotorsWithVelocity(ragdoll: *Ragdoll, prev_pose: *const SkeletonPose, pose: *const SkeletonPose, delta_time: f32, lock_bodies: bool) Result;

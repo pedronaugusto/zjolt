@@ -6,7 +6,7 @@
 // zjolt_internal.h must come first: it opens with <Jolt/Jolt.h>, and every Jolt
 // header assumes that one has already been seen. This ordering is the same in
 // every ffi translation unit.
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/FPFlushDenormals.h>
@@ -604,30 +604,8 @@ ZJoltResult zjoltJobSystemCreateThreadPool(uint32_t max_jobs,
                                            uint32_t max_barriers,
                                            int32_t num_threads,
                                            ZJoltJobSystem **out) {
-  ZJOLT_ENTER(out);
-  if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult checked = CheckPool(&max_jobs, max_barriers, num_threads);
-  if (checked != ZJOLT_RESULT_OK) return checked;
-
-  ZJoltJobSystem *handle = zjolt::New<ZJoltJobSystem>();
-  if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
-
-  JPH::JobSystemThreadPool *pool = zjolt::New<JPH::JobSystemThreadPool>(
-      static_cast<JPH::uint>(max_jobs), static_cast<JPH::uint>(max_barriers),
-      static_cast<int>(num_threads));
-  if (pool == nullptr) {
-    zjolt::Delete(handle);
-    return ZJOLT_RESULT_OUT_OF_MEMORY;
-  }
-
-  handle->impl = pool;
-  handle->destroy = DestroyThreadPool;
-  handle->kind = ZJoltJobSystemKind::ThreadPool;
-  handle->max_jobs = max_jobs - kPoolOwnJobs;
-  handle->max_barriers = max_barriers;
-  zjolt::HandleCreated();
-  *out = handle;
-  return ZJOLT_RESULT_OK;
+  return zjoltJobSystemCreateThreadPoolWithHooks(
+      max_jobs, max_barriers, num_threads, nullptr, nullptr, nullptr, out);
 }
 
 ZJoltResult zjoltJobSystemCreateThreadPoolWithHooks(
@@ -653,10 +631,10 @@ ZJoltResult zjoltJobSystemCreateThreadPoolWithHooks(
     return ZJOLT_RESULT_OUT_OF_MEMORY;
   }
 
-  if (thread_init != nullptr) {
-    pool->SetThreadInitFunction(
-        [thread_init, user](int index) { thread_init(user, static_cast<int32_t>(index)); });
-  }
+  pool->SetThreadInitFunction([pool, thread_init, user](int index) {
+    zjolt::SetJobSystemOfThread(pool);
+    if (thread_init != nullptr) thread_init(user, static_cast<int32_t>(index));
+  });
   if (thread_exit != nullptr) {
     pool->SetThreadExitFunction(
         [thread_exit, user](int index) { thread_exit(user, static_cast<int32_t>(index)); });
@@ -728,7 +706,11 @@ ZJoltResult zjoltJobSystemCreateHost(const ZJoltHostJobSystem *host,
 
 void zjoltJobRun(ZJoltJob *job) {
   if (job == nullptr) return;
-  ToJoltJob(job)->Execute();
+  auto *jolt_job = ToJoltJob(job);
+  const JPH::JobSystem *outer =
+      zjolt::SetJobSystemOfThread(jolt_job->GetJobSystem());
+  jolt_job->Execute();
+  zjolt::SetJobSystemOfThread(outer);
 }
 
 void zjoltJobAddRef(ZJoltJob *job) {

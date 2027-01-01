@@ -259,6 +259,7 @@ const zjolt_ffi_sources = [_][]const u8{
     "ffi/zjolt_shape.cpp",
     "ffi/zjolt_geometry.cpp",
     "ffi/zjolt_material.cpp",
+    "ffi/zjolt_access.cpp",
     "ffi/zjolt_system.cpp",
     "ffi/zjolt_body.cpp",
     "ffi/zjolt_collision.cpp",
@@ -668,6 +669,7 @@ const checks = [_]struct { name: []const u8, source: []const u8 }{
     .{ .name = "check-comments", .source = "ci/comments.zig" },
     .{ .name = "check-ignored", .source = "ci/ignored.zig" },
     .{ .name = "check-refcounts", .source = "ci/refcounts.zig" },
+    .{ .name = "check-access", .source = "ci/access.zig" },
 };
 
 /// One build configuration the suite runs in.

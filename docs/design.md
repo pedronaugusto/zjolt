@@ -112,9 +112,11 @@ caller reaches, and in a build with asserts on they abort the process.
 
 One kind is a call on something that is not in the state the call needs: an id
 whose body is gone, a body added twice, a static one that is moved. With
-asserts off such a call writes through a freed pointer. One helper in
-`ffi/zjolt_internal.h` looks the body up for every call that takes an id, and
-what the call then does depends on who needs to know:
+asserts off such a call writes through a freed pointer. There is one way from
+an id to a body that is changed, to the parts and joints of a ragdoll and to the
+list of constraints, `ffi/zjolt_access.h`: it takes the locks, gives what the
+call needs or says by name why not, and `ci/access.zig` refuses any other. What
+the call then does depends on who needs to know:
 
 - A call that makes something, or whose effect the caller would otherwise miss,
   is an error by name: `add` of a body that is gone, `activate` of one that is
@@ -126,8 +128,13 @@ what the call then does depends on who needs to know:
 The check and the call it guards run under one body lock, the one that Jolt's
 `BodyInterface` takes for the call anyway. Another thread can therefore destroy
 a body at any time between steps, and the call finds it there or gone, never
-half of each. Calls in a contact listener are the exception, as Jolt has them:
-it holds the locks already.
+half of each. What names several bodies, a batch, a joint or a ragdoll, holds
+the locks of all of them, and checks all before it changes one.
+
+A callback of a step runs under the locks of its system, and a call from it that
+took one would wait for itself. So the thread of a callback is marked: from it a
+change is refused, and a read goes without the lock. A call between two steps
+pays one comparison with zero for it.
 
 The same is done with an object layer outside the host's table, with the numbers
 a body, a shape or a soft body is made of, with a shape that has no mass on a

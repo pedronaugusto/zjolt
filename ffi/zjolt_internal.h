@@ -1829,28 +1829,20 @@ class ZJoltContactListenerAdapter final : public JPH::ContactListener {
 class ZJoltBodyActivationListenerAdapter final
     : public JPH::BodyActivationListener {
  public:
-  explicit ZJoltBodyActivationListenerAdapter(
-      const ZJoltBodyActivationListener &listener)
-      : listener_(listener) {}
+  ZJoltBodyActivationListenerAdapter(ZJoltPhysicsSystem *system,
+                                     const ZJoltBodyActivationListener &listener)
+      : system_(system), listener_(listener) {}
 
   void OnBodyActivated(const JPH::BodyID &inBodyID,
-                       JPH::uint64 inBodyUserData) override {
-    if (listener_.on_body_activated != nullptr)
-      listener_.on_body_activated(listener_.user, zjolt::ToC(inBodyID),
-                                  inBodyUserData);
-  }
-
+                       JPH::uint64 inBodyUserData) override;
   void OnBodyDeactivated(const JPH::BodyID &inBodyID,
-                         JPH::uint64 inBodyUserData) override {
-    if (listener_.on_body_deactivated != nullptr)
-      listener_.on_body_deactivated(listener_.user, zjolt::ToC(inBodyID),
-                                    inBodyUserData);
-  }
+                         JPH::uint64 inBodyUserData) override;
 
   /// What zjoltPhysicsSystemGetBodyActivationListener hands back.
   const ZJoltBodyActivationListener &Raw() const { return listener_; }
 
  private:
+  ZJoltPhysicsSystem *system_;
   ZJoltBodyActivationListener listener_;
 };
 
@@ -1967,17 +1959,20 @@ struct ZJoltPhysicsSystem {
   /// Defined in zjolt_batch.cpp.
   JPH::Array<ZJoltBodyAddBatch *> pending_batches;
 
-  /// The pending batch that each body is staged in, by the body's index, or
-  /// null. Written under `batch_mutex`, which is taken before a body's lock
-  /// and never while one is held.
-  struct Staged {
-    Staged() = default;
-    Staged(const Staged &other) : batch(other.batch.load()) {}
-    std::atomic<ZJoltBodyAddBatch *> batch{nullptr};
-  };
-  JPH::Array<Staged> staged;
-  JPH::Mutex batch_mutex;
+  /// Guards the list above, and nothing is locked while it is held.
+  JPH::Mutex pending_mutex;
 
+  /// The pending batch that each body is staged in, by the body's index, or
+  /// null. Read and written under the lock of that body.
+  JPH::Array<ZJoltBodyAddBatch *> staged;
+
+  /// Held from the question whether a constraint is in the world to the call
+  /// that puts it in or takes it out. Taken after the locks of bodies.
+  JPH::Mutex constraints_mutex;
+
+  /// How many steps of this system and callbacks of its activation listener
+  /// are running: what a call into it reads first. @see zjolt::InCallback.
+  std::atomic<uint32_t> in_callbacks{0};
   /// What the step that runs now runs on, null when none does.
   std::atomic<const JPH::JobSystem *> stepping_on{nullptr};
 
@@ -2024,98 +2019,6 @@ struct ZJoltPhysicsSystem {
 namespace zjolt {
 
 //===----------------------------------------------------------------------===//
-// What a call needs of the body it names
-//
-// Jolt checks a body id in some of its calls and only asserts it in the rest:
-// a stale id, a body added twice or one activated outside the simulation is a
-// write through a freed or null pointer where assertions are off. Every call
-// that takes a body id, one or many, asks here, and acts under the same lock.
-//===----------------------------------------------------------------------===//
-
-enum class Require {
-  /// A live body, added or not.
-  Live,
-  /// A live body in the simulation: ready to be removed or woken.
-  LiveAndAdded,
-  /// A live body outside the simulation and staged in no batch: ready to be
-  /// added.
-  LiveAndNotAdded,
-};
-
-/// Whether a batch that is prepared, and neither finalized nor aborted, holds
-/// this body.
-inline bool IsStaged(const ZJoltPhysicsSystem *system, const JPH::Body &body) {
-  return system->staged[body.GetID().GetIndex()].batch.load() != nullptr;
-}
-
-inline bool Satisfies(const ZJoltPhysicsSystem *system, const JPH::Body *body,
-                      Require require) {
-  if (body == nullptr) return false;
-  switch (require) {
-    case Require::LiveAndNotAdded:
-      return !body->IsInBroadPhase() && !IsStaged(system, *body);
-    case Require::LiveAndAdded:
-      return body->IsInBroadPhase();
-    case Require::Live:
-      break;
-  }
-  return true;
-}
-
-/// The error for a body that does not satisfy `require`; `body` is null for an
-/// id that names none.
-inline ZJoltResult RefuseBody(const ZJoltPhysicsSystem *system,
-                              const JPH::Body *body, Require require) {
-  if (body == nullptr) {
-    return SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                    "body id does not name a live body in this system");
-  }
-  return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                  require == Require::LiveAndAdded
-                      ? "the body is not added to the system"
-                  : IsStaged(system, *body)
-                      ? "the body is in a batch that is prepared and neither "
-                        "finalized nor aborted"
-                      : "the body is already added to the system");
-}
-
-/// One body under its own lock, if it is what the call needs. `Lock` is
-/// JPH::BodyLockRead or JPH::BodyLockWrite. What the caller then does through
-/// `GetBodyInterfaceNoLock` happens under the lock the check was made under.
-template <typename Lock>
-class CheckedBody {
- public:
-  CheckedBody(const ZJoltPhysicsSystem *system, ZJoltBodyId id,
-              Require require = Require::Live)
-      : system_(system),
-        lock_(system->system.GetBodyLockInterface(), ToJolt(id)),
-        require_(require),
-        held_(Satisfies(system, Found(), require)) {}
-
-  explicit operator bool() const { return held_; }
-  auto &operator*() const { return lock_.GetBody(); }
-  auto *operator->() const { return &lock_.GetBody(); }
-
-  /// Why this is not the body the call needs.
-  ZJoltResult Refusal() const {
-    return RefuseBody(system_, Found(), require_);
-  }
-
- private:
-  const JPH::Body *Found() const {
-    return lock_.Succeeded() ? &lock_.GetBody() : nullptr;
-  }
-
-  const ZJoltPhysicsSystem *system_;
-  Lock lock_;
-  Require require_;
-  bool held_;
-};
-
-using ReadBody = CheckedBody<JPH::BodyLockRead>;
-using WriteBody = CheckedBody<JPH::BodyLockWrite>;
-
-//===----------------------------------------------------------------------===//
 // Object layers
 //===----------------------------------------------------------------------===//
 
@@ -2158,48 +2061,6 @@ inline ZJoltResult IdTaken() {
       ZJOLT_RESULT_INVALID_ARGUMENT,
       "id: already names a live body, or its index is beyond max_bodies");
 }
-
-/// What a push does to the sleep of the body it lands on: an impulse wakes one
-/// that sleeps, a force also restarts the clock of one that is awake.
-enum class Wake { IfAsleep, RestartSleepTimer };
-
-/// Wakes a body that was pushed, under its write lock. One that is not added
-/// keeps the push and stays as it is: Jolt would put it on the list of active
-/// bodies all the same, and step a body the broad phase does not know.
-inline void WakePushed(ZJoltPhysicsSystem *system, const JPH::Body &body,
-                       Wake wake) {
-  if (!body.IsInBroadPhase()) return;
-  if (wake == Wake::IfAsleep && body.IsActive()) return;
-  system->system.GetBodyInterfaceNoLock().ActivateBody(body.GetID());
-}
-
-/// Forces and impulses: `push(body)` on a live dynamic body, nothing for any
-/// other, as Jolt's own calls.
-template <typename Push>
-void PushBody(ZJoltPhysicsSystem *system, ZJoltBodyId id, Wake wake,
-              Push push) {
-  const WriteBody found(system, id);
-  if (!found || !found->IsDynamic()) return;
-  push(*found);
-  WakePushed(system, *found, wake);
-}
-
-}  // namespace zjolt
-
-namespace zjolt {
-
-/// Aborts and frees every batch still staged on `system`.
-///
-/// Defined in zjolt_batch.cpp, called from zjoltPhysicsSystemDestroy, and
-/// declared here because those are different translation units. A batch that
-/// outlived its system would leave bodies marked as being in a broad-phase
-/// layer they were never inserted into.
-void AbortPendingBatches(ZJoltPhysicsSystem *system);
-
-/// Takes a body out of the batch it is staged in, if there is one; the rest of
-/// the batch stays. Before every destroy and unassign, and never with a body
-/// lock held.
-void Unstage(ZJoltPhysicsSystem *system, const JPH::BodyID &id);
 
 }  // namespace zjolt
 

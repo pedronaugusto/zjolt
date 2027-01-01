@@ -43,6 +43,19 @@ the Zig API or in what the build guarantees.
   maximum, is refused too, as one restored from a file always was.
 - A soft body is refused when its settings have no vertex, or when `optimize`
   was not called after the last constraint. Call it once at the end.
+- `Ragdoll.driveToPoseUsingMotors` and
+  `Ragdoll.driveToPoseUsingMotorsWithVelocity` take `lock_bodies` as their last
+  argument, as every other call on a ragdoll does: write `true`, or `false` in a
+  step listener. They lock the bodies they wake. In C,
+  `c.ragdoll.zjoltRagdollDriveToPoseUsingMotors` and
+  `c.ragdoll.zjoltRagdollDriveToPoseUsingMotorsWithVelocity` do.
+- `Ragdoll.setGroupId` returns an error: write `try`. In C,
+  `c.ragdoll.zjoltRagdollSetGroupId` returns a `ZJoltResult`.
+- A call from a callback of a step that changes the system of that step is
+  `error.InvalidArgument`, or does nothing where it returns no error. It waited
+  for ever, or changed what the step was working on. Note what is to be done,
+  and do it after `step`. `PhysicsSystem.lockRead` and its like give no body
+  there; `PhysicsSystem.tryGetBodyNoLock` does.
 - `PhysicsSystem.step` is `error.InvalidArgument` while another thread steps the
   same system. Step it from one thread at a time.
 - `RagdollSettings.createRagdoll` takes a `GroupId`, as the rest of the package
@@ -105,8 +118,8 @@ the Zig API or in what the build guarantees.
   static one: it does nothing, or is an error where the call has one.
 - A ragdoll part takes every field of its `BodyDesc`. Several were dropped.
 - Several threads may prepare batches at the same time, as the docs say. A
-  staged body that is destroyed leaves its batch, and a batch that names a body
-  twice is refused.
+  staged body can be changed and destroyed, also while another thread prepares
+  it, and a batch that names a body twice is refused and changes nothing.
 - `Batch.unassignIds` that fails leaves every body with its id, where it lost
   them.
 - A second `init`, which is refused, no longer replaces the allocator of the
@@ -120,7 +133,10 @@ the Zig API or in what the build guarantees.
 - A character that is destroyed leaves the collision lists it is in, and a list
   that is destroyed leaves its characters.
 - A rigid character can be destroyed while it is added, and it and a ragdoll
-  after one of their bodies was destroyed by its id.
+  after one of their bodies was destroyed by its id. Every other call on them
+  says then that the body is gone, where several read a freed one.
+- A ragdoll is not added while one of its joints is in the world, which put the
+  joint in twice.
 - A joint whose body is destroyed stays in the world and does nothing, where the
   next step read the freed body. Adding or waking it is `error.BodyNotFound`, as
   is `Scene.captureFrom` of a world that has one.

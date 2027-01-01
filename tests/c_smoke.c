@@ -2656,7 +2656,7 @@ int main(void) {
     zjoltBodyGetCollisionGroup(system, part_ids[1], &group);
     CHECK(group.group_id == 3, "the spawn set the group id");
     CHECK(group.sub_group_id == 1, "and the joint index is the sub-group");
-    zjoltRagdollSetGroupId(ragdoll, 9, true);
+    CHECK_OK(zjoltRagdollSetGroupId(ragdoll, 9, true));
     zjoltBodyGetCollisionGroup(system, part_ids[1], &group);
     CHECK(group.group_id == 9, "and it moves");
     CHECK(group.sub_group_id == 1, "without disturbing the sub-group");

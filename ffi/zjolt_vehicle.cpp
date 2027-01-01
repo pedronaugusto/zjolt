@@ -2,9 +2,8 @@
 // zjolt — wheeled and tracked vehicles.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
-#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Constraints/Constraint.h>
 #include <Jolt/Physics/Vehicle/MotorcycleController.h>
 #include <Jolt/Physics/Vehicle/TrackedVehicleController.h>
@@ -659,8 +658,7 @@ class VehicleCollisionTesterCallbackAdapter final
     ZJoltVehicleGroundContact contact{};
     if (!table.collide(table.user, &input, &contact)) return false;
 
-    JPH::Body *body = inPhysicsSystem.GetBodyLockInterfaceNoLock().TryGetBody(
-        zjolt::ToJolt(contact.body));
+    JPH::Body *body = zjolt::BodyInStep(inPhysicsSystem, contact.body);
     if (body == nullptr) return false;
 
     outBody = body;
@@ -690,8 +688,7 @@ class VehicleCollisionTesterCallbackAdapter final
         zjolt::ToC(ioContactNormal), ioSuspensionLength};
     table.predict_contact_properties(table.user, &input, &contact);
 
-    JPH::Body *body = inPhysicsSystem.GetBodyLockInterfaceNoLock().TryGetBody(
-        zjolt::ToJolt(contact.body));
+    JPH::Body *body = zjolt::BodyInStep(inPhysicsSystem, contact.body);
     if (body != nullptr) ioBody = body;
     ioSubShapeID = zjolt::ToJoltSubShapeId(contact.sub_shape_id);
     ioContactPosition = zjolt::ToJoltR(contact.position);
@@ -1133,15 +1130,12 @@ ZJoltResult zjoltVehicleConstraintCreate(ZJoltPhysicsSystem *system,
   }
   fresh->SetVehicleCollisionTester(tester);
 
-  system->system.AddConstraint(fresh);
-  system->system.AddStepListener(fresh);
-
   ZJoltVehicleConstraint *handle = zjolt::New<ZJoltVehicleConstraint>();
   if (handle == nullptr) {
-    system->system.RemoveStepListener(fresh);
-    system->system.RemoveConstraint(fresh);
+    zjolt::Delete(fresh);
     return ZJOLT_RESULT_OUT_OF_MEMORY;
   }
+  zjolt::AddVehicle(system, fresh);
 
   handle->impl = fresh;
   handle->owner = system;
@@ -1159,12 +1153,12 @@ ZJoltResult zjoltVehicleConstraintCreate(ZJoltPhysicsSystem *system,
 void zjoltVehicleConstraintDestroy(ZJoltVehicleConstraint *constraint) {
   if (constraint == nullptr) return;
   JPH::VehicleConstraint *impl = constraint->impl.GetPtr();
-  if (impl != nullptr) {
-    constraint->owner->system.RemoveStepListener(impl);
-    constraint->owner->system.RemoveConstraint(impl);
+  if (impl != nullptr &&
+      zjolt::RemoveVehicle(constraint->owner, impl) != ZJOLT_RESULT_OK) {
+    return;
   }
   // Drops the handle's own reference. If this is the last one (the usual
-  // case — RemoveConstraint above dropped the system's), the constraint
+  // case — RemoveVehicle above dropped the system's), the constraint
   // deletes itself through Jolt's allocator here — and with it the tester
   // reference it holds, leaving the handle's own `tester` below as the last.
   constraint->impl = nullptr;

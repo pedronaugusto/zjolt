@@ -981,14 +981,14 @@ pub const Ragdoll = struct {
 
     /// Adds every body and constraint to the system passed to
     /// `RagdollSettings.createRagdoll`. `error.InvalidArgument`, and nothing
-    /// added, if a body of it is in the system already.
+    /// added, if a body or a constraint of it is in the system already.
     pub fn addToPhysicsSystem(self: Ragdoll, activation: body_mod.Activation, lock_bodies: bool) err.Error!void {
         try err.check(c.zjoltRagdollAddToPhysicsSystem(self.handle, activation, lock_bodies));
     }
 
-    /// Takes them back out again, leaving the ragdoll alive and addable
-    /// again. Nothing to do for a ragdoll that is not in the system, and not
-    /// something `release` needs done for it.
+    /// Takes out of the system what of the ragdoll is in it, leaving the
+    /// ragdoll alive and addable again. Not something `release` needs done for
+    /// it.
     pub fn removeFromPhysicsSystem(self: Ragdoll, lock_bodies: bool) void {
         c.zjoltRagdollRemoveFromPhysicsSystem(self.handle, lock_bodies);
     }
@@ -1004,9 +1004,9 @@ pub const Ragdoll = struct {
     /// Writes the ragdoll's body ids into `out`, indexed by joint: `out[i]` is
     /// the body from skeleton joint `i`. `out` needs at least `bodyCount()`
     /// entries; a shorter one reports `error.BufferTooSmall`, writing nothing.
-    ///
-    /// Ids stay valid until the ragdoll's last reference drops — do not destroy
-    /// one through `BodyInterface`.
+    /// Once a part was destroyed by its id, calls that can fail are
+    /// `error.BodyNotFound`; `removeFromPhysicsSystem` and `release` still do
+    /// their work on the rest.
     pub fn getBodyIds(self: Ragdoll, out: []body_mod.BodyId) err.Error![]body_mod.BodyId {
         var count: u32 = undefined;
         try err.check(c.zjoltRagdollGetBodyIds(
@@ -1035,12 +1035,11 @@ pub const Ragdoll = struct {
         return c.zjoltRagdollGetConstraintCount(self.handle);
     }
 
-    /// One of them, `null` past the end. Borrowed, owned by the ragdoll:
-    /// do not `release` or remove it by hand (`removeFromPhysicsSystem`
-    /// moves the whole ragdoll as one batch).
+    /// One of them, `null` past the end. Borrowed, owned by the ragdoll: do
+    /// not `release` it.
     ///
     /// Joint-index order, skipping the root: constraint `i` attaches the
-    /// `i`-th non-root joint to its parent. Always a swing-twist constraint.
+    /// `i`-th non-root joint to its parent. Additional constraints come last.
     pub fn getConstraint(self: Ragdoll, index: u32) ?constraint_mod.Constraint {
         const handle = c.zjoltRagdollGetConstraint(self.handle, index) orelse return null;
         return .{ .handle = handle };
@@ -1049,8 +1048,7 @@ pub const Ragdoll = struct {
     /// Where the ragdoll is: the world transform of the body built from
     /// the skeleton's first joint, without reading every part back.
     ///
-    /// `error.InvalidArgument` for a ragdoll with no parts. If the body
-    /// lock fails, outputs are zeroed/identity but the call still succeeds.
+    /// `error.InvalidArgument` for a ragdoll with no parts.
     pub fn rootTransform(self: Ragdoll, lock_bodies: bool) err.Error!struct {
         position: math.RVec3,
         rotation: math.Quat,
@@ -1072,8 +1070,8 @@ pub const Ragdoll = struct {
     /// Ragdolls sharing a `disableParentChildCollisions` filter must not
     /// hold the same id: a filter is consulted only within one group id,
     /// so sharing lets every part of one ragdoll pass through the other's.
-    pub fn setGroupId(self: Ragdoll, group_id: group_mod.GroupId, lock_bodies: bool) void {
-        c.zjoltRagdollSetGroupId(self.handle, group_id, lock_bodies);
+    pub fn setGroupId(self: Ragdoll, group_id: group_mod.GroupId, lock_bodies: bool) err.Error!void {
+        try err.check(c.zjoltRagdollSetGroupId(self.handle, group_id, lock_bodies));
     }
 
     /// Wakes every part. `error.InvalidArgument` for a ragdoll that was not
@@ -1126,6 +1124,7 @@ pub const Ragdoll = struct {
         try err.check(c.zjoltRagdollAddImpulse(self.handle, &impulse, lock_bodies));
     }
 
+    /// Whether a part is awake, of those that are alive.
     pub fn isActive(self: Ragdoll, lock_bodies: bool) bool {
         return c.zjoltRagdollIsActive(self.handle, lock_bodies);
     }
@@ -1173,11 +1172,10 @@ pub const Ragdoll = struct {
 
     /// Drives every constrained body toward `pose` by activating that
     /// joint's constraint motor in position mode. Reads `pose`'s LOCAL joint
-    /// rotations directly (`SkeletonPose.setJoints` is enough; unlike
-    /// `setPose` this does not need `calculateJointMatrices` first). `pose`'s
+    /// rotations (`SkeletonPose.setJoints` is enough). `pose`'s
     /// skeleton must be the ragdoll's.
-    pub fn driveToPoseUsingMotors(self: Ragdoll, pose: SkeletonPose) err.Error!void {
-        try err.check(c.zjoltRagdollDriveToPoseUsingMotors(self.handle, pose.handle));
+    pub fn driveToPoseUsingMotors(self: Ragdoll, pose: SkeletonPose, lock_bodies: bool) err.Error!void {
+        try err.check(c.zjoltRagdollDriveToPoseUsingMotors(self.handle, pose.handle, lock_bodies));
     }
 
     /// As `driveToPoseUsingMotors`, but also drives each motor's target
@@ -1189,12 +1187,14 @@ pub const Ragdoll = struct {
         prev_pose: SkeletonPose,
         pose: SkeletonPose,
         delta_time: f32,
+        lock_bodies: bool,
     ) err.Error!void {
         try err.check(c.zjoltRagdollDriveToPoseUsingMotorsWithVelocity(
             self.handle,
             prev_pose.handle,
             pose.handle,
             delta_time,
+            lock_bodies,
         ));
     }
 };

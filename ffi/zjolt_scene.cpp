@@ -10,7 +10,7 @@
 // buffer handed to a scene restore is refused on the tag, never parsed.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 #include "zjolt_scene.h"
 
 #include <Jolt/Core/UnorderedSet.h>
@@ -316,6 +316,9 @@ ZJoltResult zjoltSceneFromPhysicsSystem(ZJoltScene *scene,
   ZJOLT_ENTER();
   if (!zjolt::Present(scene, system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
+
   const JPH::PhysicsSystem &jolt_system = system->system;
 
   // Jolt looks every constraint's two bodies up in a map it built from the
@@ -434,6 +437,9 @@ ZJoltResult zjoltSceneCreateBodies(const ZJoltScene *scene,
                                    ZJoltPhysicsSystem *system) {
   ZJOLT_ENTER();
   if (!zjolt::Present(scene, system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   const JPH::PhysicsScene *jolt = zjolt::ToJolt(scene);
   const ZJoltResult valid = ValidateInstantiable(*jolt);

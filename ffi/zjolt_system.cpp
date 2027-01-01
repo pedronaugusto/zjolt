@@ -2,7 +2,7 @@
 // zjolt — the physics system: layers, listeners, the step, and bulk read-back.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 #include "zjolt_query_internal.h"
 
 #include <Jolt/Core/Mutex.h>
@@ -185,6 +185,22 @@ JPH::ValidateResult ZJoltContactListenerAdapter::OnContactValidate(
       break;
   }
   return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+}
+
+void ZJoltBodyActivationListenerAdapter::OnBodyActivated(
+    const JPH::BodyID &inBodyID, JPH::uint64 inBodyUserData) {
+  if (listener_.on_body_activated == nullptr) return;
+  const zjolt::CallbackScope scope(system_, /*holds_active_bodies=*/true);
+  listener_.on_body_activated(listener_.user, zjolt::ToC(inBodyID),
+                              inBodyUserData);
+}
+
+void ZJoltBodyActivationListenerAdapter::OnBodyDeactivated(
+    const JPH::BodyID &inBodyID, JPH::uint64 inBodyUserData) {
+  if (listener_.on_body_deactivated == nullptr) return;
+  const zjolt::CallbackScope scope(system_, /*holds_active_bodies=*/true);
+  listener_.on_body_deactivated(listener_.user, zjolt::ToC(inBodyID),
+                                inBodyUserData);
 }
 
 void ZJoltContactListenerAdapter::OnContactAdded(
@@ -654,6 +670,8 @@ class StepReservation {
 ZJoltResult RunStep(ZJoltPhysicsSystem *system, float delta_time,
                     int32_t collision_steps, JPH::TempAllocator &temp,
                     ZJoltJobSystem *job_system, uint32_t *out_error) {
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   const StepTurn turn(system, job_system->impl);
   if (!turn) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -664,6 +682,7 @@ ZJoltResult RunStep(ZJoltPhysicsSystem *system, float delta_time,
   if (reservation.refusal() != nullptr)
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            reservation.refusal());
+  const zjolt::CallbackScope scope(system, /*holds_active_bodies=*/false);
   const JPH::EPhysicsUpdateError error =
       system->system.Update(delta_time, collision_steps, &temp,
                             job_system->impl);
@@ -892,7 +911,7 @@ ZJoltResult zjoltPhysicsSystemCreate(const ZJoltPhysicsSystemDesc *desc,
                       system->object_vs_broad_phase_filter,
                       system->object_layer_pair_filter);
 
-  system->staged.resize(desc->max_bodies);
+  system->staged.resize(desc->max_bodies, nullptr);
 
   // Captured now, because clearing a combine callback later has to put
   // something back and `SetCombineFriction(nullptr)` is not it — the solver
@@ -929,6 +948,7 @@ void zjoltPhysicsSystemGetObjectLayerPairFilter(
 
 void zjoltPhysicsSystemDestroy(ZJoltPhysicsSystem *system) {
   if (system == nullptr) return;
+  if (zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK) return;
 
   // A batch that was prepared and never finalised has left its bodies marked
   // as belonging to a broad-phase layer they were never inserted into. Unwind
@@ -1054,11 +1074,13 @@ void zjoltPhysicsSystemGetGravity(const ZJoltPhysicsSystem *system,
 
 void zjoltPhysicsSystemOptimizeBroadPhase(ZJoltPhysicsSystem *system) {
   if (system == nullptr) return;
+  if (zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK) return;
   system->system.OptimizeBroadPhase();
 }
 
 uint32_t zjoltPhysicsSystemGetNumBodies(const ZJoltPhysicsSystem *system) {
   if (system == nullptr) return 0;
+  if (zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK) return 0;
   return system->system.GetNumBodies();
 }
 
@@ -1077,6 +1099,8 @@ ZJoltResult zjoltPhysicsSystemSetContactListener(
     ZJoltPhysicsSystem *system, const ZJoltContactListener *listener) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (listener == nullptr) {
     system->system.SetContactListener(nullptr);
@@ -1104,6 +1128,8 @@ ZJoltResult zjoltPhysicsSystemSetBodyActivationListener(
     ZJoltPhysicsSystem *system, const ZJoltBodyActivationListener *listener) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (listener == nullptr) {
     system->system.SetBodyActivationListener(nullptr);
@@ -1113,7 +1139,7 @@ ZJoltResult zjoltPhysicsSystemSetBodyActivationListener(
   }
 
   ZJoltBodyActivationListenerAdapter *adapter =
-      zjolt::New<ZJoltBodyActivationListenerAdapter>(*listener);
+      zjolt::New<ZJoltBodyActivationListenerAdapter>(system, *listener);
   if (adapter == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
 
   system->system.SetBodyActivationListener(adapter);
@@ -1154,6 +1180,8 @@ ZJoltResult zjoltPhysicsSystemSetSimShapeFilter(
     ZJoltPhysicsSystem *system, const ZJoltSimShapeFilter *filter) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (filter == nullptr) {
     system->system.SetSimShapeFilter(nullptr);
@@ -1191,6 +1219,8 @@ ZJoltResult zjoltPhysicsSystemSetSimCollideBodyVsBody(
     ZJoltPhysicsSystem *system, const ZJoltSimCollideBodyVsBody *hook) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (hook == nullptr || hook->collide == nullptr) {
     ClearSimCollideEntry(system);
@@ -1363,9 +1393,14 @@ ZJoltResult zjoltPhysicsSystemGetActiveBodies(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, out_count)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const JPH::EBodyType type = zjolt::ToJoltBodyType(zjolt::RawEnum(body_type));
   JPH::BodyIDVector ids;
-  system->system.GetActiveBodies(
-      zjolt::ToJoltBodyType(zjolt::RawEnum(body_type)), ids);
+  if (zjolt::HoldsActiveBodies(system)) {
+    const JPH::BodyID *active = system->system.GetActiveBodiesUnsafe(type);
+    ids.assign(active, active + system->system.GetNumActiveBodies(type));
+  } else {
+    system->system.GetActiveBodies(type, ids);
+  }
   return CopyBodyIds(ids, out_ids, capacity, out_count);
 }
 
@@ -1374,6 +1409,8 @@ ZJoltResult zjoltPhysicsSystemGetBodies(const ZJoltPhysicsSystem *system,
                                         uint32_t *out_count) {
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, out_count)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   JPH::BodyIDVector ids;
   system->system.GetBodies(ids);
@@ -1383,7 +1420,8 @@ ZJoltResult zjoltPhysicsSystemGetBodies(const ZJoltPhysicsSystem *system,
 void zjoltPhysicsSystemGetBodyStats(const ZJoltPhysicsSystem *system,
                                     ZJoltBodyStats *out) {
   if (out == nullptr) return;
-  if (system == nullptr) {
+  if (system == nullptr ||
+      zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK) {
     *out = ZJoltBodyStats{};
     return;
   }
@@ -1444,8 +1482,7 @@ bool zjoltPhysicsSystemWereBodiesInContact(const ZJoltPhysicsSystem *system,
 const ZJoltBody *zjoltPhysicsSystemTryGetBodyNoLock(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return nullptr;
-  return zjolt::ToC(
-      system->system.GetBodyLockInterfaceNoLock().TryGetBody(zjolt::ToJolt(body)));
+  return zjolt::ToC(zjolt::BodyInStep(system->system, body));
 }
 
 void zjoltPhysicsSystemGetActiveBodiesUnsafe(const ZJoltPhysicsSystem *system,
@@ -1490,6 +1527,8 @@ ZJoltResult zjoltPhysicsSystemSetSettings(
     ZJoltPhysicsSystem *system, const ZJoltPhysicsSettings *settings) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, settings)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (const char *why = WhySettingsRefused(*settings))
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, why);
@@ -1586,6 +1625,8 @@ ZJoltResult zjoltPhysicsSystemAddStepListener(ZJoltPhysicsSystem *system,
                                               ZJoltStepListener **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   if (listener == nullptr) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "a step listener needs a callback");
@@ -1609,6 +1650,8 @@ ZJoltResult zjoltPhysicsSystemRemoveStepListener(ZJoltPhysicsSystem *system,
                                                  ZJoltStepListener *listener) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, listener)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   // Jolt asserts that the listener is in its list, which a caller
   // reaches by removing twice or by removing a handle from another

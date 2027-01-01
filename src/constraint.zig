@@ -452,7 +452,8 @@ pub const Constraint = struct {
         try err.check(c.zjoltConstraintRemove(system.handle, self.handle));
     }
 
-    /// Whether it is currently in `system`. Takes constant time.
+    /// Whether it is currently in `system`. Takes constant time. False in a
+    /// callback of a step, which cannot ask.
     pub fn isAddedTo(self: Constraint, system: system_mod.PhysicsSystem) bool {
         return c.zjoltConstraintIsAdded(system.handle, self.handle);
     }
@@ -485,8 +486,8 @@ pub const Constraint = struct {
     /// `BodyInterface.activate`, for when what a caller has in hand is the
     /// joint rather than either body it names.
     ///
-    /// Same two refusals as `addTo`: not a two-body constraint, or its bodies
-    /// do not belong to `system`.
+    /// Refused for what is not a two-body constraint, for bodies of another
+    /// system or that were destroyed, and while one of the two is not added.
     pub fn activate(self: Constraint, system: system_mod.PhysicsSystem) err.Error!void {
         try err.check(c.zjoltConstraintActivate(system.handle, self.handle));
     }
@@ -1582,6 +1583,7 @@ pub const Constraint = struct {
 };
 
 /// How many constraints are currently added to `system`.
+/// 0 in a callback of a step, which cannot ask.
 pub fn count(system: system_mod.PhysicsSystem) u32 {
     return c.zjoltPhysicsSystemGetNumConstraints(system.handle);
 }

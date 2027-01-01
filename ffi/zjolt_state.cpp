@@ -12,10 +12,9 @@
 // see ZJoltStream in zjolt_core.h.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include <Jolt/Core/QuickSort.h>
-#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/StateRecorder.h>
 
 namespace {
@@ -328,6 +327,8 @@ ZJoltResult zjoltPhysicsSystemSaveState(const ZJoltPhysicsSystem *system,
                                         size_t *out_size) {
   ZJOLT_ENTER(out_size);
   if (!zjolt::Present(system, out_size)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   // Jolt's own mask is a uint8, so a bit outside the four this ABI names does
   // not merely mean nothing — it is truncated on the way in and then written
@@ -400,6 +401,8 @@ ZJoltResult zjoltPhysicsSystemRestoreState(ZJoltPhysicsSystem *system,
                                            bool is_last_part) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, data)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   zjolt::ContainerContents contents;
   const ZJoltResult framed =
@@ -438,6 +441,7 @@ ZJoltResult zjoltPhysicsSystemRestoreState(ZJoltPhysicsSystem *system,
   zjolt::HostStream stream(zjolt::StreamOverMemory(&cursor));
   stream.SetIsLastPart(is_last_part);
 
+  zjolt::DropPendingTrees(system);
   bool restored;
   if (filter != nullptr) {
     StateFilterAdapter adapter(*filter);
@@ -557,6 +561,7 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLocked(ZJoltPhysicsSystem *system,
   cursor.in = contents.payload;
   cursor.size = contents.payload_size;
   zjolt::HostStream stream(zjolt::StreamOverMemory(&cursor));
+  zjolt::DropTreeOf(system, *jbody);
   system->system.RestoreBodyState(*jbody, stream);
   if (stream.IsEOF()) {
     return zjolt::SetError(ZJOLT_RESULT_BAD_FORMAT,
@@ -604,6 +609,8 @@ ZJoltResult zjoltPhysicsSystemSaveStateStream(
     const ZJoltStream *stream) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, stream)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   if (!zjolt::StreamCanWrite(stream)) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "stream needs write and is_failed to save through");
@@ -657,6 +664,8 @@ ZJoltResult zjoltPhysicsSystemRestoreStateStream(
     bool is_last_part) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system, stream)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
   if (!zjolt::StreamCanRead(stream)) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -701,6 +710,7 @@ ZJoltResult zjoltPhysicsSystemRestoreStateStream(
   }
 
   host.SetIsLastPart(is_last_part);
+  zjolt::DropPendingTrees(system);
   bool restored;
   if (filter != nullptr) {
     StateFilterAdapter adapter(*filter);
@@ -796,6 +806,7 @@ ZJoltResult zjoltPhysicsSystemRestoreBodyStateLockedStream(
         "puts motion back onto the same kind of body it was saved from");
   }
 
+  zjolt::DropTreeOf(system, *jbody);
   system->system.RestoreBodyState(*jbody, host);
   if (host.IsFailed()) {
     return zjolt::SetError(ZJOLT_RESULT_IO_ERROR,

@@ -729,6 +729,7 @@ ZJOLT_API ZJoltResult zjoltPhysicsSystemGetActiveBodies(
     ZJoltBodyId *out_ids, uint32_t capacity, uint32_t *out_count);
 
 /// Every body in the system, awake or not, in no particular order.
+/// ZJOLT_RESULT_INVALID_ARGUMENT in a callback of a step.
 ZJOLT_API ZJoltResult zjoltPhysicsSystemGetBodies(
     const ZJoltPhysicsSystem *system, ZJoltBodyId *out_ids, uint32_t capacity,
     uint32_t *out_count);
@@ -772,11 +773,12 @@ ZJOLT_API bool zjoltShapeMustBeStatic(const ZJoltShape *shape);
 // Body locks
 //
 // Holds the body for a scope, handing out a borrowed ZJoltBody (must not
-// outlive it); release is the caller's job. `body` is NULL for a stale id.
+// outlive it); release is the caller's job. `body` is NULL for a stale id, and
+// in a callback of a step: zjoltPhysicsSystemTryGetBodyNoLock is for those.
 //===----------------------------------------------------------------------===//
 
 typedef struct ZJoltBodyLock {
-  /// NULL when the body id does not name a live body.
+  /// NULL when there is no body to have. Release the lock all the same.
   ZJoltBody *body;
   /// Implementation detail. Do not read, do not copy this struct while held.
   void *_reserved[2];

@@ -23,5 +23,5 @@
       "parse": "a recording this package's own debug Recorder made, played back in the same tool"
     }
   },
-  "checks": ["check-comments", "check-ignored", "check-refcounts", "check-coverage"]
+  "checks": ["check-comments", "check-ignored", "check-refcounts", "check-access", "check-coverage"]
 }

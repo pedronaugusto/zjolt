@@ -8,7 +8,7 @@
 // exists to give it presence.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 #include "zjolt_transformed.h"
 
 #include <Jolt/Geometry/RayAABox.h>
@@ -55,6 +55,34 @@ JPH::CharacterVirtual *Impl(ZJoltCharacter *character) {
 
 const JPH::CharacterVirtual *Impl(const ZJoltCharacter *character) {
   return character != nullptr ? character->impl.GetPtr() : nullptr;
+}
+
+/// What a call needs that collides a character with its world: the world, and
+/// not to be a callback of it, as it takes the locks of bodies on the way.
+ZJoltResult CheckWorld(const ZJoltPhysicsSystem *owner) {
+  if (owner == nullptr) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "the character's physics system was destroyed");
+  }
+  return zjolt::RefuseCallback(owner);
+}
+
+/// Gets a character ready for a call that may take its inner body along.
+ZJoltResult FreeInnerBody(ZJoltCharacter *character) {
+  const JPH::BodyID &id = character->impl->GetInnerBodyID();
+  if (id.IsInvalid()) return ZJOLT_RESULT_OK;
+  const ZJoltResult checked = CheckWorld(character->owner);
+  if (checked != ZJOLT_RESULT_OK) return checked;
+  // One that was destroyed by its id is left alone by Jolt as well.
+  const zjolt::WriteBody body(character->owner, zjolt::ToC(id));
+  if (body) (void)body.Interface();
+  return ZJOLT_RESULT_OK;
+}
+
+/// Both of the above, for a call that collides the character and moves it.
+ZJoltResult CheckMove(ZJoltCharacter *character) {
+  const ZJoltResult checked = CheckWorld(character->owner);
+  return checked != ZJOLT_RESULT_OK ? checked : FreeInnerBody(character);
 }
 
 // Takes the raw integer, not the enum — see zjolt::RawEnum in
@@ -195,6 +223,42 @@ ZJoltResult MakeSupportingVolume(const ZJoltVec3 *normal, float distance,
   // rather than tidy it. Only the sign of the signed distance is read.
   *out = JPH::Plane(direction, distance);
   return ZJOLT_RESULT_OK;
+}
+
+/// Whether `shape` fits where a rigid character is: nothing that it overlaps
+/// there is deeper in it than `max_penetration_depth`.
+bool HasRoom(const JPH::Character &character, const JPH::Shape *shape,
+             float max_penetration_depth) {
+  class Collector : public JPH::CollideShapeCollector {
+   public:
+    explicit Collector(float most) : most_(most) {}
+    void AddHit(const JPH::CollideShapeResult &result) override {
+      if (result.mPenetrationDepth <= most_) return;
+      had_collision = true;
+      ForceEarlyOut();
+    }
+    bool had_collision = false;
+
+   private:
+    float most_;
+  };
+  JPH::RVec3 position;
+  JPH::Quat rotation;
+  character.GetPositionAndRotation(position, rotation);
+  Collector collector(max_penetration_depth);
+  character.CheckCollision(position, rotation, character.GetLinearVelocity(),
+                           0.0f, shape, position, collector);
+  return !collector.had_collision;
+}
+
+/// The system and the body of a rigid character, for the calls on bodies to
+/// answer: null and none for a null handle.
+ZJoltPhysicsSystem *WorldOf(const ZJoltRigidCharacter *character) {
+  return character != nullptr ? character->owner : nullptr;
+}
+ZJoltBodyId BodyOf(const ZJoltRigidCharacter *character) {
+  return character != nullptr ? zjolt::ToC(character->impl->GetBodyID())
+                              : ZJOLT_BODY_ID_INVALID;
 }
 
 JPH::Character *Impl(ZJoltRigidCharacter *character) {
@@ -694,6 +758,9 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
                            "a character needs a shape");
   }
 
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
+
   JPH::CharacterVirtualSettings settings;
   settings.mShape = zjolt::ToJolt(desc->shape);
   settings.mUp = zjolt::ToJolt(desc->up);
@@ -774,13 +841,19 @@ ZJoltResult zjoltCharacterCreate(ZJoltPhysicsSystem *system,
 
 void zjoltCharacterDestroy(ZJoltCharacter *character) {
   if (character == nullptr) return;
+  const JPH::BodyID inner = character->impl->GetInnerBodyID();
+  if (character->owner != nullptr && !inner.IsInvalid()) {
+    if (zjolt::RefuseCallback(character->owner) != ZJOLT_RESULT_OK) return;
+    const zjolt::WriteBody body(character->owner, zjolt::ToC(inner));
+    if (body) body.Destroy();
+  }
   Unregister(character->owner == nullptr ? nullptr : &character->owner->characters,
              character);
   while (!character->listed_in.empty())
     Unlist(character->listed_in.back(), character);
   Ask(character, nullptr);
-  // Dropping the Ref runs CharacterVirtual's destructor, which removes the
-  // inner body from the system if there was one.
+  // Dropping the Ref runs CharacterVirtual's destructor, which finds the inner
+  // body gone.
   character->impl = nullptr;
   zjolt::Delete(character);
   zjolt::HandleDestroyed();
@@ -797,6 +870,8 @@ ZJoltResult zjoltCharacterUpdate(ZJoltCharacter *character, float delta_time,
   ZJOLT_ENTER();
   JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl, gravity)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckMove(character);
+  if (checked != ZJOLT_RESULT_OK) return checked;
   if (!(delta_time > 0.0f)) return ZJOLT_RESULT_OK;
 
   zjolt::QueryFilters adapters(filters);
@@ -840,6 +915,7 @@ void zjoltCharacterSetPosition(ZJoltCharacter *character,
                                const ZJoltRVec3 *position) {
   JPH::CharacterVirtual *impl = Impl(character);
   if (impl == nullptr || position == nullptr) return;
+  if (FreeInnerBody(character) != ZJOLT_RESULT_OK) return;
   impl->SetPosition(zjolt::ToJoltR(*position));
 }
 
@@ -854,6 +930,7 @@ void zjoltCharacterSetRotation(ZJoltCharacter *character,
                                const ZJoltQuat *rotation) {
   JPH::CharacterVirtual *impl = Impl(character);
   if (impl == nullptr || rotation == nullptr) return;
+  if (FreeInnerBody(character) != ZJOLT_RESULT_OK) return;
   impl->SetRotation(zjolt::ToJoltRotation(*rotation));
 }
 
@@ -919,6 +996,7 @@ uint64_t zjoltCharacterGetGroundUserData(const ZJoltCharacter *character) {
 void zjoltCharacterUpdateGroundVelocity(ZJoltCharacter *character) {
   JPH::CharacterVirtual *impl = Impl(character);
   if (impl == nullptr) return;
+  if (CheckWorld(character->owner) != ZJOLT_RESULT_OK) return;
   impl->UpdateGroundVelocity();
 }
 
@@ -928,15 +1006,12 @@ ZJoltResult zjoltCharacterGetAdjustedBodyVelocity(
   ZJOLT_ENTER(out_linear_velocity, out_angular_velocity);
   const JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckWorld(character->owner);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
-  JPH::BodyLockRead lock(character->owner->system.GetBodyLockInterface(),
-                         zjolt::ToJolt(body_b));
-  if (!lock.Succeeded()) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_BODY_NOT_FOUND,
-        "body_b does not name a live body in this character's system");
-  }
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(character->owner, body_b);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
 
   JPH::Vec3 linear = JPH::Vec3::sZero();
   JPH::Vec3 angular = JPH::Vec3::sZero();
@@ -997,6 +1072,8 @@ ZJoltResult zjoltCharacterSetShape(ZJoltCharacter *character,
   ZJOLT_ENTER(out_changed);
   JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl, shape)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckMove(character);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::QueryFilters adapters(filters);
   const bool changed = impl->SetShape(
@@ -1033,6 +1110,8 @@ ZJoltResult zjoltCharacterSetInnerBodyShape(ZJoltCharacter *character,
   ZJOLT_ENTER();
   JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl, shape)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckMove(character);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   // Jolt's SetInnerBodyShape does not check first; it would call
   // BodyInterface::SetShape with an invalid id, whose body lock simply fails
@@ -1240,6 +1319,7 @@ uint64_t zjoltCharacterGetUserData(const ZJoltCharacter *character) {
 void zjoltCharacterSetUserData(ZJoltCharacter *character, uint64_t user_data) {
   JPH::CharacterVirtual *impl = Impl(character);
   if (impl == nullptr) return;
+  if (FreeInnerBody(character) != ZJOLT_RESULT_OK) return;
   impl->SetUserData(user_data);
 }
 
@@ -1285,6 +1365,8 @@ ZJoltResult zjoltCharacterWalkStairs(
   if (!zjolt::Present(impl, step_up, step_forward, step_forward_test,
                       step_down_extra))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckMove(character);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::QueryFilters adapters(filters);
   JPH::TempAllocator *temp = character->owner->temp_allocator;
@@ -1304,6 +1386,8 @@ ZJoltResult zjoltCharacterStickToFloor(ZJoltCharacter *character,
   ZJOLT_ENTER(out_stuck);
   JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl, step_down)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckMove(character);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::QueryFilters adapters(filters);
   JPH::TempAllocator *temp = character->owner->temp_allocator;
@@ -1319,6 +1403,8 @@ ZJoltResult zjoltCharacterRefreshContacts(ZJoltCharacter *character,
   ZJOLT_ENTER();
   JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckWorld(character->owner);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   zjolt::QueryFilters adapters(filters);
   JPH::TempAllocator *temp = character->owner->temp_allocator;
@@ -1382,6 +1468,8 @@ ZJoltResult zjoltCharacterCheckCollision(
   const JPH::CharacterVirtual *impl = Impl(character);
   if (!zjolt::Present(impl, position, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult checked = CheckWorld(character->owner);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   const JPH::Shape *test_shape =
       shape != nullptr ? zjolt::ToJolt(shape) : impl->GetShape();
@@ -1562,6 +1650,8 @@ ZJoltResult zjoltRigidCharacterCreate(ZJoltPhysicsSystem *system,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "a character needs a shape");
   }
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   // Character's constructor creates its rigid body eagerly with no way to
   // report failure: a NULL CreateBody just leaves the body id invalid.
@@ -1630,15 +1720,15 @@ ZJoltResult zjoltRigidCharacterCreate(ZJoltPhysicsSystem *system,
 
 void zjoltRigidCharacterDestroy(ZJoltRigidCharacter *character) {
   if (character == nullptr) return;
+  if (character->owner != nullptr) {
+    if (zjolt::RefuseCallback(character->owner) != ZJOLT_RESULT_OK) return;
+    const zjolt::WriteBody body(character->owner, BodyOf(character));
+    if (body) body.Destroy();
+  }
   Unregister(character->owner == nullptr ? nullptr
                                          : &character->owner->rigid_characters,
              character);
-  if (character->owner != nullptr) {
-    const JPH::BodyID &id = character->impl->GetBodyID();
-    zjolt::Unstage(character->owner, id);
-    character->owner->system.GetBodyInterface().RemoveBody(id);
-  }
-  // Dropping the Ref runs Character's destructor, which destroys the body.
+  // Dropping the Ref runs Character's destructor, which finds the body gone.
   character->impl = nullptr;
   zjolt::Delete(character);
   zjolt::HandleDestroyed();
@@ -1647,69 +1737,58 @@ void zjoltRigidCharacterDestroy(ZJoltRigidCharacter *character) {
 ZJoltResult zjoltRigidCharacterAddToPhysicsSystem(
     ZJoltRigidCharacter *character, ZJoltActivation activation) {
   ZJOLT_ENTER();
-  const JPH::Character *impl = Impl(character);
-  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return zjoltBodyAdd(character->owner, zjolt::ToC(impl->GetBodyID()),
-                      activation);
+  // Converted here, at the entry point that receives it from the host — see
+  // zjolt::RawEnum in zjolt_internal.h.
+  const int32_t raw_activation = zjolt::RawEnum(activation);
+  if (!zjolt::Present(WorldOf(character))) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const zjolt::WriteBody body(WorldOf(character), BodyOf(character),
+                              zjolt::Require::LiveAndNotAdded);
+  if (!body) return body.Refusal();
+  body.Interface().AddBody(body->GetID(), ToJoltActivation(raw_activation));
+  return ZJOLT_RESULT_OK;
 }
 
 void zjoltRigidCharacterRemoveFromPhysicsSystem(ZJoltRigidCharacter *character) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  impl->RemoveFromPhysicsSystem();
+  zjoltBodyRemove(WorldOf(character), BodyOf(character));
 }
 
 ZJoltResult zjoltRigidCharacterActivate(ZJoltRigidCharacter *character) {
-  ZJOLT_ENTER();
-  const JPH::Character *impl = Impl(character);
-  if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  return zjoltBodyActivate(character->owner, zjolt::ToC(impl->GetBodyID()));
+  return zjoltBodyActivate(WorldOf(character), BodyOf(character));
 }
 
 void zjoltRigidCharacterPostSimulation(ZJoltRigidCharacter *character,
                                        float max_separation_distance) {
   JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
+  if (impl == nullptr || character->owner == nullptr) return;
+  if (zjolt::RefuseCallback(character->owner) != ZJOLT_RESULT_OK) return;
   impl->PostSimulation(max_separation_distance);
 }
 
 void zjoltRigidCharacterSetLinearAndAngularVelocity(
     ZJoltRigidCharacter *character, const ZJoltVec3 *linear_velocity,
     const ZJoltVec3 *angular_velocity) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || linear_velocity == nullptr || angular_velocity == nullptr)
-    return;
-  impl->SetLinearAndAngularVelocity(zjolt::ToJolt(*linear_velocity),
-                                    zjolt::ToJolt(*angular_velocity));
+  zjoltBodySetLinearAndAngularVelocity(WorldOf(character), BodyOf(character),
+                                       linear_velocity, angular_velocity);
 }
 
 void zjoltRigidCharacterGetLinearVelocity(const ZJoltRigidCharacter *character,
                                           ZJoltVec3 *out) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr || out == nullptr) return;
-  zjolt::WriteVec3(out, impl->GetLinearVelocity());
+  zjoltBodyGetLinearVelocity(WorldOf(character), BodyOf(character), out);
 }
 
 void zjoltRigidCharacterSetLinearVelocity(ZJoltRigidCharacter *character,
                                           const ZJoltVec3 *velocity) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || velocity == nullptr) return;
-  impl->SetLinearVelocity(zjolt::ToJolt(*velocity));
+  zjoltBodySetLinearVelocity(WorldOf(character), BodyOf(character), velocity);
 }
 
 void zjoltRigidCharacterAddLinearVelocity(ZJoltRigidCharacter *character,
                                           const ZJoltVec3 *velocity) {
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || velocity == nullptr) return;
-  impl->AddLinearVelocity(zjolt::ToJolt(*velocity));
+  zjoltBodyAddLinearVelocity(WorldOf(character), BodyOf(character), velocity);
 }
 
 void zjoltRigidCharacterAddImpulse(ZJoltRigidCharacter *character,
                                    const ZJoltVec3 *impulse) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  zjoltBodyAddImpulse(character->owner, zjolt::ToC(impl->GetBodyID()),
-                      impulse);
+  zjoltBodyAddImpulse(WorldOf(character), BodyOf(character), impulse);
 }
 
 ZJoltBodyId zjoltRigidCharacterGetBodyId(const ZJoltRigidCharacter *character) {
@@ -1721,13 +1800,8 @@ ZJoltBodyId zjoltRigidCharacterGetBodyId(const ZJoltRigidCharacter *character) {
 void zjoltRigidCharacterGetPositionAndRotation(
     const ZJoltRigidCharacter *character, ZJoltRVec3 *out_position,
     ZJoltQuat *out_rotation) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr) return;
-  JPH::RVec3 position;
-  JPH::Quat rotation;
-  impl->GetPositionAndRotation(position, rotation);
-  zjolt::WriteRVec3(out_position, position);
-  zjolt::WriteQuat(out_rotation, rotation);
+  zjoltBodyGetPositionAndRotation(WorldOf(character), BodyOf(character),
+                                  out_position, out_rotation);
 }
 
 void zjoltRigidCharacterSetPositionAndRotation(ZJoltRigidCharacter *character,
@@ -1737,18 +1811,20 @@ void zjoltRigidCharacterSetPositionAndRotation(ZJoltRigidCharacter *character,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || position == nullptr || rotation == nullptr) return;
-  impl->SetPositionAndRotation(zjolt::ToJoltR(*position),
-                               zjolt::ToJoltRotation(*rotation),
-                               ToJoltActivation(raw_activation));
+  if (position == nullptr || rotation == nullptr) return;
+  zjolt::ChangeBody(WorldOf(character), BodyOf(character),
+                    [&](auto &iface, const auto &id) {
+                      iface.SetPositionAndRotation(
+                          id, zjolt::ToJoltR(*position),
+                          zjolt::ToJoltRotation(*rotation),
+                          ToJoltActivation(raw_activation));
+                    });
 }
 
 void zjoltRigidCharacterGetPosition(const ZJoltRigidCharacter *character,
                                     ZJoltRVec3 *out) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr || out == nullptr) return;
-  zjolt::WriteRVec3(out, impl->GetPosition());
+  zjoltBodyGetPositionAndRotation(WorldOf(character), BodyOf(character), out,
+                                  nullptr);
 }
 
 void zjoltRigidCharacterSetPosition(ZJoltRigidCharacter *character,
@@ -1757,16 +1833,18 @@ void zjoltRigidCharacterSetPosition(ZJoltRigidCharacter *character,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || position == nullptr) return;
-  impl->SetPosition(zjolt::ToJoltR(*position), ToJoltActivation(raw_activation));
+  if (position == nullptr) return;
+  zjolt::ChangeBody(WorldOf(character), BodyOf(character),
+                    [&](auto &iface, const auto &id) {
+                      iface.SetPosition(id, zjolt::ToJoltR(*position),
+                                        ToJoltActivation(raw_activation));
+                    });
 }
 
 void zjoltRigidCharacterGetRotation(const ZJoltRigidCharacter *character,
                                     ZJoltQuat *out) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr || out == nullptr) return;
-  zjolt::WriteQuat(out, impl->GetRotation());
+  zjoltBodyGetPositionAndRotation(WorldOf(character), BodyOf(character),
+                                  nullptr, out);
 }
 
 void zjoltRigidCharacterSetRotation(ZJoltRigidCharacter *character,
@@ -1775,16 +1853,17 @@ void zjoltRigidCharacterSetRotation(ZJoltRigidCharacter *character,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::Character *impl = Impl(character);
-  if (impl == nullptr || rotation == nullptr) return;
-  impl->SetRotation(zjolt::ToJoltRotation(*rotation), ToJoltActivation(raw_activation));
+  if (rotation == nullptr) return;
+  zjolt::ChangeBody(WorldOf(character), BodyOf(character),
+                    [&](auto &iface, const auto &id) {
+                      iface.SetRotation(id, zjolt::ToJoltRotation(*rotation),
+                                        ToJoltActivation(raw_activation));
+                    });
 }
 
 void zjoltRigidCharacterGetCenterOfMassPosition(
     const ZJoltRigidCharacter *character, ZJoltRVec3 *out) {
-  const JPH::Character *impl = Impl(character);
-  if (impl == nullptr || out == nullptr) return;
-  zjolt::WriteRVec3(out, impl->GetCenterOfMassPosition());
+  zjoltBodyGetCenterOfMassPosition(WorldOf(character), BodyOf(character), out);
 }
 
 ZJoltObjectLayer zjoltRigidCharacterGetLayer(const ZJoltRigidCharacter *character) {
@@ -1799,10 +1878,15 @@ ZJoltResult zjoltRigidCharacterSetLayer(ZJoltRigidCharacter *character,
   JPH::Character *impl = Impl(character);
   if (!zjolt::Present(impl)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const auto jolt_layer = static_cast<JPH::ObjectLayer>(layer);
+  const ZJoltResult world = CheckWorld(character->owner);
+  if (world != ZJOLT_RESULT_OK) return world;
   const ZJoltResult checked =
       zjolt::CheckObjectLayer(character->owner, jolt_layer);
   if (checked != ZJOLT_RESULT_OK) return checked;
-  impl->SetLayer(jolt_layer);
+  const zjolt::WriteBody body(character->owner, BodyOf(character));
+  if (!body) return body.Refusal();
+  (void)body.Interface();
+  impl->SetLayer(jolt_layer, /*inLockBodies=*/false);
   return ZJOLT_RESULT_OK;
 }
 
@@ -1814,10 +1898,28 @@ ZJoltResult zjoltRigidCharacterSetShape(ZJoltRigidCharacter *character,
   JPH::Character *impl = Impl(character);
   if (!zjolt::Present(impl, shape)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const ZJoltResult world = CheckWorld(character->owner);
+  if (world != ZJOLT_RESULT_OK) return world;
+  const JPH::Shape *jolt_shape = zjolt::ToJolt(shape);
+
+  // First, as a body that is gone is nowhere that could have room.
+  {
+    const zjolt::ReadBody body(character->owner, BodyOf(character));
+    if (!body) return body.Refusal();
+  }
+
   // A refused shape change is a normal outcome — standing up under a low
   // ceiling — so it is reported through out_changed rather than as an error.
-  const bool changed = impl->SetShape(zjolt::ToJolt(shape), max_penetration_depth);
-  if (out_changed != nullptr) *out_changed = changed;
+  if (max_penetration_depth < FLT_MAX &&
+      !HasRoom(*impl, jolt_shape, max_penetration_depth)) {
+    return ZJOLT_RESULT_OK;
+  }
+  const zjolt::WriteBody body(character->owner, BodyOf(character));
+  if (!body) return body.Refusal();
+  (void)body.Interface();
+  // FLT_MAX leaves out Jolt's own look for room, which takes other locks.
+  impl->SetShape(jolt_shape, FLT_MAX, /*inLockBodies=*/false);
+  if (out_changed != nullptr) *out_changed = true;
   return ZJOLT_RESULT_OK;
 }
 
@@ -1965,7 +2067,12 @@ ZJoltResult zjoltRigidCharacterGetTransformedShape(
   // Reads the body under a lock, so it is a shape with no body behind it
   // (mShape null) if the body has already been destroyed — OwnTransformedShape
   // reports that rather than handing back a handle that queries nothing.
-  return OwnTransformedShape(impl->GetTransformedShape(), out);
+  const ZJoltPhysicsSystem *owner = character->owner;
+  const bool lock = owner != nullptr && !zjolt::InCallback(owner);
+  return OwnTransformedShape(
+      owner != nullptr ? impl->GetTransformedShape(lock)
+                       : JPH::TransformedShape(),
+      out);
 }
 
 ZJoltResult zjoltRigidCharacterCheckCollision(
@@ -1979,6 +2086,9 @@ ZJoltResult zjoltRigidCharacterCheckCollision(
   if (!zjolt::Present(impl, position, out_count))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  if (character->owner == nullptr) return CheckWorld(nullptr);
+  const bool lock = !zjolt::InCallback(character->owner);
+
   const JPH::Shape *test_shape =
       shape != nullptr ? zjolt::ToJolt(shape) : impl->GetShape();
   if (test_shape == nullptr) {
@@ -1987,7 +2097,8 @@ ZJoltResult zjoltRigidCharacterCheckCollision(
   }
 
   const JPH::Quat test_rotation =
-      rotation != nullptr ? zjolt::ToJoltRotation(*rotation) : impl->GetRotation();
+      rotation != nullptr ? zjolt::ToJoltRotation(*rotation)
+                          : impl->GetRotation(lock);
   const JPH::Vec3 direction = movement_direction != nullptr
                                   ? zjolt::ToJolt(*movement_direction)
                                   : JPH::Vec3::sZero();
@@ -1999,7 +2110,7 @@ ZJoltResult zjoltRigidCharacterCheckCollision(
   // character-vs-character list.
   impl->CheckCollision(zjolt::ToJoltR(*position), test_rotation, direction,
                        max_separation_distance, test_shape,
-                       zjolt::ToJoltR(*position), collector);
+                       zjolt::ToJoltR(*position), collector, lock);
 
   return ReportHitCount(collector.count(), out_hits, capacity, out_count);
 }

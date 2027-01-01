@@ -349,7 +349,7 @@ test "driveToPoseUsingMotors moves the pose toward the target rather than away" 
     // the target — otherwise "moved toward it" would be trivially true.
     try std.testing.expect(before_angle > 0.3);
 
-    try ragdoll.driveToPoseUsingMotors(pose);
+    try ragdoll.driveToPoseUsingMotors(pose, true);
 
     var elapsed: f32 = 0;
     const dt: f32 = 1.0 / 60.0;
@@ -520,7 +520,7 @@ test "setGroupId moves every part into a new collision group" {
         try std.testing.expect(group.filter != null);
     }
 
-    ragdoll.setGroupId(.init(7), true);
+    try ragdoll.setGroupId(.init(7), true);
 
     // The group id moved; the sub-group ids and the shared filter did not,
     // which is what keeps parent-child collisions disabled in the new group.

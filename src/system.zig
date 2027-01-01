@@ -290,8 +290,13 @@ pub fn layersFromInstance(comptime T: type, context: *T) Layers {
 //=============================================================================
 // Listeners
 //
-// IMPORTANT: contact callbacks run on Jolt's job threads, in parallel,
-// inside `step` — re-entrant, no calling back in (queue and drain after). Activation callbacks run serialised, under the body manager's lock.
+// Contact callbacks run on Jolt's job threads, in parallel, inside `step`;
+// activation callbacks one at a time. These and every other callback of a step
+// run under the locks of their system, so there what would change it is
+// `error.InvalidArgument`, or does nothing where the call returns no error:
+// queue it, and do it after the step. What only reads is answered, and an
+// assertion trips on what other jobs write at that moment: velocities as a body
+// falls asleep, and places too as a contact ends.
 //=============================================================================
 
 pub const ContactInfo = c.ContactInfo;
@@ -327,10 +332,9 @@ pub fn contactValidateFace2(info: *const ContactValidateInfo) []const math.Vec3 
 
 /// The live body Jolt handed this callback in place of `body1`. Read real state
 /// (velocity, shape, motion type, layer) with `body.zig`'s `Body` accessors —
-/// the zjoltBody*Locked family underneath. No lock of your own is needed or
-/// allowed: taking one here would deadlock the job thread that already excludes
-/// it from that concern. Valid only for the callback's duration; takes `*const
-/// ContactValidateInfo` or `*const ContactInfo`.
+/// the zjoltBody*Locked family underneath, as the step holds its lock. Valid only
+/// for the callback's duration; takes `*const ContactValidateInfo` or `*const
+/// ContactInfo`.
 pub fn contactBody1(info: anytype) body_mod.Body {
     return .{ .handle = foreign.mutable(info.live_body1.?) };
 }
@@ -929,6 +933,7 @@ pub const PhysicsSystem = struct {
         c.zjoltPhysicsSystemOptimizeBroadPhase(self.handle);
     }
 
+    /// 0 in a callback of a step, which cannot count the bodies.
     pub fn numBodies(self: PhysicsSystem) u32 {
         return c.zjoltPhysicsSystemGetNumBodies(self.handle);
     }
@@ -948,7 +953,7 @@ pub const PhysicsSystem = struct {
 
     /// A census of the bodies in this system, broken down by motion type.
     /// Slow — it iterates every body — so this is for an occasional debug
-    /// overlay, not a per-frame call.
+    /// overlay, not a per-frame call. All zero in a callback of a step.
     pub fn getBodyStats(self: PhysicsSystem) BodyStats {
         var out: BodyStats = undefined;
         c.zjoltPhysicsSystemGetBodyStats(self.handle, &out);
@@ -1105,8 +1110,8 @@ pub const PhysicsSystem = struct {
     //-------------------------------------------------------------------------
     // The unlocked path
     //
-    // For inside a callback where locks are already held (contact/combine
-    // listener, step listener); USE WITH GREAT CARE — nothing stops another thread mutating the body you get back while you read it.
+    // For a callback of a step, which has the locks already; USE WITH GREAT
+    // CARE — anywhere else another thread may change the body as you read it.
     //-------------------------------------------------------------------------
 
     /// The body named by `id`, with NO lock taken. Null if `id` does not name
@@ -1279,8 +1284,8 @@ pub const PhysicsSystem = struct {
     //-------------------------------------------------------------------------
     // Locks
     //
-    // Jolt's own SharedLock/UniqueLock (PhysicsLock.h), reached only through BodyLockInterface here.
-    // Do not call these from inside a contact, combine, or step listener — they already hold every body lock, and this is the reentry Jolt's own lock-order assert exists to catch; use the unlocked path above instead.
+    // Jolt's own SharedLock/UniqueLock (PhysicsLock.h). A callback of a step has
+    // the lock of every body and gets none here: use the unlocked path above.
     //-------------------------------------------------------------------------
 
     /// Takes a shared lock on one body. Several readers may hold one at once.

@@ -13,9 +13,8 @@
 // once, and dropped. Nothing of Jolt's crosses.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
-#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Constraints/ConeConstraint.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
@@ -447,14 +446,12 @@ ZJoltResult BuildConstraint(ZJoltPhysicsSystem *system, ZJoltBodyId body1,
   }
 
   const JPH::BodyID ids[2] = {zjolt::ToJolt(body1), zjolt::ToJolt(body2)};
-  JPH::BodyLockMultiWrite lock(system->system.GetBodyLockInterface(), ids, 2);
+  const zjolt::WriteBodies bodies(system, ids, 2);
 
-  JPH::Body *jolt1 = world1 ? &JPH::Body::sFixedToWorld : lock.GetBody(0);
-  JPH::Body *jolt2 = world2 ? &JPH::Body::sFixedToWorld : lock.GetBody(1);
-  if (jolt1 == nullptr || jolt2 == nullptr) {
-    return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                           "a body id does not name a body in this system");
-  }
+  JPH::Body *jolt1 = world1 ? &JPH::Body::sFixedToWorld : bodies[0];
+  JPH::Body *jolt2 = world2 ? &JPH::Body::sFixedToWorld : bodies[1];
+  if (jolt1 == nullptr || jolt2 == nullptr)
+    return zjolt::RefuseBody(system, nullptr, zjolt::Require::Live);
 
   JPH::TwoBodyConstraint *fresh = build(*jolt1, *jolt2);
   if (fresh == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
@@ -509,48 +506,6 @@ ZJoltResult NarrowTwoBody(const ZJoltConstraint *constraint,
   *out = static_cast<const JPH::TwoBodyConstraint *>(base);
   return ZJOLT_RESULT_OK;
 }
-
-/// The two bodies of a constraint under one write lock, for a check and the
-/// call it guards.
-class LockedPair {
- public:
-  LockedPair(const ZJoltPhysicsSystem *system,
-             const JPH::TwoBodyConstraint *constraint)
-      : system_(system),
-        bodies_{constraint->GetBody1(), constraint->GetBody2()},
-        ids_{bodies_[0]->GetID(), bodies_[1]->GetID()},
-        lock_(system->system.GetBodyLockInterface(), ids_, 2) {}
-
-  /// Refuses bodies that do not live in `system`: Jolt's island builder would
-  /// take their indices for those of its own, out of bounds and silent without
-  /// asserts. Compares the POINTER an id resolves to here against the one the
-  /// constraint holds, for an exact answer. The world is every system's.
-  ZJoltResult Check(zjolt::Require require) const {
-    for (int i = 0; i < 2; ++i) {
-      if (bodies_[i] == &JPH::Body::sFixedToWorld) continue;
-      if (ids_[i].IsInvalid()) {
-        return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                               "a body of the constraint was destroyed");
-      }
-      const JPH::Body *body = lock_.GetBody(i);
-      if (body != bodies_[i]) {
-        return zjolt::SetError(
-            ZJOLT_RESULT_INVALID_ARGUMENT,
-            "the constraint's bodies do not belong to this physics system");
-      }
-      if (!zjolt::Satisfies(system_, body, require))
-        return zjolt::RefuseBody(system_, body, require);
-    }
-    return ZJOLT_RESULT_OK;
-  }
-
- private:
-  const ZJoltPhysicsSystem *system_;
-  const JPH::Body *bodies_[2];
-  JPH::BodyID ids_[2];
-  JPH::BodyLockMultiWrite lock_;
-};
-
 
 /// A six-DOF axis, checked to be one.
 ///
@@ -861,20 +816,11 @@ ZJoltResult zjoltConstraintAdd(ZJoltPhysicsSystem *system,
   const JPH::TwoBodyConstraint *two =
       static_cast<const JPH::TwoBodyConstraint *>(base);
 
-  const LockedPair pair(system, two);
-  const ZJoltResult checked = pair.Check(zjolt::Require::Live);
+  const zjolt::JointBodies bodies(system, two);
+  const ZJoltResult checked = bodies.Check(zjolt::Require::Live);
   if (checked != ZJOLT_RESULT_OK) return checked;
 
-  // ConstraintManager::Add asserts the constraint is not already in a list,
-  // and in a build without asserts it overwrites the index that says where it
-  // is — losing the first entry and corrupting the second removal.
-  if (system->system.IsConstraintAdded(base)) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "constraint is already added to this system");
-  }
-
-  system->system.AddConstraint(base);
-  return ZJOLT_RESULT_OK;
+  return zjolt::AddConstraints(system, &base, 1);
 }
 
 ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
@@ -882,24 +828,19 @@ ZJoltResult zjoltConstraintRemove(ZJoltPhysicsSystem *system,
   ZJOLT_ENTER();
   if (!zjolt::Present(system, constraint)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  JPH::Constraint *base = zjolt::ToJolt(constraint);
-  if (!system->system.IsConstraintAdded(base)) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "constraint is not added to this system");
-  }
-
-  system->system.RemoveConstraint(base);
-  return ZJOLT_RESULT_OK;
+  return zjolt::RemoveConstraint(system, zjolt::ToJolt(constraint));
 }
 
 bool zjoltConstraintIsAdded(const ZJoltPhysicsSystem *system,
                             const ZJoltConstraint *constraint) {
   if (system == nullptr || constraint == nullptr) return false;
+  if (zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK) return false;
   return system->system.IsConstraintAdded(zjolt::ToJolt(constraint));
 }
 
 uint32_t zjoltPhysicsSystemGetNumConstraints(const ZJoltPhysicsSystem *system) {
-  if (system == nullptr) return 0;
+  if (system == nullptr || zjolt::RefuseCallback(system) != ZJOLT_RESULT_OK)
+    return 0;
   return static_cast<uint32_t>(system->system.GetConstraints().size());
 }
 
@@ -909,6 +850,8 @@ ZJoltResult zjoltPhysicsSystemGetConstraints(const ZJoltPhysicsSystem *system,
                                              uint32_t *out_count) {
   ZJOLT_ENTER(out_count);
   if (!zjolt::Present(system, out_count)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   const JPH::Constraints constraints = system->system.GetConstraints();
   const uint32_t count = static_cast<uint32_t>(constraints.size());
@@ -963,10 +906,10 @@ ZJoltResult zjoltConstraintActivate(ZJoltPhysicsSystem *system,
   const JPH::TwoBodyConstraint *two =
       static_cast<const JPH::TwoBodyConstraint *>(base);
 
-  const LockedPair pair(system, two);
-  const ZJoltResult checked = pair.Check(zjolt::Require::LiveAndAdded);
+  const zjolt::JointBodies bodies(system, two);
+  const ZJoltResult checked = bodies.Check(zjolt::Require::LiveAndAdded);
   if (checked != ZJOLT_RESULT_OK) return checked;
-  system->system.GetBodyInterfaceNoLock().ActivateConstraint(two);
+  bodies.Activate();
   return ZJOLT_RESULT_OK;
 }
 

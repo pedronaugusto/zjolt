@@ -167,14 +167,17 @@ What a caller has to know. The reasoning is in
 - **Preconditions return instead of aborting.** Failure is a returned value
   throughout, and `zjolt.lastError` carries the detail Jolt reports as a
   string. Jolt itself asserts where a library for a service would return, and
-  several of those assertions sit on paths an ordinary caller reaches. Those are checked first, under the lock the
-  call takes anyway: adding a body that is gone is `error.BodyNotFound`, an
-  object layer without a place in the host's table `error.InvalidArgument`,
-  destroying what is gone does nothing. What is left ends the process with a
-  line on stderr that names the assertion. Two are known. A velocity that is
-  not a number is not looked for, as no call is made more often. And
-  `PhysicsSystem::Update` asserts that its error mask is empty one line before
-  returning it, which is upstream's to judge.
+  several of those assertions sit on paths an ordinary caller reaches. Those are
+  checked first, under the lock the call takes anyway: adding a body that is
+  gone is `error.BodyNotFound`, an object layer without a place in the host's
+  table `error.InvalidArgument`, destroying what is gone does nothing. A call
+  from a callback of a step that would change the system is refused too; do it
+  after the step. What is left ends the process with a line on stderr that names
+  the assertion. Three are known. A velocity that is not a number is not looked
+  for, as no call is made more often. A callback that reads what other jobs of
+  the step write at that moment trips one. And `PhysicsSystem::Update` asserts
+  that its error mask is empty one line before returning it, which is upstream's
+  to judge.
   [docs/design.md](docs/design.md) has the rules.
 - **Saved bytes are checked, not trusted.** A saved shape, scene, state or
   groom can come from anywhere: restoring it gives something the simulation

@@ -2,11 +2,9 @@
 // zjolt — bodies: creation, the per-body accessors, locks, and bulk read-back.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include <Jolt/Math/Math.h>
-#include <Jolt/Physics/Body/BodyLock.h>
-#include <Jolt/Physics/Body/BodyLockMulti.h>
 
 #include <atomic>
 
@@ -21,14 +19,8 @@ JPH::EActivation ToJoltActivation(int32_t activation) {
              : JPH::EActivation::Activate;
 }
 
-JPH::BodyInterface *Interface(ZJoltPhysicsSystem *system) {
-  if (system == nullptr) return nullptr;
-  return &system->system.GetBodyInterface();
-}
-
-const JPH::BodyInterface *Interface(const ZJoltPhysicsSystem *system) {
-  if (system == nullptr) return nullptr;
-  return &system->system.GetBodyInterface();
+const JPH::BodyInterface *Reads(const ZJoltPhysicsSystem *system) {
+  return system != nullptr ? &zjolt::Reads(system) : nullptr;
 }
 
 /// The settings of a body that goes into `system` with its description, and
@@ -68,8 +60,7 @@ ZJoltResult VisitBodies(const ZJoltPhysicsSystem *system,
   if (count == 0) return ZJOLT_RESULT_OK;
   if (!zjolt::Present(ids)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  const JPH::BodyLockInterface &lock_interface =
-      system->system.GetBodyLockInterface();
+  const JPH::BodyLockInterface &lock_interface = zjolt::ReadLocks(system);
 
   uint32_t missing = 0;
   for (uint32_t base = 0; base < count; base += kBulkChunk) {
@@ -127,14 +118,7 @@ ZJoltResult zjoltBodyCreate(ZJoltPhysicsSystem *system,
   const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
-  JPH::Body *body = Interface(system)->CreateBody(settings);
-  if (body == nullptr) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_OUT_OF_MEMORY,
-        "the system is already holding max_bodies bodies");
-  }
-  *out = zjolt::ToC(body->GetID());
-  return ZJOLT_RESULT_OK;
+  return zjolt::CreateBody(system, settings, nullptr, out);
 }
 
 ZJoltResult zjoltBodyCreateWithId(ZJoltPhysicsSystem *system,
@@ -150,11 +134,7 @@ ZJoltResult zjoltBodyCreateWithId(ZJoltPhysicsSystem *system,
   const ZJoltResult built = SettingsFor(system, *desc, &settings);
   if (built != ZJOLT_RESULT_OK) return built;
 
-  JPH::Body *body =
-      Interface(system)->CreateBodyWithID(zjolt::ToJolt(id), settings);
-  if (body == nullptr) return zjolt::IdTaken();
-  *out = zjolt::ToC(body->GetID());
-  return ZJOLT_RESULT_OK;
+  return zjolt::CreateBody(system, settings, &id, out);
 }
 
 ZJoltResult zjoltBodyCreateAndAdd(ZJoltPhysicsSystem *system,
@@ -166,7 +146,7 @@ ZJoltResult zjoltBodyCreateAndAdd(ZJoltPhysicsSystem *system,
   const int32_t raw_activation = zjolt::RawEnum(activation);
   const ZJoltResult created = zjoltBodyCreate(system, desc, out);
   if (created != ZJOLT_RESULT_OK) return created;
-  Interface(system)->AddBody(zjolt::ToJolt(*out), ToJoltActivation(raw_activation));
+  zjolt::AddCreated(system, *out, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
@@ -180,7 +160,7 @@ ZJoltResult zjoltBodyCreateAndAddWithId(ZJoltPhysicsSystem *system,
   const int32_t raw_activation = zjolt::RawEnum(activation);
   const ZJoltResult created = zjoltBodyCreateWithId(system, desc, id, out);
   if (created != ZJOLT_RESULT_OK) return created;
-  Interface(system)->AddBody(zjolt::ToJolt(*out), ToJoltActivation(raw_activation));
+  zjolt::AddCreated(system, *out, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
@@ -202,6 +182,10 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
         ZJOLT_RESULT_INVALID_ARGUMENT,
         "body: still added to the system; remove it first");
   }
+  if (jolt_body.IsSoftBody()) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "body: a soft body, and desc describes a rigid one");
+  }
   if (settings.HasMassProperties() &&
       jolt_body.GetMotionPropertiesUnchecked() == nullptr) {
     return zjolt::SetError(
@@ -209,19 +193,14 @@ ZJoltResult zjoltBodyApplyBodyCreationSettings(ZJoltPhysicsSystem *system,
         "desc implies motion properties this body was created without: it "
         "is STATIC with allow_dynamic_or_kinematic false");
   }
-  jolt_body.ApplyBodyCreationSettings(settings, system->broad_phase_layers);
+  found.ApplySettings(settings);
   return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodyDestroy(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  zjolt::Unstage(system, id);
   const zjolt::WriteBody found(system, body);
-  if (!found) return;
-  JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
-  iface.RemoveBody(id);  // nothing to do for a body that is not added
-  iface.DestroyBody(id);
+  if (found) found.Destroy();
 }
 
 ZJoltResult zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
@@ -233,25 +212,25 @@ ZJoltResult zjoltBodyAdd(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const zjolt::WriteBody found(system, body, zjolt::Require::LiveAndNotAdded);
   if (!found) return found.Refusal();
-  system->system.GetBodyInterfaceNoLock().AddBody(
+  found.Interface().AddBody(
       found->GetID(), ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodyRemove(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->RemoveBody(zjolt::ToJolt(body));
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.RemoveBody(id);
+  });
 }
 
 bool zjoltBodyIsAdded(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return false;
   return iface->IsAdded(zjolt::ToJolt(body));
 }
 
 bool zjoltBodyIsActive(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return false;
   return iface->IsActive(zjolt::ToJolt(body));
 }
@@ -261,14 +240,14 @@ ZJoltResult zjoltBodyActivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const zjolt::WriteBody found(system, body, zjolt::Require::LiveAndAdded);
   if (!found) return found.Refusal();
-  system->system.GetBodyInterfaceNoLock().ActivateBody(found->GetID());
+  found.Interface().ActivateBody(found->GetID());
   return ZJOLT_RESULT_OK;
 }
 
 void zjoltBodyDeactivate(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->DeactivateBody(zjolt::ToJolt(body));
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.DeactivateBody(id);
+  });
 }
 
 void zjoltBodyResetSleepTimer(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
@@ -280,7 +259,7 @@ void zjoltBodyResetSleepTimer(ZJoltPhysicsSystem *system, ZJoltBodyId body) {
 
 ZJoltBodyType zjoltBodyGetBodyType(const ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return ZJOLT_BODY_TYPE_RIGID_BODY;
   return zjolt::ToC(iface->GetBodyType(zjolt::ToJolt(body)));
 }
@@ -316,14 +295,14 @@ ZJoltResult zjoltBodySetMotionType(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                            "a soft body is always DYNAMIC; give its vertices "
                            "an inverse mass of 0 to hold them");
   }
-  system->system.GetBodyInterfaceNoLock().SetMotionType(
+  found.Interface().SetMotionType(
       found->GetID(), motion, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
 ZJoltMotionType zjoltBodyGetMotionType(const ZJoltPhysicsSystem *system,
                                        ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return ZJOLT_MOTION_TYPE_STATIC;
   return zjolt::ToCMotionType(iface->GetMotionType(zjolt::ToJolt(body)));
 }
@@ -333,15 +312,15 @@ void zjoltBodySetMotionQuality(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_quality = zjolt::RawEnum(quality);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetMotionQuality(zjolt::ToJolt(body),
-                          zjolt::ToJoltMotionQuality(raw_quality));
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetMotionQuality(id,
+                           zjolt::ToJoltMotionQuality(raw_quality));
+  });
 }
 
 ZJoltMotionQuality zjoltBodyGetMotionQuality(const ZJoltPhysicsSystem *system,
                                              ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return ZJOLT_MOTION_QUALITY_DISCRETE;
   return zjolt::ToCMotionQuality(
       iface->GetMotionQuality(zjolt::ToJolt(body)));
@@ -355,20 +334,21 @@ void zjoltBodySetPositionAndRotation(ZJoltPhysicsSystem *system,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || position == nullptr) return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  const JPH::Quat orientation =
-      rotation != nullptr ? zjolt::ToJoltRotation(*rotation) : iface->GetRotation(id);
-  iface->SetPositionAndRotation(id, zjolt::ToJoltR(*position), orientation,
-                                ToJoltActivation(raw_activation));
+  if (position == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    const JPH::Quat orientation = rotation != nullptr
+                                      ? zjolt::ToJoltRotation(*rotation)
+                                      : iface.GetRotation(id);
+    iface.SetPositionAndRotation(id, zjolt::ToJoltR(*position), orientation,
+                                 ToJoltActivation(raw_activation));
+  });
 }
 
 void zjoltBodyGetPositionAndRotation(const ZJoltPhysicsSystem *system,
                                      ZJoltBodyId body,
                                      ZJoltRVec3 *out_position,
                                      ZJoltQuat *out_rotation) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return;
   JPH::RVec3 position = JPH::RVec3::sZero();
   JPH::Quat rotation = JPH::Quat::sIdentity();
@@ -379,7 +359,7 @@ void zjoltBodyGetPositionAndRotation(const ZJoltPhysicsSystem *system,
 
 void zjoltBodyGetCenterOfMassPosition(const ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body, ZJoltRVec3 *out) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr || out == nullptr) return;
   zjolt::WriteRVec3(out,
                     iface->GetCenterOfMassPosition(zjolt::ToJolt(body)));
@@ -388,7 +368,7 @@ void zjoltBodyGetCenterOfMassPosition(const ZJoltPhysicsSystem *system,
 void zjoltBodyGetWorldTransform(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body, ZJoltRMat44 *out) {
   if (out == nullptr) return;
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   // Identity for a NULL system too, so the promise the header makes about a
   // failed body lock holds for every way this can decline to answer.
   if (iface == nullptr) {
@@ -401,7 +381,7 @@ void zjoltBodyGetWorldTransform(const ZJoltPhysicsSystem *system,
 void zjoltBodyGetCenterOfMassTransform(const ZJoltPhysicsSystem *system,
                                        ZJoltBodyId body, ZJoltRMat44 *out) {
   if (out == nullptr) return;
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) {
     zjolt::WriteRMat44(out, JPH::RMat44::sIdentity());
     return;
@@ -689,14 +669,15 @@ void zjoltBodySetPositionAndRotationWhenChanged(ZJoltPhysicsSystem *system,
   // Converted here, at the entry point that receives it from the host — see
   // zjolt::RawEnum in zjolt_internal.h.
   const int32_t raw_activation = zjolt::RawEnum(activation);
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || position == nullptr) return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  const JPH::Quat orientation =
-      rotation != nullptr ? zjolt::ToJoltRotation(*rotation) : iface->GetRotation(id);
-  iface->SetPositionAndRotationWhenChanged(id, zjolt::ToJoltR(*position),
-                                           orientation,
-                                           ToJoltActivation(raw_activation));
+  if (position == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    const JPH::Quat orientation = rotation != nullptr
+                                      ? zjolt::ToJoltRotation(*rotation)
+                                      : iface.GetRotation(id);
+    iface.SetPositionAndRotationWhenChanged(id, zjolt::ToJoltR(*position),
+                                            orientation,
+                                            ToJoltActivation(raw_activation));
+  });
 }
 
 ZJoltResult zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system, ZJoltBodyId body,
@@ -717,7 +698,7 @@ ZJoltResult zjoltBodyMoveKinematic(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                            "only a KINEMATIC or DYNAMIC rigid body can be moved "
                            "towards a target");
   }
-  system->system.GetBodyInterfaceNoLock().MoveKinematic(
+  found.Interface().MoveKinematic(
       found->GetID(), zjolt::ToJoltR(*target_position),
       target_rotation != nullptr ? zjolt::ToJoltRotation(*target_rotation)
                                  : found->GetRotation(),
@@ -729,16 +710,17 @@ void zjoltBodySetPositionRotationAndVelocity(
     ZJoltPhysicsSystem *system, ZJoltBodyId body, const ZJoltRVec3 *position,
     const ZJoltQuat *rotation, const ZJoltVec3 *linear_velocity,
     const ZJoltVec3 *angular_velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || position == nullptr || linear_velocity == nullptr ||
+  if (position == nullptr || linear_velocity == nullptr ||
       angular_velocity == nullptr)
     return;
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  const JPH::Quat orientation =
-      rotation != nullptr ? zjolt::ToJoltRotation(*rotation) : iface->GetRotation(id);
-  iface->SetPositionRotationAndVelocity(
-      id, zjolt::ToJoltR(*position), orientation,
-      zjolt::ToJolt(*linear_velocity), zjolt::ToJolt(*angular_velocity));
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    const JPH::Quat orientation = rotation != nullptr
+                                      ? zjolt::ToJoltRotation(*rotation)
+                                      : iface.GetRotation(id);
+    iface.SetPositionRotationAndVelocity(
+        id, zjolt::ToJoltR(*position), orientation,
+        zjolt::ToJolt(*linear_velocity), zjolt::ToJolt(*angular_velocity));
+  });
 }
 
 //===----------------------------------------------------------------------===//
@@ -747,28 +729,30 @@ void zjoltBodySetPositionRotationAndVelocity(
 
 void zjoltBodySetLinearVelocity(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltVec3 *velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || velocity == nullptr) return;
-  iface->SetLinearVelocity(zjolt::ToJolt(body), zjolt::ToJolt(*velocity));
+  if (velocity == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetLinearVelocity(id, zjolt::ToJolt(*velocity));
+  });
 }
 
 void zjoltBodyGetLinearVelocity(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body, ZJoltVec3 *out) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr || out == nullptr) return;
   zjolt::WriteVec3(out, iface->GetLinearVelocity(zjolt::ToJolt(body)));
 }
 
 void zjoltBodySetAngularVelocity(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                  const ZJoltVec3 *velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || velocity == nullptr) return;
-  iface->SetAngularVelocity(zjolt::ToJolt(body), zjolt::ToJolt(*velocity));
+  if (velocity == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetAngularVelocity(id, zjolt::ToJolt(*velocity));
+  });
 }
 
 void zjoltBodyGetAngularVelocity(const ZJoltPhysicsSystem *system,
                                  ZJoltBodyId body, ZJoltVec3 *out) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr || out == nullptr) return;
   zjolt::WriteVec3(out, iface->GetAngularVelocity(zjolt::ToJolt(body)));
 }
@@ -777,20 +761,19 @@ void zjoltBodySetLinearAndAngularVelocity(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *linear_velocity,
                                           const ZJoltVec3 *angular_velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || linear_velocity == nullptr ||
-      angular_velocity == nullptr)
-    return;
-  iface->SetLinearAndAngularVelocity(zjolt::ToJolt(body),
-                                     zjolt::ToJolt(*linear_velocity),
-                                     zjolt::ToJolt(*angular_velocity));
+  if (linear_velocity == nullptr || angular_velocity == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetLinearAndAngularVelocity(id,
+                                      zjolt::ToJolt(*linear_velocity),
+                                      zjolt::ToJolt(*angular_velocity));
+  });
 }
 
 void zjoltBodyGetLinearAndAngularVelocity(const ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           ZJoltVec3 *out_linear_velocity,
                                           ZJoltVec3 *out_angular_velocity) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return;
   JPH::Vec3 linear = JPH::Vec3::sZero();
   JPH::Vec3 angular = JPH::Vec3::sZero();
@@ -801,28 +784,28 @@ void zjoltBodyGetLinearAndAngularVelocity(const ZJoltPhysicsSystem *system,
 
 void zjoltBodyAddLinearVelocity(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                 const ZJoltVec3 *linear_velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || linear_velocity == nullptr) return;
-  iface->AddLinearVelocity(zjolt::ToJolt(body), zjolt::ToJolt(*linear_velocity));
+  if (linear_velocity == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.AddLinearVelocity(id, zjolt::ToJolt(*linear_velocity));
+  });
 }
 
 void zjoltBodyAddLinearAndAngularVelocity(ZJoltPhysicsSystem *system,
                                           ZJoltBodyId body,
                                           const ZJoltVec3 *linear_velocity,
                                           const ZJoltVec3 *angular_velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || linear_velocity == nullptr ||
-      angular_velocity == nullptr)
-    return;
-  iface->AddLinearAndAngularVelocity(zjolt::ToJolt(body),
-                                     zjolt::ToJolt(*linear_velocity),
-                                     zjolt::ToJolt(*angular_velocity));
+  if (linear_velocity == nullptr || angular_velocity == nullptr) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.AddLinearAndAngularVelocity(id,
+                                      zjolt::ToJolt(*linear_velocity),
+                                      zjolt::ToJolt(*angular_velocity));
+  });
 }
 
 void zjoltBodyGetPointVelocity(const ZJoltPhysicsSystem *system,
                                ZJoltBodyId body, const ZJoltRVec3 *point,
                                ZJoltVec3 *out) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr || point == nullptr || out == nullptr) return;
   zjolt::WriteVec3(out, iface->GetPointVelocity(zjolt::ToJolt(body),
                                                 zjolt::ToJoltR(*point)));
@@ -980,7 +963,7 @@ ZJoltResult zjoltBodySetShape(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   const ZJoltResult checked =
       CheckReshape(*found, *jolt_shape, update_mass_properties);
   if (checked != ZJOLT_RESULT_OK) return checked;
-  system->system.GetBodyInterfaceNoLock().SetShape(
+  found.Interface().SetShape(
       found->GetID(), jolt_shape, update_mass_properties,
       ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
@@ -995,16 +978,13 @@ ZJoltResult zjoltBodySetObjectLayer(ZJoltPhysicsSystem *system,
   if (checked != ZJOLT_RESULT_OK) return checked;
   const zjolt::WriteBody found(system, body);
   if (!found) return found.Refusal();
-  if (zjolt::IsStaged(system, *found))
-    return zjolt::RefuseBody(system, &*found, zjolt::Require::LiveAndNotAdded);
-  system->system.GetBodyInterfaceNoLock().SetObjectLayer(found->GetID(),
-                                                         jolt_layer);
+  found.Interface().SetObjectLayer(found->GetID(), jolt_layer);
   return ZJOLT_RESULT_OK;
 }
 
 ZJoltObjectLayer zjoltBodyGetObjectLayer(const ZJoltPhysicsSystem *system,
                                          ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0;
   return static_cast<ZJoltObjectLayer>(
       iface->GetObjectLayer(zjolt::ToJolt(body)));
@@ -1012,69 +992,70 @@ ZJoltObjectLayer zjoltBodyGetObjectLayer(const ZJoltPhysicsSystem *system,
 
 void zjoltBodySetUserData(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                           uint64_t user_data) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetUserData(zjolt::ToJolt(body), user_data);
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetUserData(id, user_data);
+  });
 }
 
 uint64_t zjoltBodyGetUserData(const ZJoltPhysicsSystem *system,
                               ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0;
   return iface->GetUserData(zjolt::ToJolt(body));
 }
 
 void zjoltBodySetFriction(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                           float friction) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetFriction(zjolt::ToJolt(body), friction);
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetFriction(id, friction);
+  });
 }
 
 float zjoltBodyGetFriction(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0.0f;
   return iface->GetFriction(zjolt::ToJolt(body));
 }
 
 void zjoltBodySetRestitution(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                              float restitution) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetRestitution(zjolt::ToJolt(body), restitution);
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetRestitution(id, restitution);
+  });
 }
 
 float zjoltBodyGetRestitution(const ZJoltPhysicsSystem *system,
                               ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0.0f;
   return iface->GetRestitution(zjolt::ToJolt(body));
 }
 
 void zjoltBodySetGravityFactor(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                                float factor) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr) return;
-  iface->SetGravityFactor(zjolt::ToJolt(body), factor);
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetGravityFactor(id, factor);
+  });
 }
 
 float zjoltBodyGetGravityFactor(const ZJoltPhysicsSystem *system,
                                 ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0.0f;
   return iface->GetGravityFactor(zjolt::ToJolt(body));
 }
 
 void zjoltBodySetMaxLinearVelocity(ZJoltPhysicsSystem *system,
                                    ZJoltBodyId body, float velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || !(velocity >= 0.0f)) return;
-  iface->SetMaxLinearVelocity(zjolt::ToJolt(body), velocity);
+  if (!(velocity >= 0.0f)) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetMaxLinearVelocity(id, velocity);
+  });
 }
 
 float zjoltBodyGetMaxLinearVelocity(const ZJoltPhysicsSystem *system,
                                     ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   // Jolt's own construction-time default, forwarded rather than 0 — a caller
   // that never overrode the ceiling should read back the ceiling, not "none".
   if (iface == nullptr) return 500.0f;
@@ -1083,14 +1064,15 @@ float zjoltBodyGetMaxLinearVelocity(const ZJoltPhysicsSystem *system,
 
 void zjoltBodySetMaxAngularVelocity(ZJoltPhysicsSystem *system,
                                     ZJoltBodyId body, float velocity) {
-  JPH::BodyInterface *iface = Interface(system);
-  if (iface == nullptr || !(velocity >= 0.0f)) return;
-  iface->SetMaxAngularVelocity(zjolt::ToJolt(body), velocity);
+  if (!(velocity >= 0.0f)) return;
+  zjolt::ChangeBody(system, body, [&](auto &iface, const auto &id) {
+    iface.SetMaxAngularVelocity(id, velocity);
+  });
 }
 
 float zjoltBodyGetMaxAngularVelocity(const ZJoltPhysicsSystem *system,
                                      ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return 0.25f * JPH::JPH_PI * 60.0f;
   return iface->GetMaxAngularVelocity(zjolt::ToJolt(body));
 }
@@ -1102,20 +1084,17 @@ namespace {
 /// such flag Jolt itself wraps: a pair already resting on this body was
 /// resolved under the old value. Jolt's setters ASSERT IsRigidBody, so a soft
 /// body is left alone rather than corrupting a flag word it does not have.
-/// The invalidation happens after the lock is dropped, since it takes its own.
 void SetBodyFlag(ZJoltPhysicsSystem *system, ZJoltBodyId body, bool value,
                  bool (JPH::Body::*get)() const,
                  void (JPH::Body::*set)(bool)) {
   if (system == nullptr) return;
-  {
-    const zjolt::WriteBody found(system, body);
-    if (!found) return;
-    JPH::Body &jolt_body = *found;
-    if (!jolt_body.IsRigidBody()) return;
-    if ((jolt_body.*get)() == value) return;
-    (jolt_body.*set)(value);
-  }
-  system->system.GetBodyInterface().InvalidateContactCache(zjolt::ToJolt(body));
+  const zjolt::WriteBody found(system, body);
+  if (!found) return;
+  JPH::Body &jolt_body = *found;
+  if (!jolt_body.IsRigidBody()) return;
+  if ((jolt_body.*get)() == value) return;
+  (jolt_body.*set)(value);
+  found.Interface().InvalidateContactCache(found->GetID());
 }
 
 }  // namespace
@@ -1128,7 +1107,7 @@ void zjoltBodySetUseManifoldReduction(ZJoltPhysicsSystem *system,
 
 bool zjoltBodyGetUseManifoldReduction(const ZJoltPhysicsSystem *system,
                                       ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return true;
   return iface->GetUseManifoldReduction(zjolt::ToJolt(body));
 }
@@ -1222,7 +1201,7 @@ void zjoltBodySetIsSensor(ZJoltPhysicsSystem *system, ZJoltBodyId body,
 }
 
 bool zjoltBodyIsSensor(const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return false;
   return iface->IsSensor(zjolt::ToJolt(body));
 }
@@ -1360,7 +1339,7 @@ bool WithBodyPair(const ZJoltPhysicsSystem *system, ZJoltBodyId body1,
                   ZJoltBodyId body2, bool on_missing, BodyPairFlag flag) {
   if (system == nullptr) return on_missing;
   const JPH::BodyID ids[2] = {zjolt::ToJolt(body1), zjolt::ToJolt(body2)};
-  JPH::BodyLockMultiRead lock(system->system.GetBodyLockInterface(), ids, 2);
+  JPH::BodyLockMultiRead lock(zjolt::ReadLocks(system), ids, 2);
   const JPH::Body *b1 = lock.GetBody(0);
   const JPH::Body *b2 = lock.GetBody(1);
   if (b1 == nullptr || b2 == nullptr) return on_missing;
@@ -1387,7 +1366,7 @@ bool zjoltBodyGetEnhancedInternalEdgeRemovalWithBody(
 const ZJoltPhysicsMaterial *zjoltBodyGetMaterial(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body,
     ZJoltSubShapeId sub_shape_id) {
-  const JPH::BodyInterface *iface = Interface(system);
+  const JPH::BodyInterface *iface = Reads(system);
   if (iface == nullptr) return nullptr;
   // Forwarded as-is, including the case a stricter ABI would want to reject:
   // BodyInterface::GetMaterial answers with PhysicsMaterial::sDefault when its
@@ -1412,7 +1391,7 @@ ZJoltResult zjoltBodyNotifyShapeChanged(
   const ZJoltResult checked =
       CheckReshape(*found, *found->GetShape(), update_mass_properties);
   if (checked != ZJOLT_RESULT_OK) return checked;
-  system->system.GetBodyInterfaceNoLock().NotifyShapeChanged(
+  found.Interface().NotifyShapeChanged(
       found->GetID(), zjolt::ToJolt(*previous_center_of_mass),
       update_mass_properties, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
@@ -1509,14 +1488,14 @@ void TakeLock(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
   const JPH::BodyID id = zjolt::ToJolt(body);
   if (id.IsInvalid()) return;
 
-  const JPH::BodyLockInterface &iface = system->system.GetBodyLockInterface();
-  JPH::SharedMutex *mutex = write ? iface.LockWrite(id) : iface.LockRead(id);
-  JPH::Body *held = iface.TryGetBody(id);
+  const JPH::BodyLockInterface *iface = zjolt::HostLocks(system);
+  if (iface == nullptr) return;
+  JPH::SharedMutex *mutex = write ? iface->LockWrite(id) : iface->LockRead(id);
+  JPH::Body *held = iface->TryGetBody(id);
 
   out_lock->body = held != nullptr ? zjolt::ToC(held) : nullptr;
   out_lock->_reserved[0] = mutex;
-  out_lock->_reserved[1] =
-      const_cast<JPH::BodyLockInterface *>(&iface);
+  out_lock->_reserved[1] = const_cast<JPH::BodyLockInterface *>(iface);
 }
 
 void DropLock(ZJoltBodyLock *lock, bool write) {
@@ -1592,14 +1571,15 @@ void TakeMultiLock(const ZJoltPhysicsSystem *system, const ZJoltBodyId *ids,
   if (ids == nullptr) count = 0;
   if (count == 0) return;
 
-  const JPH::BodyLockInterface &iface = system->system.GetBodyLockInterface();
+  const JPH::BodyLockInterface *iface = zjolt::HostLocks(system);
+  if (iface == nullptr) return;
   const JPH::BodyLockInterface::MutexMask mask =
-      ComputeMultiMask(iface, ids, count);
+      ComputeMultiMask(*iface, ids, count);
   if (mask != 0) {
     if (write)
-      iface.LockWrite(mask);
+      iface->LockWrite(mask);
     else
-      iface.LockRead(mask);
+      iface->LockRead(mask);
   }
 
   // The ids pointer itself is kept, not copied -- zjoltBodyLockMultiGet reads
@@ -1608,7 +1588,7 @@ void TakeMultiLock(const ZJoltPhysicsSystem *system, const ZJoltBodyId *ids,
   out_lock->_reserved_ids = ids;
   out_lock->_reserved_count = count;
   out_lock->_reserved_mask = mask;
-  out_lock->_reserved_interface = const_cast<JPH::BodyLockInterface *>(&iface);
+  out_lock->_reserved_interface = const_cast<JPH::BodyLockInterface *>(iface);
 }
 
 void DropMultiLock(ZJoltBodyLockMulti *lock, bool write) {
@@ -1844,19 +1824,12 @@ ZJoltResult zjoltBodyUnassignId(ZJoltPhysicsSystem *system, ZJoltBodyId body,
   ZJoltUnassignedBody *handle = zjolt::New<ZJoltUnassignedBody>();
   if (handle == nullptr) return ZJOLT_RESULT_OUT_OF_MEMORY;
 
-  const JPH::BodyID id = zjolt::ToJolt(body);
-  zjolt::Unstage(system, id);
-  {
-    const zjolt::WriteBody found(system, body);
-    if (!found) {
-      zjolt::Delete(handle);
-      return found.Refusal();
-    }
-    JPH::BodyInterface &iface = system->system.GetBodyInterfaceNoLock();
-    iface.RemoveBody(id);  // nothing to do for a body that is not added
-    handle->body = iface.UnassignBodyID(id);
+  const zjolt::WriteBody found(system, body);
+  if (!found) {
+    zjolt::Delete(handle);
+    return found.Refusal();
   }
-
+  handle->body = found.Unassign();
   handle->owner = system;
   zjolt::HandleCreated();
   *out = handle;
@@ -1876,10 +1849,8 @@ ZJoltResult zjoltUnassignedBodyAssignId(ZJoltPhysicsSystem *system,
   }
   const ZJoltResult checked = zjolt::CheckIdToGive(id);
   if (checked != ZJOLT_RESULT_OK) return checked;
-
-  const bool assigned = system->system.GetBodyInterface().AssignBodyID(
-      unassigned->body, zjolt::ToJolt(id));
-  if (!assigned) return zjolt::IdTaken();
+  const ZJoltResult assigned = zjolt::AssignId(system, unassigned->body, id);
+  if (assigned != ZJOLT_RESULT_OK) return assigned;
 
   *out = id;
   zjolt::HandleDestroyed();
@@ -1898,7 +1869,7 @@ ZJoltResult zjoltUnassignedBodyDestroy(ZJoltPhysicsSystem *system,
         "unassigned: came from a different physics system");
   }
 
-  system->system.GetBodyInterface().DestroyBodyWithoutID(unassigned->body);
+  zjolt::DestroyWithoutId(system, unassigned->body);
   zjolt::HandleDestroyed();
   zjolt::Delete(unassigned);
   return ZJOLT_RESULT_OK;

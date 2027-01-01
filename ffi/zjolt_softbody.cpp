@@ -10,10 +10,9 @@
 // dereferenced as itself) without moving it.
 //===----------------------------------------------------------------------===//
 
-#include "zjolt_internal.h"
+#include "zjolt_access.h"
 
 #include <Jolt/Core/TempAllocator.h>
-#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
 // ScaleHelpers::IsInsideOut: CollideSoftBodyVerticesVsTriangles.h uses it
 // without including it itself.
@@ -140,11 +139,6 @@ ZJoltResult NoSuchVertex(const char *what) {
 // the right type.
 //===----------------------------------------------------------------------===//
 
-ZJoltResult BodyNotFound() {
-  return zjolt::SetError(ZJOLT_RESULT_BODY_NOT_FOUND,
-                         "body id does not name a live body in this system");
-}
-
 ZJoltResult NotASoftBody() {
   return zjolt::SetError(
       ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -155,10 +149,9 @@ ZJoltResult NotASoftBody() {
 template <typename Fn>
 ZJoltResult WithSoftBodyRead(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
                              Fn &&fn) {
-  const JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                               zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return BodyNotFound();
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsSoftBody()) return NotASoftBody();
   return fn(*static_cast<const JPH::SoftBodyMotionProperties *>(
       jolt_body.GetMotionPropertiesUnchecked()));
@@ -169,10 +162,9 @@ ZJoltResult WithSoftBodyRead(const ZJoltPhysicsSystem *system, ZJoltBodyId body,
 template <typename Fn>
 ZJoltResult WithSoftBodyWrite(ZJoltPhysicsSystem *system, ZJoltBodyId body,
                               Fn &&fn) {
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterface(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return BodyNotFound();
-  JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::WriteBody found(system, body);
+  if (!found) return found.Refusal();
+  JPH::Body &jolt_body = *found;
   if (!jolt_body.IsSoftBody()) return NotASoftBody();
   return fn(jolt_body, *static_cast<JPH::SoftBodyMotionProperties *>(
                            jolt_body.GetMotionPropertiesUnchecked()));
@@ -1057,14 +1049,7 @@ ZJoltResult zjoltSoftBodyCreate(ZJoltPhysicsSystem *system,
   // CreateSoftBody, not CreateBody -- see the note at the top of
   // zjolt_softbody.h for how the two differ.
   system->has_soft_bodies.store(true);
-  JPH::Body *body = system->system.GetBodyInterface().CreateSoftBody(settings);
-  if (body == nullptr) {
-    return zjolt::SetError(
-        ZJOLT_RESULT_OUT_OF_MEMORY,
-        "the system is already holding max_bodies bodies");
-  }
-  *out = zjolt::ToC(body->GetID());
-  return ZJOLT_RESULT_OK;
+  return zjolt::CreateBody(system, settings, nullptr, out);
 }
 
 ZJoltResult zjoltSoftBodyCreateAndAdd(ZJoltPhysicsSystem *system,
@@ -1076,8 +1061,7 @@ ZJoltResult zjoltSoftBodyCreateAndAdd(ZJoltPhysicsSystem *system,
   const int32_t raw_activation = zjolt::RawEnum(activation);
   const ZJoltResult created = zjoltSoftBodyCreate(system, desc, out);
   if (created != ZJOLT_RESULT_OK) return created;
-  system->system.GetBodyInterface().AddBody(zjolt::ToJolt(*out),
-                                            ToJoltActivation(raw_activation));
+  zjolt::AddCreated(system, *out, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
@@ -1095,11 +1079,7 @@ ZJoltResult zjoltSoftBodyCreateWithId(ZJoltPhysicsSystem *system,
   if (built != ZJOLT_RESULT_OK) return built;
 
   system->has_soft_bodies.store(true);
-  JPH::Body *body = system->system.GetBodyInterface().CreateSoftBodyWithID(
-      zjolt::ToJolt(id), settings);
-  if (body == nullptr) return zjolt::IdTaken();
-  *out = zjolt::ToC(body->GetID());
-  return ZJOLT_RESULT_OK;
+  return zjolt::CreateBody(system, settings, &id, out);
 }
 
 ZJoltResult zjoltSoftBodyCreateAndAddWithId(ZJoltPhysicsSystem *system,
@@ -1112,18 +1092,16 @@ ZJoltResult zjoltSoftBodyCreateAndAddWithId(ZJoltPhysicsSystem *system,
   const int32_t raw_activation = zjolt::RawEnum(activation);
   const ZJoltResult created = zjoltSoftBodyCreateWithId(system, desc, id, out);
   if (created != ZJOLT_RESULT_OK) return created;
-  system->system.GetBodyInterface().AddBody(zjolt::ToJolt(*out),
-                                            ToJoltActivation(raw_activation));
+  zjolt::AddCreated(system, *out, ToJoltActivation(raw_activation));
   return ZJOLT_RESULT_OK;
 }
 
 const ZJoltSoftBodySharedSettings *zjoltSoftBodyGetSharedSettings(
     const ZJoltPhysicsSystem *system, ZJoltBodyId body) {
   if (system == nullptr) return nullptr;
-  const JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                               zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return nullptr;
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return nullptr;
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsSoftBody()) return nullptr;
   const auto *motion = static_cast<const JPH::SoftBodyMotionProperties *>(
       jolt_body.GetMotionPropertiesUnchecked());
@@ -1603,10 +1581,9 @@ ZJoltResult zjoltSoftBodyGetFaceIndex(const ZJoltPhysicsSystem *system,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(system, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  const JPH::BodyLockRead lock(system->system.GetBodyLockInterface(),
-                               zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return BodyNotFound();
-  const JPH::Body &jolt_body = lock.GetBody();
+  const zjolt::ReadBody found(system, body);
+  if (!found) return found.Refusal();
+  const JPH::Body &jolt_body = *found;
   if (!jolt_body.IsSoftBody()) return NotASoftBody();
 
   const JPH::SoftBodyMotionProperties &motion =
@@ -1656,21 +1633,19 @@ ZJoltResult zjoltSoftBodyCustomUpdate(ZJoltPhysicsSystem *system,
                            "delta_time must be greater than zero");
   }
 
-  // Deliberately the NO-LOCK interface — the one entry point here that does
-  // not go through WithSoftBodyWrite. CustomUpdate takes body locks of its
-  // own, including on this body via BodyInterface::SetPosition. Holding a
-  // write lock across it would wait on a mutex this thread already owns —
-  // Jolt's body mutexes are not recursive, so the deadlock would be
-  // permanent and look like a hang in the physics step, not a bad call here.
-  JPH::BodyLockWrite lock(system->system.GetBodyLockInterfaceNoLock(),
-                          zjolt::ToJolt(body));
-  if (!lock.Succeeded()) return BodyNotFound();
-  JPH::Body &jolt_body = lock.GetBody();
-  if (!jolt_body.IsSoftBody()) return NotASoftBody();
-
+  // Checked under the lock, which is let go before the update: that one takes
+  // the locks of bodies itself, of this one too.
+  JPH::Body *updated;
+  {
+    const zjolt::WriteBody found(system, body);
+    if (!found) return found.Refusal();
+    if (!found->IsSoftBody()) return NotASoftBody();
+    (void)found.Interface();
+    updated = &*found;
+  }
   static_cast<JPH::SoftBodyMotionProperties *>(
-      jolt_body.GetMotionPropertiesUnchecked())
-      ->CustomUpdate(delta_time, jolt_body, system->system);
+      updated->GetMotionPropertiesUnchecked())
+      ->CustomUpdate(delta_time, *updated, system->system);
   return ZJOLT_RESULT_OK;
 }
 
@@ -1892,6 +1867,8 @@ ZJoltResult zjoltSoftBodySetContactListener(
     const ZJoltSoftBodyContactListener *listener) {
   ZJOLT_ENTER();
   if (!zjolt::Present(system)) return ZJOLT_RESULT_INVALID_ARGUMENT;
+  const ZJoltResult callback = zjolt::RefuseCallback(system);
+  if (callback != ZJOLT_RESULT_OK) return callback;
 
   if (listener == nullptr) {
     system->system.SetSoftBodyContactListener(nullptr);

@@ -1133,8 +1133,11 @@ pub const VehicleConstraint = struct {
     //=========================================================================
     // Step callbacks
     //
-    // All three run inside `step`, on a job thread, every lock held:
-    // read/write bodies, but never add/remove them, `deinit` this vehicle, or unwind (a Zig panic here deadlocks the next update permanently — carry a failure out via `user` instead).
+    // All three run inside `step`, on a job thread, under the locks of the
+    // system. What a step listener may do, they may: give this vehicle its input
+    // and change the velocity of a body, and add, remove or `deinit` nothing.
+    // Nothing may unwind out of one (a Zig panic here deadlocks the next update
+    // permanently — carry a failure out via `user` instead).
     //=========================================================================
 
     /// Before the wheels are collision-tested, and the last moment the

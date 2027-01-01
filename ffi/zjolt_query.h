@@ -38,7 +38,8 @@ typedef struct ZJoltObjectLayerFilter {
 /// lock held, then `should_collide_locked` with the body once it is locked.
 /// A NULL callback accepts. `body` is borrowed for the call only: read it
 /// with the `zjoltBody*Locked` accessors, do not store it, and do not call
-/// anything that takes a body lock from inside the callback.
+/// anything that takes a body lock from inside the callback: the query has the
+/// lock of this one, and the call would wait for it without end.
 typedef struct ZJoltBodyFilter {
   bool (*should_collide)(void *user, ZJoltBodyId body);
   bool (*should_collide_locked)(void *user, const ZJoltBody *body);
@@ -572,11 +573,10 @@ ZJOLT_API ZJoltResult zjoltCollidePointEachWithBody(
     void *user, ZJoltOnBodyFn on_body, void *on_body_user);
 
 //===----------------------------------------------------------------------===//
-// The unlocked path: the locked queries above take PhysicsSystem's body
-// locks — correct outside a step, but deadlocks inside one where a contact
-// listener, combine callback or step listener already holds them. These
-// *NoLock twins skip that lock, the same trade
-// zjoltPhysicsSystemTryGetBodyNoLock makes for a single body.
+// The unlocked path: the queries above lock each body they test, unless they
+// are called from a callback of a step, which has those locks. These *NoLock
+// twins never lock, the same trade zjoltPhysicsSystemTryGetBodyNoLock makes for
+// a single body.
 //
 // Same settings/filters/hits as the locked entry point of the same name
 // minus the suffix. USE WITH GREAT CARE (Jolt's own phrase): nothing stops
