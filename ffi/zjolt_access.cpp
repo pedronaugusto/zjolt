@@ -35,8 +35,12 @@ CallbackScope::~CallbackScope() {
   t_callbacks = outer_;
 }
 
-const JPH::JobSystem *SetJobSystemOfThread(const JPH::JobSystem *job_system) {
-  return std::exchange(t_job_system, job_system);
+void SetJobSystemOfThread(const JPH::JobSystem *job_system) {
+  t_job_system = job_system;
+}
+
+bool InJobOrCallback() {
+  return t_job_system != nullptr || t_callbacks != nullptr;
 }
 
 bool CalledFromCallback(const ZJoltPhysicsSystem *system) {

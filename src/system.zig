@@ -102,6 +102,9 @@ pub const JobSystem = struct {
 
         /// Runs the job's function on the calling thread. May itself queue
         /// further jobs before returning, on THIS thread — see `initHost`.
+        /// May return with the job not run yet: from `queueJob(s)`, from
+        /// inside another job or from a callback it may be left to the thread
+        /// that steps.
         pub fn run(self: Job) void {
             c.zjoltJobRun(self.handle);
         }

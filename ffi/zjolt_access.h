@@ -74,9 +74,11 @@ class CallbackScope {
   const CallbackScope *outer_;
 };
 
-/// Marks this thread as one that runs jobs of `job_system`, and returns what it
-/// was marked with.
-const JPH::JobSystem *SetJobSystemOfThread(const JPH::JobSystem *job_system);
+/// Marks this thread as one that runs jobs of `job_system`, or of none.
+void SetJobSystemOfThread(const JPH::JobSystem *job_system);
+
+/// Whether this thread is in a job, or in a callback, of any system.
+bool InJobOrCallback();
 
 /// The turn of a step or of a restore. No two of them run on a system at the
 /// same time: each writes what no lock guards, and would free or move what the

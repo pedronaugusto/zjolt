@@ -135,6 +135,10 @@ the Zig API or in what the build guarantees.
   assertions.
 - More worlds on one job system than it has barriers for are an error, where
   they could wait for ever.
+- A host's job system may run a job where it is queued, as its description says,
+  also when it runs several at once: the job waits for the one that queued it,
+  and the thread that steps runs it. It ran in the middle of the other, which an
+  assertion of Jolt stops.
 - A `max_jobs` that is not a power of two is rounded up to one. Jolt mixed the
   jobs of such a job system up.
 - A character that is destroyed leaves the collision lists it is in, and a list

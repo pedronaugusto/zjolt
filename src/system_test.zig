@@ -13,6 +13,7 @@
 //! single-threaded job system these tests replace.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const zjolt = @import("zjolt.zig");
 const system_mod = @import("system.zig");
 const fixture = @import("integration_test.zig");
@@ -128,14 +129,19 @@ fn floatY(v: zjolt.RVec3) f32 {
 /// schedulers do.
 const SyncJobs = struct {
     ran: usize = 0,
+    at_once: u32 = 1,
+    depth: u32 = 0,
+    deepest: u32 = 0,
 
     pub fn getMaxConcurrency(self: *SyncJobs) u32 {
-        _ = self;
-        return 1;
+        return self.at_once;
     }
     pub fn queueJob(self: *SyncJobs, job: system_mod.JobSystem.Job) void {
         self.ran += 1;
+        self.depth += 1;
+        self.deepest = @max(self.deepest, self.depth);
         job.run();
+        self.depth -= 1;
         job.release();
     }
     pub fn queueJobs(self: *SyncJobs, jobs: []const system_mod.JobSystem.Job) void {
@@ -170,6 +176,127 @@ test "a host job system settles a dropped ball exactly as the built-in scheduler
 
     const pos = rig.system.bodies().getPosition(ball);
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), floatY(pos), 0.05);
+}
+
+/// Drops six balls on each other in a world of their own, and gives where each
+/// of them is three seconds later.
+fn dropPile(jobs: zjolt.JobSystem, listener: ?*const zjolt.c.system.ContactListener) ![6]zjolt.RVec3 {
+    var rig = try Rig.init(.{ .layers = undefined });
+    defer rig.deinit();
+    const bodies = rig.system.bodies();
+    var ids: [6]zjolt.BodyId = undefined;
+    for (&ids, 0..) |*id, i| id.* = try bodies.createAndAdd(.{
+        .shape = rig.ball_shape,
+        .object_layer = Layers.moving,
+        .position = zjolt.rvec3(0.1 * @as(f32, @floatFromInt(i % 3)), 1 + @as(f32, @floatFromInt(i)), 0),
+    }, .activate);
+    try rig.system.setContactListener(listener);
+    for (0..180) |_| _ = try rig.system.step(1.0 / 60.0, 1, jobs);
+    try rig.system.setContactListener(null);
+    var at: [6]zjolt.RVec3 = undefined;
+    for (&at, ids) |*to, id| to.* = bodies.getPosition(id);
+    return at;
+}
+
+/// Where the pile of `dropPile` is when Jolt's own pool runs its jobs.
+fn pileOnPool() ![6]zjolt.RVec3 {
+    const pool = try zjolt.JobSystem.initThreadPool(.{ .num_threads = 2 });
+    defer pool.deinit();
+    return dropPile(pool, null);
+}
+
+test "a job run where it is queued is not run inside the one that queued it" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const expected = try pileOnPool();
+
+    for ([_]u32{ 1, 2, 4, 16 }) |at_once| {
+        var sync: SyncJobs = .{ .at_once = at_once };
+        const jobs = try zjolt.JobSystem.initHost(SyncJobs, &sync, 4);
+        defer jobs.deinit();
+        try std.testing.expectEqual(expected, try dropPile(jobs, null));
+        try std.testing.expectEqual(@as(u32, 1), sync.deepest);
+    }
+}
+
+/// A host that puts its jobs on a list, for the callbacks of another world.
+const ListedJobs = struct {
+    list: [64]std.atomic.Value(?*zjolt.c.core.Job) = @splat(.init(null)),
+    /// Whose jobs the callbacks of this world run, and how many that were.
+    other: *ListedJobs,
+    helped: std.atomic.Value(u32) = .init(0),
+    over: std.atomic.Value(bool) = .init(false),
+
+    pub fn getMaxConcurrency(_: *ListedJobs) u32 {
+        return 4;
+    }
+    pub fn queueJob(self: *ListedJobs, job: system_mod.JobSystem.Job) void {
+        for (&self.list) |*place|
+            if (place.cmpxchgStrong(null, job.handle, .acq_rel, .acquire) == null) return;
+        job.release();
+    }
+    pub fn queueJobs(self: *ListedJobs, jobs: []const system_mod.JobSystem.Job) void {
+        for (jobs) |job| self.queueJob(job);
+    }
+    /// Runs all that is on the list, and says how many that were.
+    fn runAll(self: *ListedJobs) u32 {
+        var count: u32 = 0;
+        for (&self.list) |*place| {
+            const job: system_mod.JobSystem.Job = .{ .handle = place.swap(null, .acq_rel) orelse continue };
+            job.run();
+            job.release();
+            count += 1;
+        }
+        return count;
+    }
+    /// The first callback waits for a job of the other world. That one queues
+    /// its first before it calls back, so the two do not wait for each other.
+    fn help(self: *ListedJobs) void {
+        while (true) {
+            const over = self.other.over.load(.acquire);
+            _ = self.helped.fetchAdd(self.other.runAll(), .monotonic);
+            if (over or self.helped.load(.monotonic) != 0) return;
+            std.Thread.yield() catch {};
+        }
+    }
+    pub fn onContactAdded(self: *ListedJobs, _: *const zjolt.ContactInfo, _: *zjolt.ContactSettings) void {
+        self.help();
+    }
+    pub fn onContactPersisted(self: *ListedJobs, _: *const zjolt.ContactInfo, _: *zjolt.ContactSettings) void {
+        self.help();
+    }
+
+    fn drop(self: *ListedJobs, jobs: zjolt.JobSystem, at: *[6]zjolt.RVec3, failed: *std.atomic.Value(bool)) void {
+        defer self.over.store(true, .release);
+        const listener = zjolt.contactListener(ListedJobs, self);
+        at.* = dropPile(jobs, &listener) catch return failed.store(true, .release);
+    }
+};
+
+test "two worlds whose callbacks run each other's jobs both come to an end" {
+    if (builtin.single_threaded) return error.SkipZigTest;
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const expected = try pileOnPool();
+
+    var hosts: [2]ListedJobs = undefined;
+    hosts = .{ .{ .other = &hosts[1] }, .{ .other = &hosts[0] } };
+    const first = try zjolt.JobSystem.initHost(ListedJobs, &hosts[0], 4);
+    defer first.deinit();
+    const second = try zjolt.JobSystem.initHost(ListedJobs, &hosts[1], 4);
+    defer second.deinit();
+    defer for (&hosts) |*host| {
+        _ = host.runAll();
+    };
+
+    var at: [2][6]zjolt.RVec3 = undefined;
+    var failed: std.atomic.Value(bool) = .init(false);
+    const thread = try std.Thread.spawn(.{}, ListedJobs.drop, .{ &hosts[1], second, &at[1], &failed });
+    hosts[0].drop(first, &at[0], &failed);
+    thread.join();
+    try std.testing.expect(!failed.load(.acquire));
+    for (&hosts) |*host| try std.testing.expect(host.helped.load(.monotonic) > 0);
+    for (at) |positions| try std.testing.expectEqual(expected, positions);
 }
 
 test "JobSystem.setNumThreads resizes a thread pool created with hooks" {

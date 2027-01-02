@@ -705,12 +705,14 @@ ZJoltResult zjoltJobSystemCreateHost(const ZJoltHostJobSystem *host,
 }
 
 void zjoltJobRun(ZJoltJob *job) {
-  if (job == nullptr) return;
+  // Jolt queues a job in the middle of another, and a thread can be in one at a
+  // time. What is not run here the barrier of the step runs, as it does all of
+  // them for a thread pool without threads.
+  if (job == nullptr || zjolt::InJobOrCallback()) return;
   auto *jolt_job = ToJoltJob(job);
-  const JPH::JobSystem *outer =
-      zjolt::SetJobSystemOfThread(jolt_job->GetJobSystem());
+  zjolt::SetJobSystemOfThread(jolt_job->GetJobSystem());
   jolt_job->Execute();
-  zjolt::SetJobSystemOfThread(outer);
+  zjolt::SetJobSystemOfThread(nullptr);
 }
 
 void zjoltJobAddRef(ZJoltJob *job) {

@@ -120,8 +120,8 @@ test "a callback that calls into its own system is answered, and never waits for
 
     // On the thread that steps, on those of a pool, and on those of a host.
     const Host = struct {
-        /// The next job of each thread. What finds no place here is left to the
-        /// thread that steps.
+        /// The next job of each thread. What finds no place here is run where
+        /// it is queued.
         next: [2]std.atomic.Value(?*zjolt.c.core.Job) = @splat(.init(null)),
         over: std.atomic.Value(bool) = .init(false),
 
@@ -131,7 +131,7 @@ test "a callback that calls into its own system is answered, and never waits for
         pub fn queueJob(self: *@This(), job: zjolt.JobSystem.Job) void {
             for (&self.next) |*next|
                 if (next.cmpxchgStrong(null, job.handle, .acq_rel, .acquire) == null) return;
-            job.release();
+            run(job);
         }
         pub fn queueJobs(self: *@This(), jobs: []const zjolt.JobSystem.Job) void {
             for (jobs) |job| self.queueJob(job);

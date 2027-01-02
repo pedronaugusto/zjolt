@@ -668,8 +668,10 @@ typedef struct ZJoltHostJobSystem {
   /// Maximum jobs the host's scheduler can actually run at once; Jolt sizes
   /// its own step graph from this.
   uint32_t (*get_max_concurrency)(void *user);
-  /// Schedule `job` to run. May run it inline before returning, or queue it
-  /// for another thread — either is a valid scheduler.
+  /// Schedule `job` to run: queue it for another thread, or call zjoltJobRun
+  /// before returning. A job run from here, from inside another job or from a
+  /// callback may be left to the thread that steps, so a host that runs them
+  /// here has most of the work on that one thread, whatever its concurrency.
   void (*queue_job)(void *user, ZJoltJob *job);
   /// The batch form of queue_job, for jobs whose dependency counts cleared
   /// together. Equivalent to calling queue_job once per element in order, but
@@ -686,10 +688,10 @@ ZJOLT_API ZJoltResult zjoltJobSystemCreateHost(const ZJoltHostJobSystem *host,
                                                uint32_t max_barriers,
                                                ZJoltJobSystem **out);
 
-/// Runs `job`'s function on the calling thread. Tolerates NULL. May call
-/// back into ZJoltHostJobSystem::queue_job(s) before returning (running
-/// this job can clear another one's last dependency, synchronously, on
-/// THIS thread) — the no-unwinding rule applies here too.
+/// Runs `job`'s function on the calling thread, which may call queue_job(s)
+/// again before it returns: nothing may unwind out of it. May return with the
+/// job not run yet: one thread cannot be in two jobs, so from inside another
+/// job or a callback it is left to the thread that steps. Tolerates NULL.
 ZJOLT_API void zjoltJobRun(ZJoltJob *job);
 
 /// Takes a reference, keeping `job` alive past the queue_job(s) call that
