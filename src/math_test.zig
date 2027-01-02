@@ -552,6 +552,63 @@ test "trig.sinCos matches sin/cos individually and stays exact at pi/2" {
     try std.testing.expectApproxEqAbs(@as(f32, 0), sc2.cos, 1e-6);
 }
 
+/// An angle from which a float has no fraction of a radian.
+const huge_angle: f32 = 0x1p23;
+
+/// `Vec4::SinCos` as Jolt 5.7.0 has it, an operation at a time, without the
+/// patch for huge angles. The bits of it are what every machine has to give.
+fn unpatchedSinCos(radians: f32) struct { sin: f32, cos: f32 } {
+    var x = @abs(radians);
+    const quadrant: u32 = @intFromFloat(0.6366197723675814 * x + 0.5);
+    const turns: f32 = @floatFromInt(quadrant);
+    x = ((x - turns * 1.5703125) - turns * 0.0004837512969970703125) - turns * 7.549789948768648e-8;
+    const x2 = x * x;
+    const cos = ((2.443315711809948e-5 * x2 - 1.388731625493765e-3) * x2 + 4.166664568298827e-2) * x2 * x2 - 0.5 * x2 + 1.0;
+    const sin = ((-1.9515295891e-4 * x2 + 8.3321608736e-3) * x2 - 1.6666654611e-1) * x2 * x + x;
+    const s = if (quadrant & 1 == 0) sin else cos;
+    const c = if (quadrant & 1 == 0) cos else sin;
+    return .{
+        .sin = if ((quadrant & 2 != 0) != std.math.signbit(radians)) -s else s,
+        .cos = if ((quadrant & 2 != 0) != (quadrant & 1 != 0)) -c else c,
+    };
+}
+
+test "trig.sinCos gives the bits of Jolt's own below an angle of 2^23" {
+    const end: u32 = @bitCast(huge_angle);
+    var bits: u32 = 0;
+    while (bits < end) : (bits += 4999) {
+        for ([_]u32{ bits, end - 1 - bits }) |magnitude| {
+            for ([_]u32{ magnitude, magnitude | (1 << 31) }) |angle| {
+                const expected = unpatchedSinCos(@bitCast(angle));
+                const actual = trig.sinCos(@bitCast(angle));
+                try std.testing.expectEqual(@as(u32, @bitCast(expected.sin)), @as(u32, @bitCast(actual.sin)));
+                try std.testing.expectEqual(@as(u32, @bitCast(expected.cos)), @as(u32, @bitCast(actual.cos)));
+            }
+        }
+    }
+}
+
+test "trig.sinCos takes an angle from 2^23 as zero and keeps a NaN" {
+    var angle = huge_angle;
+    while (std.math.isFinite(angle)) : (angle *= 1.5) {
+        for ([_]f32{ angle, -angle }) |huge| {
+            const sc = trig.sinCos(huge);
+            try std.testing.expectEqual(@as(f32, 0), sc.sin);
+            try std.testing.expectEqual(@as(f32, 1), sc.cos);
+        }
+    }
+
+    const lanes = trig.sinCos4(.{ std.math.nan(f32), 0.5, -std.math.inf(f32), std.math.floatMax(f32) });
+    for ([_]usize{ 0, 2 }) |i| {
+        try std.testing.expect(std.math.isNan(lanes.sin[i]));
+        try std.testing.expect(std.math.isNan(lanes.cos[i]));
+    }
+    try std.testing.expectEqual(trig.sin(0.5), lanes.sin[1]);
+    try std.testing.expectEqual(trig.cos(0.5), lanes.cos[1]);
+    try std.testing.expectEqual(@as(f32, 0), lanes.sin[3]);
+    try std.testing.expectEqual(@as(f32, 1), lanes.cos[3]);
+}
+
 test "trig.acosApproximate stays within its documented 4.2e-3 error bound" {
     // True acos values, not std.math.acos and not zjolt's own precise ACos.
     const cases = [_]struct { x: f32, acos_x: f32 }{

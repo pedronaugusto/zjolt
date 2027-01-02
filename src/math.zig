@@ -380,6 +380,8 @@ pub fn orientedBoxOverlapsOrientedBox(orientation_a: Mat44, half_extents_a: Vec3
 /// Jolt's own trigonometry, which gives the same bits on every platform where
 /// the C library's does not.
 pub const trig = struct {
+    /// An angle from 2^23, where a float has no fraction of a radian, counts as
+    /// zero; an infinite one is NaN. So in every sine and cosine here.
     pub fn sin(radians: f32) f32 {
         return c_math.zjoltSin(radians);
     }

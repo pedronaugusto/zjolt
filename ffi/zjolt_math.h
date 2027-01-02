@@ -461,7 +461,9 @@ ZJOLT_API bool zjoltOrientedBoxOverlapsOrientedBox(
 // one angle.
 //===----------------------------------------------------------------------===//
 
-/// Sine of `radians`.
+/// Sine of `radians`. An angle from 2^23, where a float has no fraction of a
+/// radian, counts as zero; an infinite one is NaN. So in every sine and cosine
+/// here.
 ZJOLT_API float zjoltSin(float radians);
 
 /// Cosine of `radians`.

@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 08:00:25 +0000
+Subject: [PATCH] Vec4: SinCos of a huge angle stays within [-1, 1]
+
+From an angle of 2^23 radians, reducing it to a quadrant leaves a
+remainder that can be far larger than PI / 4, and the Taylor expansion of
+that grew up to infinity. An angle of that size comes from a simulation
+that overflows, e.g. from a distance constraint with an attachment point
+very far from its body: Body::AddRotationStep made a quaternion out of it
+that overflowed when it was multiplied, and the body ended at NaN. Without
+SIMD the conversion to an integer was undefined as well.
+
+Such an angle is now treated as zero. The results for all smaller angles
+are the same to the bit, those for infinity and NaN are still NaN.
+---
+ Jolt/Math/Vec4.inl | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/Jolt/Math/Vec4.inl b/Jolt/Math/Vec4.inl
+index 793539b..2deb847 100644
+--- a/Jolt/Math/Vec4.inl
++++ b/Jolt/Math/Vec4.inl
+@@ -1177,8 +1177,13 @@ void Vec4::SinCos(Vec4 &outSin, Vec4 &outCos) const
+ 	UVec4 sin_sign = UVec4::sAnd(ReinterpretAsInt(), UVec4::sReplicate(0x80000000U));
+ 	Vec4 x = Vec4::sXor(*this, sin_sign.ReinterpretAsFloat());
+ 
++	// From 2^23 a float doesn't have a fraction of a radian, so there's no angle left to reduce and the expansion below would overflow.
++	// We use an angle of zero instead. Infinity and NaN result in NaN since 0 * x is NaN for both. They have no quadrant as they don't fit in an int.
++	UVec4 has_quadrant = Vec4::sLess(x, Vec4::sReplicate(8388608.0f));
++
+ 	// x / (PI / 2) rounded to nearest int gives us the quadrant closest to x
+-	UVec4 quadrant = (0.6366197723675814f * x + Vec4::sReplicate(0.5f)).ToInt();
++	UVec4 quadrant = (0.6366197723675814f * Vec4::sSelect(Vec4::sZero(), x, has_quadrant) + Vec4::sReplicate(0.5f)).ToInt();
++	x = Vec4::sSelect(0.0f * x, x, has_quadrant);
+ 
+ 	// Make x relative to the closest quadrant.
+ 	// This does x = x - quadrant * PI / 2 using a two step Cody-Waite argument reduction.

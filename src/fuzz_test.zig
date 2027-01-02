@@ -278,7 +278,12 @@ test "any bytes restored as a scene are refused or can be simulated" {
     try scene.captureFrom(world.system);
     const blob = try scene.saveAlloc(arena.allocator());
     const seeds: Seeds = try .from(arena.allocator(), &.{blob});
-    try shakedown.check(std.testing.allocator, &seeds, sceneProperty, .{});
+    try shakedown.check(std.testing.allocator, &seeds, sceneProperty, .{
+        .regressions = &.{
+            // A joint anchored 1e11 m away overflows the step, and a body ends at NaN.
+            "0:2:3:52d:52:3:af:ed:3:5ea:d:3e:d:50b:c",
+        },
+    });
 }
 
 /// A few bodies held together by one of each kind of constraint.

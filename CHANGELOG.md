@@ -162,6 +162,9 @@ the Zig API or in what the build guarantees.
 - Adding and removing a constraint takes constant time. With 8000 of them each
   took 73 us. Jolt no longer copies its list of them at every one that is added.
 - The mass of a new body is computed once, and not once more to check it.
+- The sine and cosine of an angle from 2^23 radians stay within one, where they
+  grew up to infinity; such an angle counts as zero. A joint anchored very far
+  from its body turned the body by one, and it ended at NaN.
 
 ### Changed
 
