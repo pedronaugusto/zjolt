@@ -1,6 +1,6 @@
 .{
     .name = .zjolt,
-    .version = "0.3.0",
+    .version = "0.4.0",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0xfc700587694304e3,
     .paths = .{

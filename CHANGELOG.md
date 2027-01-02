@@ -8,6 +8,8 @@ the Zig API or in what the build guarantees.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
 ### Breaking
 
 - `BodyInterface.add`, `BodyInterface.activate`, `RigidCharacter.activate`,
