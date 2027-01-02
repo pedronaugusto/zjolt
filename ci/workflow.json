@@ -13,6 +13,9 @@
     "x86_64-macos",
     "aarch64-macos"
   ],
+  "shards": {
+    "cross": 3
+  },
   "jobs": [
     {
       "name": "double precision",
