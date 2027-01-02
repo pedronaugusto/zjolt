@@ -82,7 +82,8 @@ const Host = struct {
         return .{ .checked = checked };
     }
 
-    /// True while a step runs, on whichever thread its jobs do.
+    /// True while a step runs, on whichever thread its jobs do, or the broad
+    /// phase is built.
     var stepping: std.atomic.Value(bool) = .init(false);
 
     /// Jolt's own assert is a finding, named where it was made, but for those
@@ -115,6 +116,12 @@ fn step(system: zjolt.PhysicsSystem, jobs: zjolt.JobSystem) !void {
     Host.stepping.store(true, .release);
     defer Host.stepping.store(false, .release);
     _ = try system.step(1.0 / 60.0, 1, jobs);
+}
+
+fn optimize(system: zjolt.PhysicsSystem) void {
+    Host.stepping.store(true, .release);
+    defer Host.stepping.store(false, .release);
+    system.optimizeBroadPhase();
 }
 
 /// Saved blobs of one kind, split into the framing and the payloads.
@@ -284,6 +291,69 @@ test "any bytes restored as a scene are refused or can be simulated" {
             "0:2:3:52d:52:3:af:ed:3:5ea:d:3e:d:50b:c",
         },
     });
+}
+
+test "a body at NaN hides no other, and is found again once it is put back" {
+    var host = try Host.start();
+    defer host.stop();
+
+    const shape = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+    defer shape.release();
+
+    const count = 17;
+    for (0..count) |lost| {
+        var world = try World.init();
+        defer world.deinit();
+        world.system.setGravity(zjolt.vec3(0, 0, 0));
+        const bodies = world.system.bodies();
+
+        var row: [count]zjolt.BodyId = undefined;
+        for (&row, 0..) |*id, i| id.* = try bodies.createAndAdd(.{
+            .shape = shape,
+            .object_layer = Layers.moving,
+            .position = zjolt.rvec3(@as(f32, @floatFromInt(i)) * 3, 5, 0),
+            .allow_sleeping = false,
+        }, .activate);
+
+        // The step overflows on a joint this far from its body.
+        const joint = try zjolt.Constraint.initFixed(world.system, row[lost], zjolt.world_body, .{
+            .space = .local_to_body_com,
+            .point1 = zjolt.rvec3(0, 1.0e11, 0),
+        });
+        defer joint.release();
+        try joint.addTo(world.system);
+        for (0..6) |_| try step(world.system, world.jobs);
+        try std.testing.expect(std.math.isNan(bodies.getPosition(row[lost]).x));
+
+        optimize(world.system);
+        for (row, 0..) |id, i| {
+            const hit = try world.system.queries().castRayClosest(
+                zjolt.rvec3(@as(f32, @floatFromInt(i)) * 3, 10, 0),
+                zjolt.vec3(0, -9, 0),
+                null,
+                null,
+            );
+            if (i == lost)
+                try std.testing.expect(hit == null)
+            else
+                try std.testing.expectEqual(id, (hit orelse return error.TestUnexpectedResult).body);
+        }
+
+        // Put back among the others, it is found and collides again.
+        try joint.removeFrom(world.system);
+        const below = (lost + 1) % count;
+        const above = zjolt.rvec3(@as(f32, @floatFromInt(below)) * 3, 7, 0);
+        bodies.setPositionRotationAndVelocity(row[lost], above, zjolt.quat_identity, zjolt.vec3(0, -10, 0), zjolt.vec3(0, 0, 0));
+        const back = try world.system.queries().castRayClosest(
+            zjolt.rvec3(above.x, 10, 0),
+            zjolt.vec3(0, -9, 0),
+            null,
+            null,
+        );
+        try std.testing.expectEqual(row[lost], (back orelse return error.TestUnexpectedResult).body);
+        for (0..12) |_| try step(world.system, world.jobs);
+        try std.testing.expect(bodies.getLinearVelocity(row[below]).y < -1);
+    }
 }
 
 /// A few bodies held together by one of each kind of constraint.

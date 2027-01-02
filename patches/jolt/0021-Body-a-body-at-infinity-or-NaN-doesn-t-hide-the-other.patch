@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 09:36:59 +0000
+Subject: [PATCH] Body: a body at infinity or NaN doesn't hide the other bodies
+
+When a simulation overflows, a body ends up at infinity or NaN, and so did
+its bounds. The quad tree used them as they were:
+
+- The bounds of a node combine those of its children. A NaN either stays
+  in them or, depending on the order, makes them forget the children
+  before it, so bodies that were fine could no longer be found by a query
+  or collide. Measured on x86-64 without asserts: with the first body of a
+  row of 16 boxes at NaN, and of one of 17, a ray missed 2 of the others
+  after OptimizeBroadPhase.
+- The center of such a body was neither left nor right of a split plane,
+  so the two searches in QuadTree::sPartition passed each other, which
+  asserts.
+- NaN bounds overlap with everything, so the body was paired with every
+  other body.
+
+A body that isn't within cLargeFloat of the origin, which
+QuadTree::Node::SetChildBounds already asserted, now gets invalid bounds.
+They overlap with nothing and don't change the bounds of a parent.
+---
+ Jolt/Physics/Body/Body.cpp | 12 +++++++++++-
+ Jolt/Physics/Body/Body.h   |  7 +++++--
+ 2 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/Jolt/Physics/Body/Body.cpp b/Jolt/Physics/Body/Body.cpp
+index 567ab4b..2f54d04 100644
+--- a/Jolt/Physics/Body/Body.cpp
++++ b/Jolt/Physics/Body/Body.cpp
+@@ -94,9 +94,19 @@ void Body::MoveKinematic(RVec3Arg inTargetPosition, QuatArg inTargetRotation, fl
+ 	mMotionProperties->MoveKinematic(delta_pos, delta_rotation, inDeltaTime);
+ }
+ 
++AABox Body::CalculateWorldSpaceBounds() const
++{
++	AABox bounds = mShape->GetWorldSpaceBounds(GetCenterOfMassTransform(), Vec3::sOne());
++
++	// When the simulation overflows a body ends up at infinity or NaN. In the broad phase its bounds would spread to the parent nodes and hide the other bodies in there.
++	// One side of each is enough since the minimum isn't above the maximum, and a comparison with NaN is false.
++	UVec4 in_range = UVec4::sAnd(Vec3::sGreaterOrEqual(bounds.mMin, Vec3::sReplicate(-cLargeFloat)), Vec3::sLessOrEqual(bounds.mMax, Vec3::sReplicate(cLargeFloat)));
++	return in_range.TestAllXYZTrue()? bounds : AABox(Vec3::sReplicate(cLargeFloat), Vec3::sReplicate(-cLargeFloat));
++}
++
+ void Body::CalculateWorldSpaceBoundsInternal()
+ {
+-	mBounds = mShape->GetWorldSpaceBounds(GetCenterOfMassTransform(), Vec3::sOne());
++	mBounds = CalculateWorldSpaceBounds();
+ }
+ 
+ void Body::SetPositionAndRotationInternal(RVec3Arg inPosition, QuatArg inRotation, bool inResetSleepTimer)
+diff --git a/Jolt/Physics/Body/Body.h b/Jolt/Physics/Body/Body.h
+index 129cde8..6c7b61a 100644
+--- a/Jolt/Physics/Body/Body.h
++++ b/Jolt/Physics/Body/Body.h
+@@ -285,7 +285,7 @@ public:
+ 	/// Calculates the inverse of the transform for this body's center of mass
+ 	inline RMat44			GetInverseCenterOfMassTransform() const;
+ 
+-	/// Get world space bounding box
++	/// Get world space bounding box. It is invalid, so overlaps with nothing, if this body isn't within cLargeFloat of the origin.
+ 	inline const AABox &	GetWorldSpaceBounds() const										{ return mBounds; }
+ 
+ #ifdef JPH_ENABLE_ASSERTS
+@@ -302,7 +302,7 @@ public:
+ 	/// to initialize the floating point unit state.
+ 	inline void				ValidateCachedBounds() const
+ 	{
+-		AABox actual_body_bounds = mShape->GetWorldSpaceBounds(GetCenterOfMassTransform(), Vec3::sOne());
++		AABox actual_body_bounds = CalculateWorldSpaceBounds();
+ 		JPH_ASSERT(actual_body_bounds == mBounds, "Mismatch between cached bounding box and actual bounding box");
+ 	}
+ 
+@@ -425,6 +425,9 @@ private:
+ 
+ 							Body() = default;												///< Bodies must be created through BodyInterface::CreateBody
+ 
++	/// Calculate what GetWorldSpaceBounds returns
++	AABox					CalculateWorldSpaceBounds() const;
++
+ 	explicit				Body(bool);														///< Alternative constructor that initializes all members
+ 
+ 							~Body()															{ JPH_ASSERT(mMotionProperties == nullptr); } ///< Bodies must be destroyed through BodyInterface::DestroyBody

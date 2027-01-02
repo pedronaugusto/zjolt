@@ -816,6 +816,7 @@ ZJOLT_API bool zjoltBodyIsActiveLocked(const ZJoltBody *body);
 ZJOLT_API bool zjoltBodyIsSensorLocked(const ZJoltBody *body);
 /// Borrowed; valid while the body is alive. Takes no reference.
 ZJOLT_API const ZJoltShape *zjoltBodyGetShapeLocked(const ZJoltBody *body);
+/// The minimum is above the maximum for a body that overflowed to NaN.
 ZJOLT_API void zjoltBodyGetWorldBounds(const ZJoltBody *body, ZJoltAABox *out);
 
 /// Requires a write lock. Velocity changes made here bypass activation, so

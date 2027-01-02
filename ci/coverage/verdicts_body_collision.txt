@@ -26,6 +26,7 @@ Physics/Body	BodyLockBase	BOUND	zjoltBodyLockRead zjoltBodyLockWrite
 Physics/Body	BodyLockInterface	BOUND	zjoltBodyLockRead
 Physics/Body	BodyLockMultiBase	BOUND	zjoltBodyGetTransforms zjoltBodyGetMotions zjolt
 Physics/Body	BodyManager	INTERNAL	marked internal upstream: Jolt/Physics/Body/BodyManager.h (file)
+Physics/Body	CalculateWorldSpaceBounds	BOUND	zjoltBodyGetWorldBounds
 Physics/Body	CalculateWorldSpaceBoundsInternal	INTERNAL	marked internal upstream: Jolt/Physics/Body/Body.h (suffix)
 Physics/Body	CanBeKinematicOrDynamic	BOUND	ZJoltBodyDesc
 Physics/Body	ConvertShapeSettings	BOUND	zjoltBodyCreate zjoltBodyCreateWithId zjoltBodyApplyBodyCreationSettings

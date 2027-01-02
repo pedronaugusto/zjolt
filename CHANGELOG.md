@@ -165,6 +165,11 @@ the Zig API or in what the build guarantees.
 - The sine and cosine of an angle from 2^23 radians stay within one, where they
   grew up to infinity; such an angle counts as zero. A joint anchored very far
   from its body turned the body by one, and it ended at NaN.
+- A body that overflowed to NaN no longer hides healthy ones from queries and
+  collisions, in any build. Of a row of 16 boxes with the first at NaN, a ray
+  missed two others. Where assertions are on and `assert_failed` lets those on a
+  NaN pass, building the broad phase aborted too. Put back to finite numbers, the
+  body is found and collides again.
 
 ### Changed
 

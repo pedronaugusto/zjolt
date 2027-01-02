@@ -1198,6 +1198,7 @@ pub const Body = struct {
         return .{ .handle = c.zjoltBodyGetShapeLocked(self.handle) orelse return null };
     }
 
+    /// The minimum is above the maximum for a body that overflowed to NaN.
     pub fn worldBounds(self: Body) math.AABox {
         var out: math.AABox = undefined;
         c.zjoltBodyGetWorldBounds(self.handle, &out);
