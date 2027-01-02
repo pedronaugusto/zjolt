@@ -136,9 +136,14 @@ test "a callback that calls into its own system is answered, and never waits for
         pub fn queueJobs(self: *@This(), jobs: []const zjolt.JobSystem.Job) void {
             for (jobs) |job| self.queueJob(job);
         }
+        /// A step ends without the jobs that the thread that steps ran itself,
+        /// so one can still be here when all is over: it is released too.
         fn work(self: *@This(), index: usize) void {
-            while (!self.over.load(.acquire)) {
-                if (self.next[index].swap(null, .acq_rel)) |job| run(.{ .handle = job }) else std.Thread.yield() catch {};
+            while (true) {
+                const over = self.over.load(.acquire);
+                if (self.next[index].swap(null, .acq_rel)) |job| {
+                    run(.{ .handle = job });
+                } else if (over) return else std.Thread.yield() catch {};
             }
         }
         fn run(job: zjolt.JobSystem.Job) void {

@@ -20,20 +20,30 @@
 // program built with ThreadSanitizer includes. Empty in any other build.
 #include <Jolt/Core/TSANSuppressions.h>
 
-#include <csetjmp>
+#include <setjmp.h>
+
 #include <csignal>
 #include <cstdio>
 
+// The signal is blocked while its handler runs, and stays blocked after a jump
+// out of it unless the jump restores the mask: the next abort would then end
+// the process without the handler. Windows blocks nothing.
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define ZJOLT_TEST_SETJMP(env) setjmp(env)
+#define ZJOLT_TEST_LONGJMP(env) longjmp(env, 1)
+using JumpBuffer = jmp_buf;
 #else
 #include <unistd.h>
+#define ZJOLT_TEST_SETJMP(env) sigsetjmp(env, 1)
+#define ZJOLT_TEST_LONGJMP(env) siglongjmp(env, 1)
+using JumpBuffer = sigjmp_buf;
 #endif
 
 namespace {
-std::jmp_buf g_before_abort;
-extern "C" void ReturnFromAbort(int) { std::longjmp(g_before_abort, 1); }
+JumpBuffer g_before_abort;
+extern "C" void ReturnFromAbort(int) { ZJOLT_TEST_LONGJMP(g_before_abort); }
 }  // namespace
 
 extern "C" {
@@ -93,7 +103,7 @@ int zjoltTestAllocationStops(void) {
   const auto saved = std::signal(SIGABRT, ReturnFromAbort);
   volatile int stops = 0;
   for (volatile int call = 0; call < 3; call = call + 1) {
-    if (setjmp(g_before_abort) != 0) {
+    if (ZJOLT_TEST_SETJMP(g_before_abort) != 0) {
       stops = stops + 1;
       std::signal(SIGABRT, ReturnFromAbort);
       continue;
