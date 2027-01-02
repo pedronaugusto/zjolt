@@ -1973,6 +1973,8 @@ struct ZJoltPhysicsSystem {
   /// How many steps of this system and callbacks of its activation listener
   /// are running: what a call into it reads first. @see zjolt::InCallback.
   std::atomic<uint32_t> in_callbacks{0};
+  /// Whether a step or a restore is running. @see zjolt::Turn.
+  std::atomic<bool> in_turn{false};
   /// What the step that runs now runs on, null when none does.
   std::atomic<const JPH::JobSystem *> stepping_on{nullptr};
 

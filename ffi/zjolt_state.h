@@ -96,12 +96,12 @@ ZJOLT_API ZJoltResult zjoltPhysicsSystemSaveStateStream(
     const ZJoltStateFilter *filter, const ZJoltStateCharacters *characters,
     const ZJoltStream *stream);
 
-/// Restores saved state. `filter`'s should_restore_contact runs if
-/// non-NULL. `is_last_part` false for every part but the last of a
-/// partial sequence, true otherwise. `characters` must name the same
-/// characters, in the same order, as the save did.
-/// ZJOLT_RESULT_BAD_FORMAT for a malformed, mismatched, or unrecognized
-/// buffer; a failure partway through can leave the system PARTLY RESTORED.
+/// Restores saved state, and has `system` to itself for it: no other thread may
+/// call into it, and ZJOLT_RESULT_INVALID_ARGUMENT while it steps or restores.
+/// `filter`'s should_restore_contact runs if non-NULL. `is_last_part` is false
+/// for every part of a partial sequence but the last. `characters` names those
+/// of the save, in its order. ZJOLT_RESULT_BAD_FORMAT for a malformed or
+/// mismatched buffer; a failure partway can leave the system PARTLY RESTORED.
 ZJOLT_API ZJoltResult zjoltPhysicsSystemRestoreState(
     ZJoltPhysicsSystem *system, const void *data, size_t size,
     const ZJoltStateFilter *filter, const ZJoltStateCharacters *characters,

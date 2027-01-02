@@ -229,12 +229,12 @@ pub const State = struct {
         ));
     }
 
-    /// Puts a saved state back. `error.BadFormat` for five kinds of bad input:
-    /// wrong buffer, different build, truncated/trailing bytes, damaged in
-    /// storage, or a payload naming bodies the world no longer holds. The first
-    /// four leave the system untouched; the last does not (Jolt had already
-    /// started reading) — skipped entirely for a save-side `StateFilter`
-    /// (`SaveOptions.filter`).
+    /// Puts a saved state back. It has the system to itself: no other thread may
+    /// call into it, and `error.InvalidArgument` while one steps or restores it.
+    /// `error.BadFormat` for a buffer that is no state, is damaged, or is of
+    /// other bodies than the system holds (not asked of one saved with a
+    /// filter), which changes nothing, and for a value the simulation cannot
+    /// use, which leaves the system partly restored.
     pub fn restore(self: State, data: []const u8, options: RestoreOptions) err.Error!void {
         const characters = try options.characters.toC();
         try err.check(c.zjoltPhysicsSystemRestoreState(

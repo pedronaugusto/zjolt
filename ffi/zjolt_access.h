@@ -78,6 +78,38 @@ class CallbackScope {
 /// was marked with.
 const JPH::JobSystem *SetJobSystemOfThread(const JPH::JobSystem *job_system);
 
+/// The turn of a step or of a restore. No two of them run on a system at the
+/// same time: each writes what no lock guards, and would free or move what the
+/// other works on.
+class Turn {
+ public:
+  /// `job_system` is what a step runs on, null for a restore.
+  explicit Turn(ZJoltPhysicsSystem *system,
+                const JPH::JobSystem *job_system = nullptr)
+      : system_(system), has_(!system->in_turn.exchange(true)) {
+    if (has_) system->stepping_on = job_system;
+  }
+  ~Turn() {
+    if (!has_) return;
+    system_->stepping_on = nullptr;
+    system_->in_turn = false;
+  }
+  Turn(const Turn &) = delete;
+  Turn &operator=(const Turn &) = delete;
+
+  explicit operator bool() const { return has_; }
+
+  /// Why there is no turn.
+  ZJoltResult Refusal() const {
+    return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                    "a step or a restore of this system is running already");
+  }
+
+ private:
+  ZJoltPhysicsSystem *system_;
+  bool has_;
+};
+
 //===----------------------------------------------------------------------===//
 // Bodies in a batch
 //
@@ -117,7 +149,9 @@ inline void AbortTree(ZJoltPhysicsSystem *system, JPH::Array<JPH::BodyID> &ids,
       ids.data(), static_cast<int>(ids.size()), state);
 }
 
-/// Drops the trees of every batch of `system`, before all bodies may move.
+/// Drops the trees of every batch of `system`, before a restore moves the
+/// bodies. It has the system to itself, so no batch is being prepared and no
+/// other thread drops a tree.
 void DropPendingTrees(ZJoltPhysicsSystem *system);
 
 /// Aborts and frees every batch still staged on `system`, for its destruction.

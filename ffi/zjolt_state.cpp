@@ -403,6 +403,8 @@ ZJoltResult zjoltPhysicsSystemRestoreState(ZJoltPhysicsSystem *system,
   if (!zjolt::Present(system, data)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult callback = zjolt::RefuseCallback(system);
   if (callback != ZJOLT_RESULT_OK) return callback;
+  const zjolt::Turn turn(system);
+  if (!turn) return turn.Refusal();
 
   zjolt::ContainerContents contents;
   const ZJoltResult framed =
@@ -666,6 +668,8 @@ ZJoltResult zjoltPhysicsSystemRestoreStateStream(
   if (!zjolt::Present(system, stream)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult callback = zjolt::RefuseCallback(system);
   if (callback != ZJOLT_RESULT_OK) return callback;
+  const zjolt::Turn turn(system);
+  if (!turn) return turn.Refusal();
   if (!zjolt::StreamCanRead(stream)) {
     return zjolt::SetError(
         ZJOLT_RESULT_INVALID_ARGUMENT,

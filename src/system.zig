@@ -1145,7 +1145,8 @@ pub const PhysicsSystem = struct {
     /// more are for fast bodies. Returns the `UpdateError` mask: a non-empty one
     /// means contacts were dropped, not that the step failed, and an assertion
     /// trips on it (see docs/design.md). `error.InvalidArgument` while another
-    /// thread steps the system, or when `job_system` has too few jobs left.
+    /// thread steps or restores the system, or when `job_system` has too few
+    /// jobs left.
     pub fn step(
         self: PhysicsSystem,
         delta_time: f32,

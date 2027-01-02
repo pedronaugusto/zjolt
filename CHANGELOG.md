@@ -62,7 +62,9 @@ the Zig API or in what the build guarantees.
   and do it after `step`. `PhysicsSystem.lockRead` and its like give no body
   there; `PhysicsSystem.tryGetBodyNoLock` does.
 - `PhysicsSystem.step` is `error.InvalidArgument` while another thread steps the
-  same system. Step it from one thread at a time.
+  same system. Step it from one thread at a time. So are `State.restore` and
+  `State.restoreStream` during a step, and a step during a restore: restore
+  between two steps.
 - `RagdollSettings.createRagdoll` takes a `GroupId`, as the rest of the package
   does: write `.init(1)` for `1`. So does
   `c.ragdoll.zjoltRagdollSettingsCreateRagdoll`; in C nothing changes.

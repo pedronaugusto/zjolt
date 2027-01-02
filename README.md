@@ -222,7 +222,7 @@ a failure inside it is one line to `trace`, and then the process aborts.
 
 A world is stepped by one thread at a time: for a second one `step` is
 `error.InvalidArgument`. Other threads may use its bodies meanwhile, and wait
-where the step has the locks.
+where the step has the locks. A restore of its state has the world to itself.
 
 One `JobSystem` can step several worlds at once, each from its own thread. A
 step needs a barrier and its jobs for as long as it runs, and a step that finds

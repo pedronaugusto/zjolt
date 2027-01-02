@@ -218,6 +218,88 @@ test "a callback that calls into its own system is answered, and never waits for
     }
 }
 
+/// The bytes of a saved state, which asks for a step and for another restore
+/// while the restore reads them.
+const AskingReader = struct {
+    bytes: zjolt.StreamBufferReader,
+    world: *World,
+    saved: []const u8,
+    step: ?anyerror = null,
+    restore: ?anyerror = null,
+    asked: bool = false,
+
+    pub fn read(self: *AskingReader, data: []u8) void {
+        if (!self.asked) {
+            self.asked = true;
+            if (self.world.system.step(1.0 / 60.0, 1, self.world.jobs)) |_| {} else |failure| self.step = failure;
+            if (self.world.system.state().restore(self.saved, .{})) |_| {} else |failure| self.restore = failure;
+        }
+        self.bytes.read(data);
+    }
+
+    pub fn isEof(self: *AskingReader) bool {
+        return self.bytes.isEof();
+    }
+
+    pub fn isFailed(self: *AskingReader) bool {
+        return self.bytes.isFailed();
+    }
+};
+
+/// A listener whose step waits for another thread to have its restore refused.
+const RestoringListener = struct {
+    system: zjolt.PhysicsSystem,
+    saved: []const u8,
+    result: ?anyerror = null,
+    failed: bool = false,
+
+    pub fn onStep(self: *RestoringListener, _: *const zjolt.StepListenerContext) void {
+        const thread = std.Thread.spawn(.{}, restore, .{self}) catch {
+            self.failed = true;
+            return;
+        };
+        thread.join();
+    }
+
+    fn restore(self: *RestoringListener) void {
+        if (self.system.state().restore(self.saved, .{})) |_| {} else |failure| self.result = failure;
+    }
+};
+
+test "a restore has the system to itself" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    var world: World = try .init();
+    defer world.deinit();
+    const system = world.system;
+    const sphere = try zjolt.Shape.initSphere(0.5, .{});
+    defer sphere.release();
+    _ = try system.bodies().createAndAdd(.{ .shape = sphere, .object_layer = Layers.moving }, .activate);
+    const saved = try system.state().saveAlloc(std.testing.allocator, .{});
+    defer std.testing.allocator.free(saved);
+    var streamed: [16 * 1024]u8 = undefined;
+    var writer: zjolt.StreamBufferWriter = .{ .buffer = &streamed };
+    try system.state().saveStream(zjolt.hostStream(zjolt.StreamBufferWriter, &writer), .{});
+
+    var reader: AskingReader = .{ .bytes = .{ .buffer = streamed[0..writer.written] }, .world = &world, .saved = saved };
+    try system.state().restoreStream(zjolt.hostStream(AskingReader, &reader), .{});
+    try std.testing.expect(reader.asked);
+    try std.testing.expectEqual(@as(?anyerror, error.InvalidArgument), reader.step);
+    try std.testing.expectEqual(@as(?anyerror, error.InvalidArgument), reader.restore);
+
+    // Neither of them took the turn with it.
+    _ = try system.step(1.0 / 60.0, 1, world.jobs);
+    try system.state().restore(saved, .{});
+    if (builtin.single_threaded) return;
+
+    var listener: RestoringListener = .{ .system = system, .saved = saved };
+    var attached: zjolt.StepListener(RestoringListener) = .init(&listener);
+    try attached.attach(system);
+    _ = try system.step(1.0 / 60.0, 1, world.jobs);
+    try std.testing.expect(!listener.failed);
+    try std.testing.expectEqual(@as(?anyerror, error.InvalidArgument), listener.result);
+}
+
 test "a system is stepped by one thread at a time" {
     if (builtin.single_threaded) return error.SkipZigTest;
     try zjolt.init(.{ .allocator = std.testing.allocator });

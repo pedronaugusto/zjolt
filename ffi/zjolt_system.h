@@ -510,8 +510,8 @@ ZJOLT_API bool zjoltSimCollideCollectorShouldEarlyOut(
 /// normal; raise for fast bodies). `temp_allocator` serves this step alone,
 /// NULL is the system's own. `out_error` (may be NULL) receives a mask of
 /// ZJoltUpdateError: a limit in ZJoltPhysicsSystemDesc that is too low.
-/// ZJOLT_RESULT_INVALID_ARGUMENT while another thread steps `system`, and when
-/// `job_system` has too few jobs or barriers left.
+/// ZJOLT_RESULT_INVALID_ARGUMENT while another thread steps or restores
+/// `system`, and when `job_system` has too few jobs or barriers left.
 ZJOLT_API ZJoltResult zjoltPhysicsSystemStep(
     ZJoltPhysicsSystem *system, float delta_time, int32_t collision_steps,
     const ZJoltTempAllocator *temp_allocator, ZJoltJobSystem *job_system,
