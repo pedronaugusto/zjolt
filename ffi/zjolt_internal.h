@@ -15,6 +15,7 @@
 #include <Jolt/Core/StreamIn.h>
 #include <Jolt/Core/StreamOut.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Core/UnorderedSet.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -1597,7 +1598,7 @@ inline ZJoltResult ToJolt(const ZJoltSoftBodyDesc &desc,
 }
 
 /// Refuses shared settings that the simulation cannot run on. Asked where a
-/// soft body is made, since until then the host may still add to them.
+/// soft body is made or saved, since the host may still add to them.
 inline ZJoltResult CheckSimulable(const JPH::SoftBodySharedSettings &settings) {
   if (!settings.IsRestoredStateValid(settings.mMaterials.size())) {
     return SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -1612,6 +1613,56 @@ inline ZJoltResult CheckSimulable(const JPH::SoftBodySharedSettings &settings) {
                     "zjoltSoftBodySharedSettingsOptimize");
   }
   return ZJOLT_RESULT_OK;
+}
+
+/// Refuses a joint between two bodies that no settings describe: Jolt has none
+/// for a joint along a path, and the host alone knows what its own joint does.
+inline ZJoltResult CheckDescribed(const JPH::Constraint &constraint) {
+  const JPH::EConstraintSubType sub_type = constraint.GetSubType();
+  if (sub_type != JPH::EConstraintSubType::Path &&
+      sub_type != JPH::EConstraintSubType::User1) {
+    return ZJOLT_RESULT_OK;
+  }
+  return SetError(ZJOLT_RESULT_UNSUPPORTED,
+                  "a path constraint and a custom constraint have no settings "
+                  "to save");
+}
+
+/// Refuses a shape that a save would write and no restore would take back,
+/// by the checks of a restore. What is beneath it is not looked at.
+inline ZJoltResult CheckRestorable(const JPH::Shape &shape) {
+  JPH::ShapeList children;
+  JPH::PhysicsMaterialList materials;
+  shape.SaveSubShapeState(children);
+  shape.SaveMaterialState(materials);
+  if (!shape.IsRestoredStateValid(children, materials)) {
+    return SetError(ZJOLT_RESULT_SHAPE_INVALID,
+                    "the shape has a number that is not finite or not in "
+                    "range");
+  }
+  if (const char *error = shape.GetLimitError()) {
+    return SetError(ZJOLT_RESULT_SHAPE_INVALID, error);
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+/// CheckRestorable for `shape` and all beneath it that is not in `seen`, before
+/// a save: a mutable compound changes after the shapes that hold it were made.
+inline ZJoltResult CheckSavable(const JPH::Shape &shape,
+                                JPH::Shape::VisitedShapes &seen,
+                                JPH::uint depth = 0) {
+  if (!seen.insert(&shape).second) return ZJOLT_RESULT_OK;
+  if (depth >= JPH::Shape::cMaxRestoreDepth) {
+    return SetError(ZJOLT_RESULT_SHAPE_INVALID, "shapes are nested too deep");
+  }
+  ZJoltResult checked = CheckRestorable(shape);
+  JPH::ShapeList children;
+  shape.SaveSubShapeState(children);
+  for (const JPH::ShapeRefC &child : children) {
+    if (checked != ZJOLT_RESULT_OK) return checked;
+    checked = CheckSavable(*child, seen, depth + 1);
+  }
+  return checked;
 }
 
 /// The shape a BodyCreationSettings holds, or null -- without building one.

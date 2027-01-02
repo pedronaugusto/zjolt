@@ -87,8 +87,10 @@ namespace {
 
 using zjolt::IsFinite;
 
+/// An anchor, held to the range a restored one is.
 ZJoltResult CheckPoint(const ZJoltRVec3 &v, const char *what) {
-  if (!IsFinite(v)) return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
+  if (!JPH::IsFiniteCoordinate(zjolt::ToJoltR(v)))
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
   return ZJOLT_RESULT_OK;
 }
 
@@ -97,30 +99,34 @@ ZJoltResult CheckFloat(float v, const char *what) {
   return ZJOLT_RESULT_OK;
 }
 
-/// An axis a constraint frame is built from.
-///
-/// Jolt does not assert on a degenerate one — it feeds `Mat44::GetQuaternion`,
-/// producing a non-rotation quaternion and a joint whose frame is not a frame.
-/// Worse than an abort, so checked here: finite, and long enough to normalise.
-ZJoltResult CheckAxis(const ZJoltVec3 &v, const char *what) {
-  if (!IsFinite(v)) return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
-  const float length_sq = v.x * v.x + v.y * v.y + v.z * v.z;
-  if (length_sq < 1.0e-12f)
+/// The most a joint's friction can push or turn with.
+ZJoltResult CheckFriction(float v, const char *what) {
+  if (!IsFinite(v) || v < 0.0f)
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
   return ZJOLT_RESULT_OK;
 }
 
-/// Two axes that have to span a plane.
+/// An axis a constraint frame is built from.
 ///
-/// Tolerant rather than exact: a caller's axes have usually been through a
-/// transform, so an exact right angle is not demanded — only a pair so close to
-/// parallel that their cross product carries no direction, the case Jolt cannot
-/// recover from.
+/// Jolt does not assert on a degenerate one — it feeds `Mat44::GetQuaternion`,
+/// producing a non-rotation quaternion and a joint whose frame is not a frame.
+/// Worse than an abort, so checked here: finite, and neither too short nor too
+/// long to normalise.
+ZJoltResult CheckAxis(const ZJoltVec3 &v, const char *what) {
+  if (!IsFinite(v)) return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
+  const float length_sq = v.x * v.x + v.y * v.y + v.z * v.z;
+  if (length_sq < 1.0e-12f || !IsFinite(length_sq))
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
+  return ZJOLT_RESULT_OK;
+}
+
+/// Two axes of a constraint frame, held to what two restored ones are: a right
+/// angle but for what rounding leaves.
 ZJoltResult CheckPerpendicular(const ZJoltVec3 &a, const ZJoltVec3 &b,
                                const char *what) {
   const JPH::Vec3 ja = zjolt::ToJolt(a).NormalizedOr(JPH::Vec3::sZero());
   const JPH::Vec3 jb = zjolt::ToJolt(b).NormalizedOr(JPH::Vec3::sZero());
-  if (std::abs(ja.Dot(jb)) > 0.999f)
+  if (!JPH::IsFiniteAndPerpendicular(ja, jb))
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT, what);
   return ZJOLT_RESULT_OK;
 }
@@ -335,10 +341,11 @@ ZJoltResult ToJoltMotor(const ZJoltMotorSettings &motor,
   const ZJoltResult spring = ToJoltSpring(motor.spring, &out->mSpringSettings);
   if (spring != ZJOLT_RESULT_OK) return spring;
 
-  if (std::isnan(motor.min_force_limit) || std::isnan(motor.max_force_limit) ||
-      std::isnan(motor.min_torque_limit) || std::isnan(motor.max_torque_limit)) {
+  if (!IsFinite(motor.min_force_limit) || !IsFinite(motor.max_force_limit) ||
+      !IsFinite(motor.min_torque_limit) || !IsFinite(motor.max_torque_limit)) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "motor force and torque limits must not be NaN");
+                           "motor force and torque limits must be finite; "
+                           "FLT_MAX is no limit");
   }
   if (motor.min_force_limit > motor.max_force_limit) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -388,11 +395,29 @@ ZJoltResult CheckHingeLimits(float min, float max) {
   return ZJOLT_RESULT_OK;
 }
 
+/// A swing-twist's twist limits: `SwingTwistConstraintPart::SetLimits` asserts
+/// each of these.
+ZJoltResult CheckTwistLimits(float min, float max) {
+  if (!IsFinite(min) || !IsFinite(max)) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "twist limits must be finite");
+  }
+  if (min < -JPH::JPH_PI || max > JPH::JPH_PI) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "twist limits must be in [-pi, pi]");
+  }
+  if (min > max) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "twist minimum exceeds twist maximum");
+  }
+  return ZJOLT_RESULT_OK;
+}
+
 /// A slider's limits: `SliderConstraint::SetLimits` asserts min <= 0 <= max.
 ZJoltResult CheckSliderLimits(float min, float max) {
-  if (std::isnan(min) || std::isnan(max)) {
+  if (!IsFinite(min) || !IsFinite(max)) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "slider limits must not be NaN");
+                           "slider limits must be finite; FLT_MAX is no limit");
   }
   if (min > 0.0f) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -460,6 +485,41 @@ ZJoltResult BuildConstraint(ZJoltPhysicsSystem *system, ZJoltBodyId body1,
   // RefTarget<Constraint>, and Own's static_assert is what says so. A fresh
   // one starts at zero, so this is the caller's first reference, not a second.
   *out = zjolt::ToC(zjolt::Own<JPH::Constraint>(fresh));
+  return ZJOLT_RESULT_OK;
+}
+
+/// As BuildConstraint, for the kinds of joint a scene saves. Refused if
+/// restoring it would be: first as the host described it, for Jolt's
+/// constructor to work with, then as a scene would save it, with the anchors
+/// relative to the bodies and every length filled in.
+template <typename Joint, typename Settings>
+ZJoltResult BuildJoint(ZJoltPhysicsSystem *system, ZJoltBodyId body1,
+                       ZJoltBodyId body2, const Settings &settings,
+                       ZJoltConstraint **out) {
+  const JPH::ConstraintSettings &described = settings;
+  if (!described.IsRestoredStateValid()) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "the joint has a number that is not finite or not "
+                           "in range");
+  }
+  ZJoltConstraint *made = nullptr;
+  const ZJoltResult built = BuildConstraint(
+      system, body1, body2, &made,
+      [&settings](JPH::Body &jolt1,
+                  JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
+        return zjolt::New<Joint>(jolt1, jolt2, settings);
+      });
+  if (built != ZJOLT_RESULT_OK) return built;
+
+  const JPH::Ref<JPH::ConstraintSettings> saved =
+      zjolt::ToJolt(made)->GetConstraintSettings();
+  if (!saved->IsRestoredStateValid()) {
+    zjoltConstraintRelease(made);
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "an anchor of the joint is not within 1e12 of its "
+                           "body, or its shortest length is above its longest");
+  }
+  *out = made;
   return ZJOLT_RESULT_OK;
 }
 
@@ -1059,6 +1119,10 @@ ZJoltResult zjoltConstraintGetConstraintSettings(const ZJoltConstraint *constrai
   ZJOLT_ENTER(out);
   if (!zjolt::Present(constraint, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  const ZJoltResult described =
+      zjolt::CheckDescribed(*zjolt::ToJolt(constraint));
+  if (described != ZJOLT_RESULT_OK) return described;
+
   JPH::Ref<JPH::ConstraintSettings> settings =
       zjolt::ToJolt(constraint)->GetConstraintSettings();
   if (settings == nullptr) {
@@ -1333,18 +1397,16 @@ ZJoltResult zjoltConstraintCreateFixed(ZJoltPhysicsSystem *system,
   if (space != ZJOLT_RESULT_OK) return space;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->point1, "point1 must be finite"),
-      CheckPoint(desc->point2, "point2 must be finite"),
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12"),
+      CheckPoint(desc->point2, "point2 must be finite and within 1e12"),
       CheckAxis(desc->axis_x1, "axis_x1 must be finite and non-zero"),
       CheckAxis(desc->axis_y1, "axis_y1 must be finite and non-zero"),
       CheckAxis(desc->axis_x2, "axis_x2 must be finite and non-zero"),
       CheckAxis(desc->axis_y2, "axis_y2 must be finite and non-zero"),
       CheckPerpendicular(desc->axis_x1, desc->axis_y1,
-                         "axis_x1 and axis_y1 are parallel, so they do not "
-                         "define a constraint frame"),
+                         "axis_x1 and axis_y1 must be perpendicular"),
       CheckPerpendicular(desc->axis_x2, desc->axis_y2,
-                         "axis_x2 and axis_y2 are parallel, so they do not "
-                         "define a constraint frame"),
+                         "axis_x2 and axis_y2 must be perpendicular"),
   };
   for (ZJoltResult check : checks)
     if (check != ZJOLT_RESULT_OK) return check;
@@ -1357,11 +1419,7 @@ ZJoltResult zjoltConstraintCreateFixed(ZJoltPhysicsSystem *system,
   settings.mAxisX2 = zjolt::ToJolt(desc->axis_x2).Normalized();
   settings.mAxisY2 = zjolt::ToJolt(desc->axis_y2).Normalized();
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::FixedConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::FixedConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1380,19 +1438,16 @@ ZJoltResult zjoltConstraintCreatePoint(ZJoltPhysicsSystem *system,
       ToJoltSpace(zjolt::RawEnum(desc->space), &settings.mSpace);
   if (space != ZJOLT_RESULT_OK) return space;
 
-  ZJoltResult check = CheckPoint(desc->point1, "point1 must be finite");
+  ZJoltResult check =
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12");
   if (check != ZJOLT_RESULT_OK) return check;
-  check = CheckPoint(desc->point2, "point2 must be finite");
+  check = CheckPoint(desc->point2, "point2 must be finite and within 1e12");
   if (check != ZJOLT_RESULT_OK) return check;
 
   settings.mPoint1 = zjolt::ToJoltR(desc->point1);
   settings.mPoint2 = zjolt::ToJoltR(desc->point2);
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::PointConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::PointConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1412,27 +1467,24 @@ ZJoltResult zjoltConstraintCreateHinge(ZJoltPhysicsSystem *system,
   if (space != ZJOLT_RESULT_OK) return space;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->point1, "point1 must be finite"),
-      CheckPoint(desc->point2, "point2 must be finite"),
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12"),
+      CheckPoint(desc->point2, "point2 must be finite and within 1e12"),
       CheckAxis(desc->hinge_axis1, "hinge_axis1 must be finite and non-zero"),
       CheckAxis(desc->normal_axis1, "normal_axis1 must be finite and non-zero"),
       CheckAxis(desc->hinge_axis2, "hinge_axis2 must be finite and non-zero"),
       CheckAxis(desc->normal_axis2, "normal_axis2 must be finite and non-zero"),
       CheckPerpendicular(desc->hinge_axis1, desc->normal_axis1,
-                         "hinge_axis1 and normal_axis1 are parallel; the "
-                         "normal axis is what the hinge angle is measured "
-                         "from and must be perpendicular to the hinge"),
+                         "hinge_axis1 and normal_axis1 must be perpendicular"),
       CheckPerpendicular(desc->hinge_axis2, desc->normal_axis2,
-                         "hinge_axis2 and normal_axis2 are parallel; the "
-                         "normal axis is what the hinge angle is measured "
-                         "from and must be perpendicular to the hinge"),
+                         "hinge_axis2 and normal_axis2 must be perpendicular"),
       CheckHingeLimits(desc->limits_min, desc->limits_max),
       CheckLimitsNotDegenerate(desc->limits_min, desc->limits_max,
                                desc->limits_spring,
                                "hinge limits_min equals limits_max with a hard "
                                "limit spring, which locks the hinge; use a "
                                "fixed constraint, or make the spring soft"),
-      CheckFloat(desc->max_friction_torque, "max_friction_torque must be finite"),
+      CheckFriction(desc->max_friction_torque,
+                    "max_friction_torque must be finite and not negative"),
   };
   for (ZJoltResult check : checks)
     if (check != ZJOLT_RESULT_OK) return check;
@@ -1452,11 +1504,7 @@ ZJoltResult zjoltConstraintCreateHinge(ZJoltPhysicsSystem *system,
   settings.mLimitsMax = desc->limits_max;
   settings.mMaxFrictionTorque = desc->max_friction_torque;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::HingeConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::HingeConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1476,25 +1524,24 @@ ZJoltResult zjoltConstraintCreateSlider(ZJoltPhysicsSystem *system,
   if (space != ZJOLT_RESULT_OK) return space;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->point1, "point1 must be finite"),
-      CheckPoint(desc->point2, "point2 must be finite"),
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12"),
+      CheckPoint(desc->point2, "point2 must be finite and within 1e12"),
       CheckAxis(desc->slider_axis1, "slider_axis1 must be finite and non-zero"),
       CheckAxis(desc->normal_axis1, "normal_axis1 must be finite and non-zero"),
       CheckAxis(desc->slider_axis2, "slider_axis2 must be finite and non-zero"),
       CheckAxis(desc->normal_axis2, "normal_axis2 must be finite and non-zero"),
       CheckPerpendicular(desc->slider_axis1, desc->normal_axis1,
-                         "slider_axis1 and normal_axis1 are parallel, so they "
-                         "do not define a constraint frame"),
+                         "slider_axis1 and normal_axis1 must be perpendicular"),
       CheckPerpendicular(desc->slider_axis2, desc->normal_axis2,
-                         "slider_axis2 and normal_axis2 are parallel, so they "
-                         "do not define a constraint frame"),
+                         "slider_axis2 and normal_axis2 must be perpendicular"),
       CheckSliderLimits(desc->limits_min, desc->limits_max),
       CheckLimitsNotDegenerate(desc->limits_min, desc->limits_max,
                                desc->limits_spring,
                                "slider limits_min equals limits_max with a "
                                "hard limit spring, which locks the slider; use "
                                "a fixed constraint, or make the spring soft"),
-      CheckFloat(desc->max_friction_force, "max_friction_force must be finite"),
+      CheckFriction(desc->max_friction_force,
+                    "max_friction_force must be finite and not negative"),
   };
   for (ZJoltResult check : checks)
     if (check != ZJOLT_RESULT_OK) return check;
@@ -1515,11 +1562,7 @@ ZJoltResult zjoltConstraintCreateSlider(ZJoltPhysicsSystem *system,
   settings.mLimitsMax = desc->limits_max;
   settings.mMaxFrictionForce = desc->max_friction_force;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::SliderConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::SliderConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1538,9 +1581,10 @@ ZJoltResult zjoltConstraintCreateDistance(ZJoltPhysicsSystem *system,
       ToJoltSpace(zjolt::RawEnum(desc->space), &settings.mSpace);
   if (space != ZJOLT_RESULT_OK) return space;
 
-  ZJoltResult check = CheckPoint(desc->point1, "point1 must be finite");
+  ZJoltResult check =
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12");
   if (check != ZJOLT_RESULT_OK) return check;
-  check = CheckPoint(desc->point2, "point2 must be finite");
+  check = CheckPoint(desc->point2, "point2 must be finite and within 1e12");
   if (check != ZJOLT_RESULT_OK) return check;
   check = CheckFloat(desc->min_distance, "min_distance must be finite");
   if (check != ZJOLT_RESULT_OK) return check;
@@ -1566,11 +1610,8 @@ ZJoltResult zjoltConstraintCreateDistance(ZJoltPhysicsSystem *system,
   settings.mMinDistance = desc->min_distance;
   settings.mMaxDistance = desc->max_distance;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::DistanceConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::DistanceConstraint>(system, body1, body2, settings,
+                                             out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1590,8 +1631,8 @@ ZJoltResult zjoltConstraintCreateCone(ZJoltPhysicsSystem *system,
   if (space != ZJOLT_RESULT_OK) return space;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->point1, "point1 must be finite"),
-      CheckPoint(desc->point2, "point2 must be finite"),
+      CheckPoint(desc->point1, "point1 must be finite and within 1e12"),
+      CheckPoint(desc->point2, "point2 must be finite and within 1e12"),
       CheckAxis(desc->twist_axis1, "twist_axis1 must be finite and non-zero"),
       CheckAxis(desc->twist_axis2, "twist_axis2 must be finite and non-zero"),
   };
@@ -1612,11 +1653,7 @@ ZJoltResult zjoltConstraintCreateCone(ZJoltPhysicsSystem *system,
   settings.mTwistAxis2 = zjolt::ToJolt(desc->twist_axis2).Normalized();
   settings.mHalfConeAngle = desc->half_cone_angle;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::ConeConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::ConeConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1637,19 +1674,18 @@ ZJoltResult zjoltConstraintCreateSwingTwist(
   if (sub != ZJOLT_RESULT_OK) return sub;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->position1, "position1 must be finite"),
-      CheckPoint(desc->position2, "position2 must be finite"),
+      CheckPoint(desc->position1, "position1 must be finite and within 1e12"),
+      CheckPoint(desc->position2, "position2 must be finite and within 1e12"),
       CheckAxis(desc->twist_axis1, "twist_axis1 must be finite and non-zero"),
       CheckAxis(desc->plane_axis1, "plane_axis1 must be finite and non-zero"),
       CheckAxis(desc->twist_axis2, "twist_axis2 must be finite and non-zero"),
       CheckAxis(desc->plane_axis2, "plane_axis2 must be finite and non-zero"),
       CheckPerpendicular(desc->twist_axis1, desc->plane_axis1,
-                         "twist_axis1 and plane_axis1 are parallel, so they do "
-                         "not define a constraint frame"),
+                         "twist_axis1 and plane_axis1 must be perpendicular"),
       CheckPerpendicular(desc->twist_axis2, desc->plane_axis2,
-                         "twist_axis2 and plane_axis2 are parallel, so they do "
-                         "not define a constraint frame"),
-      CheckFloat(desc->max_friction_torque, "max_friction_torque must be finite"),
+                         "twist_axis2 and plane_axis2 must be perpendicular"),
+      CheckFriction(desc->max_friction_torque,
+                    "max_friction_torque must be finite and not negative"),
   };
   for (ZJoltResult check : checks)
     if (check != ZJOLT_RESULT_OK) return check;
@@ -1669,14 +1705,8 @@ ZJoltResult zjoltConstraintCreateSwingTwist(
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "plane_half_cone_angle must be in [0, pi]");
   }
-  if (!IsFinite(desc->twist_min_angle) || !IsFinite(desc->twist_max_angle)) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "twist angles must be finite");
-  }
-  if (desc->twist_min_angle > desc->twist_max_angle) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "twist_min_angle exceeds twist_max_angle");
-  }
+  sub = CheckTwistLimits(desc->twist_min_angle, desc->twist_max_angle);
+  if (sub != ZJOLT_RESULT_OK) return sub;
 
   sub = ToJoltMotor(desc->swing_motor, &settings.mSwingMotorSettings);
   if (sub != ZJOLT_RESULT_OK) return sub;
@@ -1695,11 +1725,8 @@ ZJoltResult zjoltConstraintCreateSwingTwist(
   settings.mTwistMaxAngle = desc->twist_max_angle;
   settings.mMaxFrictionTorque = desc->max_friction_torque;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::SwingTwistConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::SwingTwistConstraint>(system, body1, body2, settings,
+                                               out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1721,18 +1748,16 @@ ZJoltResult zjoltConstraintCreateSixDof(ZJoltPhysicsSystem *system,
   if (sub != ZJOLT_RESULT_OK) return sub;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->position1, "position1 must be finite"),
-      CheckPoint(desc->position2, "position2 must be finite"),
+      CheckPoint(desc->position1, "position1 must be finite and within 1e12"),
+      CheckPoint(desc->position2, "position2 must be finite and within 1e12"),
       CheckAxis(desc->axis_x1, "axis_x1 must be finite and non-zero"),
       CheckAxis(desc->axis_y1, "axis_y1 must be finite and non-zero"),
       CheckAxis(desc->axis_x2, "axis_x2 must be finite and non-zero"),
       CheckAxis(desc->axis_y2, "axis_y2 must be finite and non-zero"),
       CheckPerpendicular(desc->axis_x1, desc->axis_y1,
-                         "axis_x1 and axis_y1 are parallel, so they do not "
-                         "define a constraint frame"),
+                         "axis_x1 and axis_y1 must be perpendicular"),
       CheckPerpendicular(desc->axis_x2, desc->axis_y2,
-                         "axis_x2 and axis_y2 are parallel, so they do not "
-                         "define a constraint frame"),
+                         "axis_x2 and axis_y2 must be perpendicular"),
   };
   for (ZJoltResult check : checks)
     if (check != ZJOLT_RESULT_OK) return check;
@@ -1741,12 +1766,14 @@ ZJoltResult zjoltConstraintCreateSixDof(ZJoltPhysicsSystem *system,
     // A NaN limit is the one value SixDOFConstraint's own sanitising cannot
     // fix: every comparison it makes against one is false, so the axis is
     // neither clamped nor zeroed and the NaN reaches the solver.
-    if (std::isnan(desc->limit_min[axis]) || std::isnan(desc->limit_max[axis])) {
+    if (!IsFinite(desc->limit_min[axis]) || !IsFinite(desc->limit_max[axis])) {
       return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                             "six-DOF limits must not be NaN");
+                             "six-DOF limits must be finite; FLT_MAX is no "
+                             "limit");
     }
     const ZJoltResult friction =
-        CheckFloat(desc->max_friction[axis], "six-DOF friction must be finite");
+        CheckFriction(desc->max_friction[axis],
+                      "six-DOF friction must be finite and not negative");
     if (friction != ZJOLT_RESULT_OK) return friction;
 
     sub = ToJoltMotor(desc->motor[axis], &settings.mMotorSettings[axis]);
@@ -1770,11 +1797,7 @@ ZJoltResult zjoltConstraintCreateSixDof(ZJoltPhysicsSystem *system,
   settings.mAxisX2 = zjolt::ToJolt(desc->axis_x2).Normalized();
   settings.mAxisY2 = zjolt::ToJolt(desc->axis_y2).Normalized();
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::SixDOFConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::SixDOFConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1811,11 +1834,7 @@ ZJoltResult zjoltConstraintCreateGear(ZJoltPhysicsSystem *system,
   settings.mHingeAxis2 = zjolt::ToJolt(desc->hinge_axis2).Normalized();
   settings.mRatio = desc->ratio;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::GearConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::GearConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1848,11 +1867,8 @@ ZJoltResult zjoltConstraintCreateRackAndPinion(
   settings.mSliderAxis = zjolt::ToJolt(desc->slider_axis).Normalized();
   settings.mRatio = desc->ratio;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::RackAndPinionConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::RackAndPinionConstraint>(system, body1, body2, settings,
+                                                  out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1872,10 +1888,14 @@ ZJoltResult zjoltConstraintCreatePulley(ZJoltPhysicsSystem *system,
   if (space != ZJOLT_RESULT_OK) return space;
 
   const ZJoltResult checks[] = {
-      CheckPoint(desc->body_point1, "body_point1 must be finite"),
-      CheckPoint(desc->fixed_point1, "fixed_point1 must be finite"),
-      CheckPoint(desc->body_point2, "body_point2 must be finite"),
-      CheckPoint(desc->fixed_point2, "fixed_point2 must be finite"),
+      CheckPoint(desc->body_point1,
+                 "body_point1 must be finite and within 1e12"),
+      CheckPoint(desc->fixed_point1,
+                 "fixed_point1 must be finite and within 1e12"),
+      CheckPoint(desc->body_point2,
+                 "body_point2 must be finite and within 1e12"),
+      CheckPoint(desc->fixed_point2,
+                 "fixed_point2 must be finite and within 1e12"),
       CheckFloat(desc->min_length, "min_length must be finite"),
       CheckFloat(desc->max_length, "max_length must be finite"),
   };
@@ -1905,11 +1925,7 @@ ZJoltResult zjoltConstraintCreatePulley(ZJoltPhysicsSystem *system,
   settings.mMinLength = desc->min_length;
   settings.mMaxLength = desc->max_length;
 
-  return BuildConstraint(
-      system, body1, body2, out,
-      [&settings](JPH::Body &jolt1, JPH::Body &jolt2) -> JPH::TwoBodyConstraint * {
-        return zjolt::New<JPH::PulleyConstraint>(jolt1, jolt2, settings);
-      });
+  return BuildJoint<JPH::PulleyConstraint>(system, body1, body2, settings, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1932,15 +1948,16 @@ ZJoltResult zjoltConstraintCreatePath(ZJoltPhysicsSystem *system,
   sub = ToJoltMotor(desc->motor, &settings.mPositionMotorSettings);
   if (sub != ZJOLT_RESULT_OK) return sub;
 
-  if (!IsFinite(desc->path_position)) {
+  if (!JPH::IsFiniteCoordinate(zjolt::ToJolt(desc->path_position))) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "path_position must be finite");
+                           "path_position must be finite and within 1e12");
   }
   const ZJoltResult fraction =
       CheckFloat(desc->path_fraction, "path_fraction must be finite");
   if (fraction != ZJOLT_RESULT_OK) return fraction;
   const ZJoltResult friction =
-      CheckFloat(desc->max_friction_force, "max_friction_force must be finite");
+      CheckFriction(desc->max_friction_force,
+                    "max_friction_force must be finite and not negative");
   if (friction != ZJOLT_RESULT_OK) return friction;
 
   settings.mPath = zjolt::ToJolt(desc->path);
@@ -2001,7 +2018,8 @@ ZJoltResult zjoltPointConstraintSetPoint1(ZJoltConstraint *constraint,
   JPH::EConstraintSpace jolt_space;
   const ZJoltResult converted = ToJoltSpace(zjolt::RawEnum(space), &jolt_space);
   if (converted != ZJOLT_RESULT_OK) return converted;
-  const ZJoltResult checked = CheckPoint(*point, "point must be finite");
+  const ZJoltResult checked =
+      CheckPoint(*point, "point must be finite and within 1e12");
   if (checked != ZJOLT_RESULT_OK) return checked;
 
   joint->SetPoint1(jolt_space, zjolt::ToJoltR(*point));
@@ -2018,7 +2036,8 @@ ZJoltResult zjoltPointConstraintSetPoint2(ZJoltConstraint *constraint,
   JPH::EConstraintSpace jolt_space;
   const ZJoltResult converted = ToJoltSpace(zjolt::RawEnum(space), &jolt_space);
   if (converted != ZJOLT_RESULT_OK) return converted;
-  const ZJoltResult checked = CheckPoint(*point, "point must be finite");
+  const ZJoltResult checked =
+      CheckPoint(*point, "point must be finite and within 1e12");
   if (checked != ZJOLT_RESULT_OK) return checked;
 
   joint->SetPoint2(jolt_space, zjolt::ToJoltR(*point));
@@ -2280,7 +2299,8 @@ ZJoltResult zjoltHingeConstraintSetMaxFrictionTorque(ZJoltConstraint *constraint
                                                      float torque) {
   ZJOLT_ENTER();
   ZJOLT_NARROW(HingeConstraint, Hinge, hinge);
-  const ZJoltResult checked = CheckFloat(torque, "torque must be finite");
+  const ZJoltResult checked =
+      CheckFriction(torque, "torque must be finite and not negative");
   if (checked != ZJOLT_RESULT_OK) return checked;
   hinge->SetMaxFrictionTorque(torque);
   return ZJOLT_RESULT_OK;
@@ -2491,7 +2511,8 @@ ZJoltResult zjoltSliderConstraintSetMaxFrictionForce(ZJoltConstraint *constraint
                                                      float force) {
   ZJOLT_ENTER();
   ZJOLT_NARROW(SliderConstraint, Slider, slider);
-  const ZJoltResult checked = CheckFloat(force, "force must be finite");
+  const ZJoltResult checked =
+      CheckFriction(force, "force must be finite and not negative");
   if (checked != ZJOLT_RESULT_OK) return checked;
   slider->SetMaxFrictionForce(force);
   return ZJOLT_RESULT_OK;
@@ -2738,18 +2759,8 @@ ZJoltResult zjoltSwingTwistConstraintSetTwistLimits(ZJoltConstraint *constraint,
   ZJOLT_ENTER();
   ZJOLT_NARROW(SwingTwistConstraint, SwingTwist, joint);
 
-  if (!IsFinite(min) || !IsFinite(max)) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "twist limits must be finite");
-  }
-  if (min < -JPH::JPH_PI || max > JPH::JPH_PI) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "twist limits must be in [-pi, pi]");
-  }
-  if (min > max) {
-    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
-                           "twist minimum exceeds twist maximum");
-  }
+  const ZJoltResult checked = CheckTwistLimits(min, max);
+  if (checked != ZJOLT_RESULT_OK) return checked;
 
   // Jolt recomputes the constraint part inside each setter, asserting
   // min <= max — one order passes through an invalid intermediate state,
@@ -2885,7 +2896,8 @@ ZJoltResult zjoltSwingTwistConstraintSetMaxFrictionTorque(
     ZJoltConstraint *constraint, float torque) {
   ZJOLT_ENTER();
   ZJOLT_NARROW(SwingTwistConstraint, SwingTwist, joint);
-  const ZJoltResult checked = CheckFloat(torque, "torque must be finite");
+  const ZJoltResult checked =
+      CheckFriction(torque, "torque must be finite and not negative");
   if (checked != ZJOLT_RESULT_OK) return checked;
   joint->SetMaxFrictionTorque(torque);
   return ZJOLT_RESULT_OK;
@@ -3082,7 +3094,8 @@ ZJoltResult zjoltSixDofConstraintSetMaxFriction(ZJoltConstraint *constraint,
                                                 float friction) {
   ZJOLT_ENTER();
   ZJOLT_SIX_DOF(joint, jolt_axis, false);
-  const ZJoltResult checked = CheckFloat(friction, "friction must be finite");
+  const ZJoltResult checked =
+      CheckFriction(friction, "friction must be finite and not negative");
   if (checked != ZJOLT_RESULT_OK) return checked;
   joint->SetMaxFriction(jolt_axis, friction);
   return ZJOLT_RESULT_OK;
@@ -3587,7 +3600,8 @@ ZJoltResult zjoltPathConstraintSetMaxFrictionForce(ZJoltConstraint *constraint,
                                                    float force) {
   ZJOLT_ENTER();
   ZJOLT_NARROW(PathConstraint, Path, joint);
-  const ZJoltResult checked = CheckFloat(force, "force must be finite");
+  const ZJoltResult checked =
+      CheckFriction(force, "force must be finite and not negative");
   if (checked != ZJOLT_RESULT_OK) return checked;
   joint->SetMaxFrictionForce(force);
   return ZJOLT_RESULT_OK;

@@ -19,7 +19,9 @@ extern "C" {
 //
 // Reference count one on return; a body takes its own reference on attach.
 // NULL `material` installs Jolt's shared default; see zjolt_material.h.
-// A number that is not finite is ZJOLT_RESULT_INVALID_ARGUMENT.
+// A number that is not finite, and a size or a position that is not within
+// 1e12, is ZJOLT_RESULT_INVALID_ARGUMENT. A shape that could not be restored
+// once saved is not made: ZJOLT_RESULT_SHAPE_INVALID.
 //===----------------------------------------------------------------------===//
 
 /// `convex_radius` rounds the box corners for cheaper, more stable collision;
@@ -704,10 +706,10 @@ ZJOLT_API void zjoltPolyhedronSubmergedVolumeCalculatorGetResult(
 
 /// Serialises `shape` and everything under it into `buffer`.
 ///
-/// Two-call protocol: buffer = NULL reports the needed size in `*out_size`;
-/// a too-small buffer returns ZJOLT_RESULT_BUFFER_TOO_SMALL. A cooking
-/// cache, not an interchange format: a shape saved by a
-/// different Jolt version or precision setting is refused.
+/// buffer = NULL reports the needed size in `*out_size`; a too-small one is
+/// ZJOLT_RESULT_BUFFER_TOO_SMALL. ZJOLT_RESULT_SHAPE_INVALID if it could not be
+/// restored, as when a mutable compound beneath it has grown too big. A cache,
+/// not an interchange format: another build's shape is refused.
 ZJOLT_API ZJoltResult zjoltShapeSave(const ZJoltShape *shape, void *buffer,
                                      size_t capacity, size_t *out_size);
 

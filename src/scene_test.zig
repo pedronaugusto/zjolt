@@ -244,3 +244,107 @@ test "the object stream reports Unsupported without -Dobject_stream=true, not si
         Scene.restoreObjectStream(stream_mod.hostStream(stream_mod.BufferReader, &reader)),
     );
 }
+
+/// `system` as a scene, saved and restored.
+fn reload(system: zjolt.PhysicsSystem) !Scene {
+    const scene: Scene = try .init();
+    defer scene.release();
+    try scene.captureFrom(system);
+    const buffer = try scene.saveAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(buffer);
+    return .restore(buffer);
+}
+
+test "a body that only turns is restored and turns on" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const jobs = try zjolt.JobSystem.initSingleThreaded(zjolt.c.core.max_physics_jobs);
+    defer jobs.deinit();
+    const shape = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+    defer shape.release();
+    const layers = zjolt.layersFromType(TestLayers);
+    const authoring = try zjolt.PhysicsSystem.init(.{ .layers = layers, .max_bodies = 8 });
+    defer authoring.deinit();
+    const turret: zjolt.BodyDesc = .{
+        .shape = shape,
+        .object_layer = TestLayers.moving,
+        .angular_velocity = zjolt.vec3(0, 1, 0),
+        .allowed_dofs = .{ .translation_x = false, .translation_y = false, .translation_z = false },
+    };
+    _ = try authoring.bodies().create(turret);
+
+    // With an inertia of zero too there is nothing left to move it by.
+    var stuck = turret;
+    stuck.override_mass_properties = .mass_and_inertia_provided;
+    stuck.mass_properties_override.mass = 1;
+    try std.testing.expectError(error.InvalidArgument, authoring.bodies().create(stuck));
+
+    const scene = try reload(authoring);
+    defer scene.release();
+    const system = try zjolt.PhysicsSystem.init(.{ .layers = layers, .max_bodies = 8 });
+    defer system.deinit();
+    try scene.createBodies(system);
+    _ = try system.step(1.0 / 60.0, 1, jobs);
+    var ids: [1]zjolt.BodyId = undefined;
+    const made = try system.getBodies(&ids);
+    try std.testing.expectEqual(1, made.len);
+    try std.testing.expect(system.bodies().getAngularVelocity(made[0]).y > 0.9);
+    try std.testing.expectEqual(0, system.bodies().getPosition(made[0]).y);
+}
+
+test "a scene refuses at its own door what it could not be restored with" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const shape = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+    defer shape.release();
+    const system = try zjolt.PhysicsSystem.init(.{ .layers = zjolt.layersFromType(TestLayers), .max_bodies = 8 });
+    defer system.deinit();
+    const bodies = system.bodies();
+    const body = try bodies.createAndAdd(.{ .shape = shape, .object_layer = TestLayers.moving, .position = zjolt.rvec3(-9e11, 0, 0) }, .activate);
+
+    // Within range of the origin, and not of its body.
+    try std.testing.expectError(error.InvalidArgument, zjolt.Constraint.initPoint(system, body, zjolt.world_body, .{
+        .point1 = zjolt.rvec3(9e11, 0, 0),
+        .point2 = zjolt.rvec3(9e11, 0, 0),
+    }));
+    try std.testing.expect(std.mem.find(u8, zjolt.lastError(), "anchor") != null);
+
+    const path = try zjolt.ConstraintPath.initHermite(&.{
+        .{ .position = zjolt.vec3(0, 0, 0), .tangent = zjolt.vec3(1, 0, 0), .normal = zjolt.vec3(0, 1, 0) },
+        .{ .position = zjolt.vec3(5, 0, 0), .tangent = zjolt.vec3(1, 0, 0), .normal = zjolt.vec3(0, 1, 0) },
+    }, false);
+    defer path.release();
+    {
+        const joint = try zjolt.Constraint.initPath(system, zjolt.world_body, body, .{ .path = path.handle });
+        defer joint.release();
+        try joint.addTo(system);
+        defer joint.removeFrom(system) catch @panic("the joint is in the system");
+        try std.testing.expectError(error.Unsupported, joint.constraintSettings());
+        try std.testing.expectError(error.Unsupported, reload(system));
+    }
+
+    // Jolt takes any position for a body that lives.
+    bodies.setPositionAndRotation(body, zjolt.rvec3(2e12, 0, 0), null, .activate);
+    try std.testing.expectError(error.InvalidArgument, reload(system));
+    bodies.setPositionAndRotation(body, zjolt.rvec3(0, 0, 0), null, .activate);
+    (try reload(system)).release();
+}
+
+test "a compound that grew until it could not be restored is refused when it is saved" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+    const box = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+    defer box.release();
+    const inner = try zjolt.MutableCompound.init(&.{zjolt.compoundChild(box, .{})});
+    defer inner.release();
+    const outer = try zjolt.Shape.initRotatedTranslated(inner.asShape(), zjolt.vec3(1, 0, 0), zjolt.quat_identity);
+    defer outer.release();
+    _ = try outer.saveSize();
+
+    // Its own position is in range, and the far side of the box is not.
+    try inner.moveChild(0, zjolt.vec3(1e12, 0, 0), zjolt.quat_identity);
+    const wide = try zjolt.Shape.initBox(zjolt.vec3(1e11, 1, 1), .{});
+    defer wide.release();
+    try inner.replaceChild(0, wide, zjolt.vec3(1e12, 0, 0), zjolt.quat_identity);
+    try std.testing.expectError(error.ShapeInvalid, outer.saveSize());
+}

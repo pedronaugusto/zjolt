@@ -93,6 +93,14 @@ the Zig API or in what the build guarantees.
   refuses, in `Shape.initScaled`, in a query and in `TransformedShape.init`:
   `Shape.makeScaleValid` has the nearest that is taken. A compound cannot be
   given a child that is the compound itself, or that holds it.
+- What could be saved and not restored is refused when it is made, or when it is
+  saved. A size, a position or a joint's anchor beyond 1e12, two axes of a joint
+  that are not at a right angle to within 0.001, a limit of a slider, a six-DOF
+  joint or a motor that is infinite, and a friction of a joint below zero are
+  `error.InvalidArgument`: write `std.math.floatMax(f32)` for no limit.
+  `Scene.addConstraint`, `Scene.captureFrom` and
+  `Constraint.constraintSettings` are `error.Unsupported` for a path and a
+  custom constraint. `Scene.save` is an error for a world with a body at NaN.
 - Saved shapes, scenes, states and grooms of an earlier version are refused. The
   checksum now covers the whole of what follows it, where a damaged mask or flag
   of a state passed. Save them again.
@@ -170,6 +178,12 @@ the Zig API or in what the build guarantees.
   missed two others. Where assertions are on and `assert_failed` lets those on a
   NaN pass, building the broad phase aborted too. Put back to finite numbers, the
   body is found and collides again.
+- A scene that was saved can be loaded. One with a body that only turns, as a
+  turret or a door is when its `allowed_dofs` have no translation, was refused
+  when it was restored, and so were the joints and shapes that are refused when
+  they are made now.
+- A body that only turns is refused when its inertia is given as zero, which
+  left it nothing to move along and stopped at an assertion.
 
 ### Changed
 

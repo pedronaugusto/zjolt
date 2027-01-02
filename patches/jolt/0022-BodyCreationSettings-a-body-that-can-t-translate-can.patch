@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 08:39:36 +0000
+Subject: [PATCH] BodyCreationSettings: a body that can't translate can be
+ restored
+
+A body whose translation axes are all locked, e.g. a turret or a door on
+a fixed hinge, has an inverse mass of zero. Body::GetBodyCreationSettings
+gives it a mass of FLT_MAX, which BodyCreationSettings::IsRestoredStateValid
+refused as too big to square. So a scene made by
+PhysicsScene::FromPhysicsSystem with such a body could be saved but not
+restored.
+
+The mass is now only checked when the body can translate, as it isn't used
+otherwise. The other way around, an inertia of zero is now refused for a
+body that can't translate: SetMassProperties replaces it by 2.5 times the
+inverse mass, which left the body without any axis to move along.
+---
+ Jolt/Physics/Body/BodyCreationSettings.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/Jolt/Physics/Body/BodyCreationSettings.cpp b/Jolt/Physics/Body/BodyCreationSettings.cpp
+index 3425d38..5a32f12 100644
+--- a/Jolt/Physics/Body/BodyCreationSettings.cpp
++++ b/Jolt/Physics/Body/BodyCreationSettings.cpp
+@@ -156,12 +156,13 @@ bool BodyCreationSettings::IsRestoredStateValid(MassProperties *outMassPropertie
+ 	mass_properties = ApplyMassOverride(mass_properties);
+ 	if (outMassProperties != nullptr)
+ 		*outMassProperties = mass_properties;
+-	if (!IsFiniteWhenSquared(mass_properties.mMass) || mass_properties.mMass < cMinInverted)
++	bool can_translate = (mAllowedDOFs & (EAllowedDOFs::TranslationX | EAllowedDOFs::TranslationY | EAllowedDOFs::TranslationZ)) != EAllowedDOFs::None;
++	if (can_translate && (!IsFiniteWhenSquared(mass_properties.mMass) || mass_properties.mMass < cMinInverted)) // A body that can't translate has an inverse mass of zero
+ 		return false;
+ 	if ((mAllowedDOFs & (EAllowedDOFs::RotationX | EAllowedDOFs::RotationY | EAllowedDOFs::RotationZ)) == EAllowedDOFs::None)
+ 		return true;
+ 	Vec3 diagonal = mass_properties.mInertia.GetDiagonal3();
+-	return IsFinite(diagonal) && (diagonal.IsNearZero() || diagonal.ReduceMin() >= cMinInverted); // An inertia of zero is replaced by that of a sphere
++	return IsFinite(diagonal) && ((can_translate && diagonal.IsNearZero()) || diagonal.ReduceMin() >= cMinInverted); // An inertia of zero is replaced by that of a sphere, which needs the inverse mass
+ }
+ 
+ bool BodyCreationSettings::operator == (const BodyCreationSettings &inRHS) const

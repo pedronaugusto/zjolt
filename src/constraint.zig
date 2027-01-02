@@ -256,6 +256,9 @@ pub const ConstraintSettings = struct {
 
 /// A joint between two bodies, or a body and the world. It acts once `addTo`
 /// puts it in a system. Reference counted: drop a reference with `release`.
+/// `error.InvalidArgument` for one that could not be restored once saved: an
+/// anchor more than 1e12 from the origin or from its body, axes of a frame not
+/// at a right angle to within 0.001, a limit or friction that is not finite.
 pub const Constraint = struct {
     handle: *c.Constraint,
 
@@ -581,10 +584,10 @@ pub const Constraint = struct {
 
     /// Snapshots this constraint's current settings — the read-back half of
     /// authoring: create a constraint, then recover the settings object
-    /// that describes it, for a level editor or a save format. Works on any
-    /// kind, vehicle included (@see `vehicle.zig`'s `asConstraint`).
-    /// `error.OutOfMemory` if Jolt could not build it. Release the result
-    /// with `ConstraintSettings.deinit`.
+    /// that describes it, for a level editor or a save format. Works on a
+    /// vehicle too (@see `vehicle.zig`'s `asConstraint`), and is
+    /// `error.Unsupported` for a path constraint and a custom one. Release the
+    /// result with `ConstraintSettings.deinit`.
     pub fn constraintSettings(self: Constraint) err.Error!ConstraintSettings {
         var handle: *c.ConstraintSettings = undefined;
         try err.check(c.zjoltConstraintGetConstraintSettings(self.handle, &handle));

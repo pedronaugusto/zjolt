@@ -137,7 +137,8 @@ pub fn compoundChild(shape: Shape, opts: struct {
 /// A collision shape: its geometry and density, with no place in the world.
 /// Reference counted, shared by any number of bodies and systems, and immutable
 /// once built except for a `MutableCompound`'s children. Drop a reference with
-/// `release`.
+/// `release`. A number that is not finite, and a size or a position that is not
+/// within 1e12, is `error.InvalidArgument`.
 pub const Shape = struct {
     /// Const because every C entry point that READS a shape, and every
     /// one that mutates a COMPOUND's structure, takes it as `const
@@ -1028,7 +1029,9 @@ pub const Shape = struct {
     //=========================================================================
 
     /// Bytes `save` will need. Cheap enough to call before every save; it runs
-    /// the same traversal, so the two can never disagree.
+    /// the same traversal, so the two can never disagree. Both are
+    /// `error.ShapeInvalid` for a shape that could not be restored, as when a
+    /// `MutableCompound` beneath it has grown too big.
     pub fn saveSize(self: Shape) err.Error!usize {
         var size: usize = 0;
         try err.check(c.zjoltShapeSave(self.handle, null, 0, &size));

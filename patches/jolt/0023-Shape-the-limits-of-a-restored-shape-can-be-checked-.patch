@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 08:39:47 +0000
+Subject: [PATCH] Shape: the limits of a restored shape can be checked for any
+ shape
+
+Shape::sRestoreWithChildren refuses a shape whose bounds aren't within
+1e12 or that needs more sub shape ID bits than there are. Creating a shape
+from its settings doesn't check the size, and a MutableCompoundShape can
+go over both limits when its sub shapes are changed, so such a shape could
+be saved but not restored.
+
+Shape::GetLimitError is that check by itself. The application can call it,
+together with IsRestoredStateValid, for a shape that it created.
+---
+ Jolt/Physics/Collision/Shape/Shape.cpp | 27 +++++++++++++++-----------
+ Jolt/Physics/Collision/Shape/Shape.h   |  5 +++++
+ 2 files changed, 21 insertions(+), 11 deletions(-)
+
+diff --git a/Jolt/Physics/Collision/Shape/Shape.cpp b/Jolt/Physics/Collision/Shape/Shape.cpp
+index a60621a..b36fd9e 100644
+--- a/Jolt/Physics/Collision/Shape/Shape.cpp
++++ b/Jolt/Physics/Collision/Shape/Shape.cpp
+@@ -151,6 +151,20 @@ void Shape::SaveWithChildren(StreamOut &inStream, ShapeToIDMap &ioShapeMap, Mate
+ 	}
+ }
+ 
++const char *Shape::GetLimitError() const
++{
++	// Check that the size of the shape is something that the broad phase can work with
++	AABox bounds = GetLocalBounds();
++	if (!IsFiniteCoordinate(GetCenterOfMass()) || !IsFiniteCoordinate(bounds.mMin) || !IsFiniteCoordinate(bounds.mMax))
++		return "Shape is too big";
++
++	// Check if the hierarchy can be addressed by a sub shape ID
++	if (GetSubShapeIDBitsRecursive() > SubShapeID::MaxBits)
++		return "Shape hierarchy is too deep and exceeds the amount of available sub shape ID bits";
++
++	return nullptr;
++}
++
+ static Shape::ShapeResult sRestoreWithChildrenRecursive(StreamIn &inStream, Shape::IDToShapeMap &ioShapeMap, Shape::IDToMaterialMap &ioMaterialMap, uint inDepth)
+ {
+ 	Shape::ShapeResult result;
+@@ -239,18 +253,9 @@ static Shape::ShapeResult sRestoreWithChildrenRecursive(StreamIn &inStream, Shap
+ 	shape->RestoreSubShapeState(sub_shapes.data(), (uint)sub_shapes.size());
+ 	shape->RestoreMaterialState(materials.data(), (uint)materials.size());
+ 
+-	// Check that the size of the shape is something that the broad phase can work with
+-	AABox bounds = shape->GetLocalBounds();
+-	if (!IsFiniteCoordinate(shape->GetCenterOfMass()) || !IsFiniteCoordinate(bounds.mMin) || !IsFiniteCoordinate(bounds.mMax))
+-	{
+-		result.SetError("Shape is too big");
+-		return result;
+-	}
+-
+-	// Check if the hierarchy can be addressed by a sub shape ID
+-	if (shape->GetSubShapeIDBitsRecursive() > SubShapeID::MaxBits)
++	if (const char *error = shape->GetLimitError())
+ 	{
+-		result.SetError("Shape hierarchy is too deep and exceeds the amount of available sub shape ID bits");
++		result.SetError(error);
+ 		return result;
+ 	}
+ 
+diff --git a/Jolt/Physics/Collision/Shape/Shape.h b/Jolt/Physics/Collision/Shape/Shape.h
+index af58f93..ff2cbea 100644
+--- a/Jolt/Physics/Collision/Shape/Shape.h
++++ b/Jolt/Physics/Collision/Shape/Shape.h
+@@ -394,6 +394,11 @@ public:
+ 	/// sRestoreWithChildren calls this for you. A shape that has sub shapes or materials must override this function.
+ 	virtual bool					IsRestoredStateValid(const ShapeList &inSubShapes, const PhysicsMaterialList &inMaterials) const { return inSubShapes.empty() && inMaterials.empty(); }
+ 
++	/// Check the size of this shape and the sub shape IDs of its hierarchy, which IsRestoredStateValid leaves out as it runs before the sub shapes are connected.
++	/// sRestoreWithChildren calls this for you. A shape that was created from its settings can be checked too: one that is over a limit can be saved, but not restored.
++	/// Returns what is wrong or nullptr.
++	const char *					GetLimitError() const;
++
+ 	using ShapeToIDMap = StreamUtils::ObjectToIDMap<Shape>;
+ 	using IDToShapeMap = StreamUtils::IDToObjectMap<Shape>;
+ 	using MaterialToIDMap = StreamUtils::ObjectToIDMap<PhysicsMaterial>;

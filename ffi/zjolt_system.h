@@ -506,6 +506,16 @@ ZJOLT_API void zjoltSimCollideCollectorForceEarlyOut(
 ZJOLT_API bool zjoltSimCollideCollectorShouldEarlyOut(
     const ZJoltSimCollideCollector *collector);
 
+//===----------------------------------------------------------------------===//
+// The step
+//
+// Values that are each allowed can still overflow together. The body then reads
+// NaN from zjoltBodyGetPosition and takes no part in queries or collisions:
+// destroy it, or put it back with finite numbers. Where assertions are on, Jolt
+// stops at the NaN unless `assert_failed` returns false. docs/design.md has
+// examples.
+//===----------------------------------------------------------------------===//
+
 /// Advances the simulation by `delta_time`, split into `collision_steps` (1 is
 /// normal; raise for fast bodies). `temp_allocator` serves this step alone,
 /// NULL is the system's own. `out_error` (may be NULL) receives a mask of

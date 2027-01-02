@@ -96,53 +96,70 @@ void ReadSoftBodyCreationSettings(const JPH::SoftBodyCreationSettings &settings,
 //===----------------------------------------------------------------------===//
 // The preconditions Jolt leaves to an assert
 //
-// Reachable only through zjoltSceneRestore — zjoltSceneAdd* calls refuse the
-// same things at the door — since a buffer is input, and input is where a level
-// cooked by an older tool arrives from.
+// zjoltSceneAdd* and zjoltSceneRestore refuse the same things at the door. What
+// gets here comes from a system, from Jolt's object stream, or was changed
+// through the handles a scene shares with the host.
 //===----------------------------------------------------------------------===//
 
-/// What SaveBinaryState dereferences: a body's shape
-/// (PhysicsScene.cpp:123 via BodyCreationSettings::SaveWithChildren) and a
-/// constraint's settings (PhysicsScene.cpp:129).
-ZJoltResult ValidateSavable(const JPH::PhysicsScene &scene) {
+/// Refuses what a restore would refuse, such as a body that a step left at NaN.
+/// SaveBinaryState and CreateBodies also dereference what is null here.
+ZJoltResult CheckContents(const JPH::PhysicsScene &scene) {
   for (const JPH::BodyCreationSettings &body : scene.GetBodies()) {
     if (zjolt::ShapeOf(body) == nullptr) {
+      return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                             "a body in this scene has no shape");
+    }
+    if (!body.IsRestoredStateValid()) {
       return zjolt::SetError(
           ZJOLT_RESULT_INVALID_ARGUMENT,
-          "a body in this scene has no shape, so there is nothing to write "
-          "for it");
+          "a body in this scene has a number that is not finite or not in "
+          "range");
     }
+  }
+  for (const JPH::SoftBodyCreationSettings &body : scene.GetSoftBodies()) {
+    if (!body.IsRestoredStateValid()) {
+      return zjolt::SetError(
+          ZJOLT_RESULT_INVALID_ARGUMENT,
+          "a soft body in this scene has no shared settings, or a number that "
+          "is not finite or not in range");
+    }
+    const ZJoltResult simulable = zjolt::CheckSimulable(*body.mSettings);
+    if (simulable != ZJOLT_RESULT_OK) return simulable;
   }
   for (const JPH::PhysicsScene::ConnectedConstraint &cc :
        scene.GetConstraints()) {
-    if (cc.mSettings == nullptr) {
+    if (cc.mSettings == nullptr || !cc.mSettings->IsRestoredStateValid()) {
       return zjolt::SetError(
           ZJOLT_RESULT_INVALID_ARGUMENT,
-          "a constraint in this scene has no settings, so there is nothing "
-          "to write for it");
+          "a constraint in this scene has no settings, or a number that is not "
+          "finite or not in range");
     }
   }
   return ZJOLT_RESULT_OK;
 }
 
-/// What CreateBodies dereferences on top of that: a soft body's shared
-/// settings, and the body index each constraint end names —
-/// `body_ids[cc.mBody1]` (PhysicsScene.cpp:103) indexes an array whose bounds
-/// Jolt only asserts, and BodyInterface::CreateConstraint asserts that the two
-/// ends are not the same body and that at least one of them is real
+/// What a save writes and a restore takes back.
+ZJoltResult ValidateSavable(const JPH::PhysicsScene &scene) {
+  const ZJoltResult contents = CheckContents(scene);
+  if (contents != ZJOLT_RESULT_OK) return contents;
+
+  JPH::Shape::VisitedShapes seen;
+  for (const JPH::BodyCreationSettings &body : scene.GetBodies()) {
+    const ZJoltResult shape =
+        zjolt::CheckSavable(*zjolt::ShapeOf(body), seen);
+    if (shape != ZJOLT_RESULT_OK) return shape;
+  }
+  return ZJOLT_RESULT_OK;
+}
+
+/// What CreateBodies needs on top of that: the body index each constraint end
+/// names — `body_ids[cc.mBody1]` (PhysicsScene.cpp:103) indexes an array whose
+/// bounds Jolt only asserts, and BodyInterface::CreateConstraint asserts that
+/// the two ends are not the same body and that at least one of them is real
 /// (BodyInterface.cpp:277,278).
 ZJoltResult ValidateInstantiable(const JPH::PhysicsScene &scene) {
-  const ZJoltResult savable = ValidateSavable(scene);
-  if (savable != ZJOLT_RESULT_OK) return savable;
-
-  for (const JPH::SoftBodyCreationSettings &body : scene.GetSoftBodies()) {
-    if (body.mSettings == nullptr) {
-      return zjolt::SetError(
-          ZJOLT_RESULT_INVALID_ARGUMENT,
-          "a soft body in this scene has no shared settings, so it has no "
-          "geometry to simulate");
-    }
-  }
+  const ZJoltResult contents = CheckContents(scene);
+  if (contents != ZJOLT_RESULT_OK) return contents;
 
   const uint32_t num_bodies = static_cast<uint32_t>(scene.GetNumBodies());
   for (const JPH::PhysicsScene::ConnectedConstraint &cc :
@@ -277,6 +294,9 @@ ZJoltResult zjoltSceneAddConstraint(ZJoltScene *scene,
         "(a vehicle constraint is the one this ABI creates that is not)");
   }
 
+  const ZJoltResult described = zjolt::CheckDescribed(*jolt_constraint);
+  if (described != ZJOLT_RESULT_OK) return described;
+
   // BodyInterface::CreateConstraint asserts on both of these when the scene is
   // instantiated (BodyInterface.cpp:277,278), long after the mistake was made.
   if (body1 == body2) {
@@ -334,6 +354,8 @@ ZJoltResult zjoltSceneFromPhysicsSystem(ZJoltScene *scene,
   const JPH::Constraints constraints = jolt_system.GetConstraints();
   for (const JPH::Constraint *c : constraints) {
     if (c->GetType() != JPH::EConstraintType::TwoBodyConstraint) continue;
+    const ZJoltResult described = zjolt::CheckDescribed(*c);
+    if (described != ZJOLT_RESULT_OK) return described;
     const JPH::TwoBodyConstraint *tbc =
         static_cast<const JPH::TwoBodyConstraint *>(c);
     const auto held = [&](const JPH::Body *body) {

@@ -485,6 +485,11 @@ typedef struct ZJoltPathConstraintDesc {
 // Creating a constraint does NOT add it — call zjoltConstraintAdd. A body
 // id naming nothing in `system` is ZJOLT_RESULT_BODY_NOT_FOUND;
 // ZJOLT_BODY_ID_WORLD names the world.
+//
+// What could not be restored from a saved scene is not made, which is
+// ZJOLT_RESULT_INVALID_ARGUMENT: an anchor more than 1e12 from the origin or
+// from its body, two axes of a frame that are not at a right angle to within
+// 0.001, a limit or a friction that is not finite, a friction below zero.
 //===----------------------------------------------------------------------===//
 
 ZJOLT_API ZJoltResult zjoltConstraintCreateFixed(
@@ -663,10 +668,10 @@ ZJOLT_API ZJoltResult zjoltConstraintGetDrawSize(
 ZJOLT_API void zjoltConstraintResetWarmStart(ZJoltConstraint *constraint);
 
 //===----------------------------------------------------------------------===//
-// Constraint settings: the read-back half of constraint authoring. Every
+// Constraint settings: the read-back half of constraint authoring, for every
 // constraint kind (including one reached through
-// zjoltVehicleConstraintAsConstraint) overrides GetConstraintSettings, so
-// one binding here covers all of them.
+// zjoltVehicleConstraintAsConstraint) but a path constraint, for which Jolt has
+// none, and a custom one, which only its callbacks describe.
 //
 // Does not record which bodies `constraint` joins — Jolt's own doc comment
 // on GetConstraintSettings. Recreating an equivalent constraint from
@@ -678,8 +683,8 @@ ZJOLT_API void zjoltConstraintResetWarmStart(ZJoltConstraint *constraint);
 /// restored from a stream. Reference counted like a shape.
 typedef struct ZJoltConstraintSettings ZJoltConstraintSettings;
 
-/// Snapshots `constraint`'s current settings. ZJOLT_RESULT_OUT_OF_MEMORY if
-/// Jolt could not build the settings object.
+/// Snapshots `constraint`'s current settings. ZJOLT_RESULT_UNSUPPORTED for a
+/// path constraint and a custom one.
 ZJOLT_API ZJoltResult zjoltConstraintGetConstraintSettings(
     const ZJoltConstraint *constraint, ZJoltConstraintSettings **out);
 

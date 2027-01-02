@@ -53,8 +53,9 @@ ZJOLT_API ZJoltResult zjoltSceneAddSoftBody(ZJoltScene *scene,
 
 /// Appends the joint `constraint` describes, between bodies `body1` and
 /// `body2`. `constraint` is read, not kept; may be released immediately
-/// after. Refused: a non-two-body `constraint` (ZJOLT_RESULT_UNSUPPORTED),
-/// `body1 == body2`, or an index naming no body yet added.
+/// after. Refused: a non-two-body, path or custom `constraint`
+/// (ZJOLT_RESULT_UNSUPPORTED), `body1 == body2`, or an index naming no body
+/// yet added.
 ZJOLT_API ZJoltResult zjoltSceneAddConstraint(ZJoltScene *scene,
                                               const ZJoltConstraint *constraint,
                                               uint32_t body1, uint32_t body2);
@@ -62,8 +63,9 @@ ZJOLT_API ZJoltResult zjoltSceneAddConstraint(ZJoltScene *scene,
 /// Appends every body and two-body constraint in `system` to `scene`.
 /// Call between steps. A soft body is numbered as though rigid, so a
 /// constraint naming one (reachable only via other C++) comes back with
-/// the wrong index. ZJOLT_RESULT_BODY_NOT_FOUND if a constraint names a
-/// body the system no longer holds; `scene` is unchanged on refusal.
+/// the wrong index. ZJOLT_RESULT_BODY_NOT_FOUND if a constraint names a body
+/// the system no longer holds, ZJOLT_RESULT_UNSUPPORTED for a path or custom
+/// constraint; `scene` is unchanged on refusal.
 ZJOLT_API ZJoltResult zjoltSceneFromPhysicsSystem(
     ZJoltScene *scene, const ZJoltPhysicsSystem *system);
 
@@ -108,8 +110,7 @@ ZJOLT_API ZJoltResult zjoltSceneGetConstraint(const ZJoltScene *scene,
 /// constraint. ZJOLT_RESULT_OUT_OF_MEMORY leaves created bodies without
 /// constraints — size `system` past zjoltSceneGetNumBodies +
 /// zjoltSceneGetNumSoftBodies. ZJOLT_RESULT_INVALID_ARGUMENT if the scene
-/// cannot be instantiated (unreachable via zjoltSceneAdd*, only through
-/// zjoltSceneRestore).
+/// holds what the simulation cannot use, as zjoltSceneSave says.
 ZJOLT_API ZJoltResult zjoltSceneCreateBodies(const ZJoltScene *scene,
                                              ZJoltPhysicsSystem *system);
 
@@ -121,7 +122,9 @@ ZJOLT_API ZJoltResult zjoltSceneFixInvalidScales(ZJoltScene *scene);
 
 /// Writes `scene` into `buffer`. `buffer` NULL sizes into `*out_size`;
 /// short `capacity` returns ZJOLT_RESULT_BUFFER_TOO_SMALL.
-/// ZJOLT_RESULT_INVALID_ARGUMENT if the scene holds something unwritable.
+/// Refused if it could not be restored, as with a body that overflowed or was
+/// set out of range before zjoltSceneFromPhysicsSystem took it:
+/// ZJOLT_RESULT_INVALID_ARGUMENT, ZJOLT_RESULT_SHAPE_INVALID for a shape.
 ZJOLT_API ZJoltResult zjoltSceneSave(const ZJoltScene *scene, void *buffer,
                                      size_t capacity, size_t *out_size);
 

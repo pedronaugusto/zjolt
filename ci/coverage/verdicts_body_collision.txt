@@ -216,6 +216,7 @@ Physics/Collision	GetHeightSample	BOUND	zjoltShapeHeightFieldGetHeights
 Physics/Collision	GetInertiaApproximation	BOUND	zjoltShapeGetMassProperties
 Physics/Collision	GetIntersectingSubShapesVisitor	BOUND	zjoltShapeGetIntersectingSubShapes
 Physics/Collision	GetInverseCenterOfMassTransform	BOUND	zjoltBodyGetCenterOfMassTransform
+Physics/Collision	GetLimitError	BOUND	zjoltShapeSave
 Physics/Collision	GetLocalTransformNoScale	BOUND	zjoltShapeCreateRotatedTranslated
 Physics/Collision	GetMaxTreeDepth	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)
 Physics/Collision	GetNodeBounds	INTERNAL	marked internal upstream: Jolt/Physics/Collision/BroadPhase/QuadTree.h (class)

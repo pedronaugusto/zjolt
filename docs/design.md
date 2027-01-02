@@ -174,6 +174,12 @@ that check where each type is read. What restores is a value the simulation
 can use, and anything else is `ZJOLT_RESULT_BAD_FORMAT`. A corrupt length no
 longer decides how much memory is allocated either.
 
+Making a shape, a body or a joint asks the same checks, so what was made can be
+saved and restored. What changed since, by a setter or by a step that
+overflowed, is checked when a scene is saved: it is refused there, and not when
+it is loaded. So is a body that was given products of inertia no body can have,
+which making it does not look for.
+
 In front of the payload, a buffer form carries a container: a magic tag, a
 container version, the library's config id, the Jolt version, the payload
 length and a CRC-32 of all that follows it. It names what is wrong with a file
@@ -189,6 +195,20 @@ Two readers do trust their input. The debug recorder's playback reads
 recordings made by the same tool. The object stream is Jolt's text and binary
 editor format for authored assets; it is parsed by Jolt's own reflection, and
 what it describes is checked as far as creating it checks it.
+
+## Numbers that overflow
+
+The range that making and restoring allow is what Jolt's broad phase can work
+with. It does not keep a step from overflowing, since that takes values together
+with the mass, the shape and the time they act for. A body that overflowed reads
+NaN from `getPosition` and `getLinearVelocity`, takes no part in queries or
+collisions, and leaves the other bodies as they are. Destroy it, or give it a
+finite position, rotation and velocity, and it is simulated again. Where
+assertions are on, Jolt stops at the NaN unless `assert_failed` returns false.
+
+Measured in a debug build on x86-64, within 60 steps, as examples and not as a
+limit: a box of 1 m on a fixed joint anchored 1e4 m away, the same on a point
+joint anchored 1e6 m away, and a box of 0.1 m on a hinge 3e4 m away.
 
 ## Build hygiene
 

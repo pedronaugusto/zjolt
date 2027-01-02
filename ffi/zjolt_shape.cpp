@@ -167,6 +167,33 @@ ZJoltResult CheckFinite(const Numbers &...numbers) {
                          "a number a shape is made of is not finite");
 }
 
+bool IsSize(float v) {
+  return JPH::IsFiniteCoordinate(JPH::Vec3::sReplicate(v));
+}
+bool IsSize(const ZJoltVec3 &v) {
+  return JPH::IsFiniteCoordinate(zjolt::ToJolt(v));
+}
+
+/// As CheckFinite, for the sizes and positions, which are held to the range
+/// those of a restored shape are.
+template <class... Numbers>
+ZJoltResult CheckSize(const Numbers &...numbers) {
+  if ((IsSize(numbers) && ...)) return ZJOLT_RESULT_OK;
+  return zjolt::SetError(
+      ZJOLT_RESULT_INVALID_ARGUMENT,
+      "a number a shape is made of is not finite or not within 1e12");
+}
+
+/// Finish, for a shape that was made here and not restored: refused if it could
+/// be saved and not restored.
+ZJoltResult FinishMade(JPH::Shape::ShapeResult &result, ZJoltShape **out) {
+  if (result.IsValid()) {
+    const ZJoltResult checked = zjolt::CheckRestorable(*result.Get());
+    if (checked != ZJOLT_RESULT_OK) return checked;
+  }
+  return Finish(result, out);
+}
+
 /// Whether `wanted` is `shape` or anything beneath it.
 bool Holds(const JPH::Shape *shape, const JPH::Shape *wanted) {
   if (shape == wanted) return true;
@@ -195,7 +222,7 @@ ZJoltResult CheckChild(const JPH::Shape *compound, const ZJoltShape *child,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "the child is the compound itself, or holds it");
   }
-  return CheckFinite(position);
+  return CheckSize(position);
 }
 
 /// Fills a compound settings object from the caller's child array.
@@ -443,14 +470,14 @@ ZJoltResult zjoltShapeCreateBox(const ZJoltVec3 *half_extent,
                                 ZJoltShape **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(half_extent, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(*half_extent, convex_radius, density);
+  const ZJoltResult finite = CheckSize(*half_extent, convex_radius, density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::BoxShapeSettings settings(zjolt::ToJolt(*half_extent), convex_radius,
                                  ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateSphere(float radius, float density,
@@ -458,13 +485,13 @@ ZJoltResult zjoltShapeCreateSphere(float radius, float density,
                                    ZJoltShape **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(radius, density);
+  const ZJoltResult finite = CheckSize(radius, density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::SphereShapeSettings settings(radius, ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateCapsule(float half_height_of_cylinder, float radius,
@@ -474,14 +501,14 @@ ZJoltResult zjoltShapeCreateCapsule(float half_height_of_cylinder, float radius,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult finite =
-      CheckFinite(half_height_of_cylinder, radius, density);
+      CheckSize(half_height_of_cylinder, radius, density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::CapsuleShapeSettings settings(half_height_of_cylinder, radius,
                                      ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateConvexHull(const ZJoltVec3 *points,
@@ -495,8 +522,8 @@ ZJoltResult zjoltShapeCreateConvexHull(const ZJoltVec3 *points,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult finite =
-      CheckFinite(max_convex_radius, hull_tolerance, max_error_convex_radius,
-                  density);
+      CheckSize(max_convex_radius, hull_tolerance, max_error_convex_radius,
+                density);
   if (finite != ZJOLT_RESULT_OK) return finite;
   if (points == nullptr || num_points == 0) {
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
@@ -506,7 +533,7 @@ ZJoltResult zjoltShapeCreateConvexHull(const ZJoltVec3 *points,
   JPH::Array<JPH::Vec3> hull_points;
   hull_points.reserve(num_points);
   for (uint32_t i = 0; i < num_points; ++i) {
-    const ZJoltResult point = CheckFinite(points[i]);
+    const ZJoltResult point = CheckSize(points[i]);
     if (point != ZJOLT_RESULT_OK) return point;
     hull_points.push_back(zjolt::ToJolt(points[i]));
   }
@@ -518,7 +545,7 @@ ZJoltResult zjoltShapeCreateConvexHull(const ZJoltVec3 *points,
     settings.mMaxErrorConvexRadius = max_error_convex_radius;
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateCylinder(float half_height, float radius,
@@ -528,7 +555,7 @@ ZJoltResult zjoltShapeCreateCylinder(float half_height, float radius,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult finite =
-      CheckFinite(half_height, radius, convex_radius, density);
+      CheckSize(half_height, radius, convex_radius, density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::CylinderShapeSettings settings(
@@ -537,7 +564,7 @@ ZJoltResult zjoltShapeCreateCylinder(float half_height, float radius,
       ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateTriangle(const ZJoltVec3 *v1, const ZJoltVec3 *v2,
@@ -547,7 +574,7 @@ ZJoltResult zjoltShapeCreateTriangle(const ZJoltVec3 *v1, const ZJoltVec3 *v2,
                                      ZJoltShape **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(v1, v2, v3, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(*v1, *v2, *v3, convex_radius, density);
+  const ZJoltResult finite = CheckSize(*v1, *v2, *v3, convex_radius, density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   // Clamped rather than defaulted: a triangle's convex radius is 0 upstream,
@@ -558,7 +585,7 @@ ZJoltResult zjoltShapeCreateTriangle(const ZJoltVec3 *v1, const ZJoltVec3 *v2,
       convex_radius > 0.0f ? convex_radius : 0.0f, ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateTaperedCapsule(
@@ -568,8 +595,8 @@ ZJoltResult zjoltShapeCreateTaperedCapsule(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult finite =
-      CheckFinite(half_height_of_tapered_cylinder, top_radius, bottom_radius,
-                  density);
+      CheckSize(half_height_of_tapered_cylinder, top_radius, bottom_radius,
+                density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::TaperedCapsuleShapeSettings settings(half_height_of_tapered_cylinder,
@@ -577,7 +604,7 @@ ZJoltResult zjoltShapeCreateTaperedCapsule(
                                             ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateTaperedCylinder(
@@ -587,8 +614,8 @@ ZJoltResult zjoltShapeCreateTaperedCylinder(
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   const ZJoltResult finite =
-      CheckFinite(half_height, top_radius, bottom_radius, convex_radius,
-                  density);
+      CheckSize(half_height, top_radius, bottom_radius, convex_radius,
+                density);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::TaperedCylinderShapeSettings settings(
@@ -597,7 +624,7 @@ ZJoltResult zjoltShapeCreateTaperedCylinder(
       ToJoltMaterial(material));
   if (density > 0.0f) settings.SetDensity(density);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -610,7 +637,7 @@ ZJoltResult zjoltShapeCreatePlane(const ZJoltVec3 *normal, float constant,
                                   ZJoltShape **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(normal, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(*normal, constant, half_extent);
+  const ZJoltResult finite = CheckSize(*normal, constant, half_extent);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   // Refused rather than renormalised, which is the opposite of what
@@ -631,7 +658,7 @@ ZJoltResult zjoltShapeCreatePlane(const ZJoltVec3 *normal, float constant,
       half_extent > 0.0f ? half_extent
                          : JPH::PlaneShapeSettings::cDefaultHalfExtent);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateEmpty(const ZJoltVec3 *center_of_mass,
@@ -639,7 +666,7 @@ ZJoltResult zjoltShapeCreateEmpty(const ZJoltVec3 *center_of_mass,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
   if (center_of_mass != nullptr) {
-    const ZJoltResult finite = CheckFinite(*center_of_mass);
+    const ZJoltResult finite = CheckSize(*center_of_mass);
     if (finite != ZJOLT_RESULT_OK) return finite;
   }
 
@@ -647,7 +674,7 @@ ZJoltResult zjoltShapeCreateEmpty(const ZJoltVec3 *center_of_mass,
                                        ? zjolt::ToJolt(*center_of_mass)
                                        : JPH::Vec3::sZero());
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -707,7 +734,7 @@ ZJoltResult zjoltShapeCreateMesh(const ZJoltMeshShapeDesc *desc,
   JPH::VertexList vertex_list;
   vertex_list.reserve(desc->num_vertices);
   for (uint32_t i = 0; i < desc->num_vertices; ++i) {
-    const ZJoltResult finite = CheckFinite(desc->vertices[i]);
+    const ZJoltResult finite = CheckSize(desc->vertices[i]);
     if (finite != ZJOLT_RESULT_OK) return finite;
     vertex_list.push_back(JPH::Float3(desc->vertices[i].x, desc->vertices[i].y,
                                       desc->vertices[i].z));
@@ -738,7 +765,7 @@ ZJoltResult zjoltShapeCreateMesh(const ZJoltMeshShapeDesc *desc,
   // instead of its own pre-reorder fallback.
   settings.mPerTriangleUserData = desc->triangle_user_data != nullptr;
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -769,13 +796,22 @@ ZJoltResult zjoltShapeCreateHeightField(const ZJoltHeightFieldShapeDesc *desc,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "a height field needs at least one sample");
   }
-  ZJoltResult finite = CheckFinite(
-      desc->offset, desc->scale, desc->min_height_value, desc->max_height_value,
-      desc->active_edge_cos_threshold_angle);
+  ZJoltResult finite = CheckSize(desc->offset, desc->scale);
+  if (finite != ZJOLT_RESULT_OK) return finite;
+  // Past the pair that asks for the samples' own range, the range overflows.
+  if (!JPH::IsFiniteWhenSquared(desc->min_height_value) ||
+      !JPH::IsFiniteWhenSquared(desc->max_height_value)) {
+    return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
+                           "min_height_value and max_height_value must be "
+                           "finite and within 1e15");
+  }
+  finite = CheckFinite(desc->active_edge_cos_threshold_angle);
   const size_t sample_count =
       static_cast<size_t>(desc->sample_count) * desc->sample_count;
-  for (size_t i = 0; i < sample_count && finite == ZJOLT_RESULT_OK; ++i)
-    finite = CheckFinite(desc->samples[i]);
+  for (size_t i = 0; i < sample_count && finite == ZJOLT_RESULT_OK; ++i) {
+    if (desc->samples[i] != JPH::HeightFieldShapeConstants::cNoCollisionValue)
+      finite = CheckSize(desc->samples[i]);
+  }
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::HeightFieldShapeSettings settings;
@@ -816,7 +852,7 @@ ZJoltResult zjoltShapeCreateHeightField(const ZJoltHeightFieldShapeDesc *desc,
   }
 
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 //===----------------------------------------------------------------------===//
@@ -836,7 +872,7 @@ ZJoltResult zjoltShapeCreateStaticCompound(const ZJoltCompoundChild *children,
 
   settings.ClearCachedResult();
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateMutableCompound(const ZJoltCompoundChild *children,
@@ -852,7 +888,7 @@ ZJoltResult zjoltShapeCreateMutableCompound(const ZJoltCompoundChild *children,
 
   settings.ClearCachedResult();
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 uint32_t zjoltShapeCompoundGetNumChildren(const ZJoltShape *shape) {
@@ -1107,7 +1143,7 @@ ZJoltResult zjoltShapeMutableCompoundMoveChild(ZJoltShape *shape,
   JPH::MutableCompoundShape *compound = nullptr;
   const ZJoltResult ready = OpenMutableCompound(shape, index, true, &compound);
   if (ready != ZJOLT_RESULT_OK) return ready;
-  const ZJoltResult finite = CheckFinite(*position);
+  const ZJoltResult finite = CheckSize(*position);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   compound->ModifyShape(index, zjolt::ToJolt(*position),
@@ -1166,7 +1202,7 @@ ZJoltResult zjoltShapeCreateScaled(const ZJoltShape *inner,
 
   JPH::ScaledShapeSettings settings(zjolt::ToJolt(inner), jolt_scale);
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateRotatedTranslated(const ZJoltShape *inner,
@@ -1176,14 +1212,14 @@ ZJoltResult zjoltShapeCreateRotatedTranslated(const ZJoltShape *inner,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(inner, translation, rotation, out))
     return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(*translation);
+  const ZJoltResult finite = CheckSize(*translation);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::RotatedTranslatedShapeSettings settings(
       zjolt::ToJolt(*translation), zjolt::ToJoltRotation(*rotation),
       zjolt::ToJolt(inner));
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeCreateOffsetCenterOfMass(const ZJoltShape *inner,
@@ -1191,13 +1227,13 @@ ZJoltResult zjoltShapeCreateOffsetCenterOfMass(const ZJoltShape *inner,
                                                ZJoltShape **out) {
   ZJOLT_ENTER(out);
   if (!zjolt::Present(inner, offset, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
-  const ZJoltResult finite = CheckFinite(*offset);
+  const ZJoltResult finite = CheckSize(*offset);
   if (finite != ZJOLT_RESULT_OK) return finite;
 
   JPH::OffsetCenterOfMassShapeSettings settings(zjolt::ToJolt(*offset),
                                                 zjolt::ToJolt(inner));
   JPH::Shape::ShapeResult result = settings.Create();
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 ZJoltResult zjoltShapeGetInnerShape(const ZJoltShape *shape,
@@ -1865,6 +1901,10 @@ ZJoltResult zjoltShapeSave(const ZJoltShape *shape, void *buffer,
   ZJOLT_ENTER(out_size);
   if (!zjolt::Present(shape, out_size)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
+  JPH::Shape::VisitedShapes seen;
+  const ZJoltResult savable = zjolt::CheckSavable(*zjolt::ToJolt(shape), seen);
+  if (savable != ZJOLT_RESULT_OK) return savable;
+
   uint8_t *bytes = static_cast<uint8_t *>(buffer);
 
   // A buffer that cannot even hold the header is counted, not written into.
@@ -1950,6 +1990,9 @@ ZJoltResult zjoltShapeSaveStream(const ZJoltShape *shape,
     return zjolt::SetError(ZJOLT_RESULT_INVALID_ARGUMENT,
                            "stream needs write and is_failed to save through");
   }
+  JPH::Shape::VisitedShapes seen;
+  const ZJoltResult savable = zjolt::CheckSavable(*zjolt::ToJolt(shape), seen);
+  if (savable != ZJOLT_RESULT_OK) return savable;
 
   zjolt::HostStream host(*stream);
   zjolt::WriteStreamHeader(host, kStreamMagic);
@@ -2116,11 +2159,11 @@ ZJoltResult zjoltShapeScaleShape(const ZJoltShape *shape,
   ZJOLT_ENTER(out);
   if (!zjolt::Present(shape, scale, out)) return ZJOLT_RESULT_INVALID_ARGUMENT;
 
-  const ZJoltResult finite = CheckFinite(*scale);
+  const ZJoltResult finite = CheckSize(*scale);
   if (finite != ZJOLT_RESULT_OK) return finite;
   JPH::Shape::ShapeResult result =
       zjolt::ToJolt(shape)->ScaleShape(zjolt::ToJolt(*scale));
-  return Finish(result, out);
+  return FinishMade(result, out);
 }
 
 bool zjoltShapeIsValidScale(const ZJoltShape *shape, const ZJoltVec3 *scale) {

@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 08:42:16 +0000
+Subject: [PATCH] ConstraintSettings: the check of restored settings is public
+
+ConstraintSettings::sRestoreFromBinaryState refuses settings that
+IsRestoredStateValid returns false for, but creating a constraint doesn't
+ask. So a constraint with e.g. an attachment point 2e12 from its body
+could be created and saved, and not restored. The function is now public
+in the base class, so that the application can call it before it creates a
+constraint or saves its settings.
+---
+ Jolt/Physics/Constraints/Constraint.h | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Jolt/Physics/Constraints/Constraint.h b/Jolt/Physics/Constraints/Constraint.h
+index 2b03501..ae48e36 100644
+--- a/Jolt/Physics/Constraints/Constraint.h
++++ b/Jolt/Physics/Constraints/Constraint.h
+@@ -74,6 +74,9 @@ public:
+ 	/// Creates a constraint of the correct type and restores its contents from the binary stream inStream.
+ 	static ConstraintResult		sRestoreFromBinaryState(StreamIn &inStream);
+ 
++	/// Check if a constraint can be created from these settings. sRestoreFromBinaryState calls this for you and gives an error if it returns false, so settings that are saved should pass too.
++	virtual bool				IsRestoredStateValid() const;
++
+ 	/// If this constraint is enabled initially. Use Constraint::SetEnabled to toggle after creation.
+ 	bool						mEnabled = true;
+ 
+@@ -101,9 +104,6 @@ protected:
+ 
+ 	/// This function should not be called directly, it is used by sRestoreFromBinaryState.
+ 	virtual void				RestoreBinaryState(StreamIn &inStream);
+-
+-	/// This function should not be called directly, it is used by sRestoreFromBinaryState to check if a constraint can be created from what was read.
+-	virtual bool				IsRestoredStateValid() const;
+ };
+ 
+ /// Base class for all physics constraints. A constraint removes one or more degrees of freedom for a rigid body.

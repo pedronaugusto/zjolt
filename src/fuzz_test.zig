@@ -3,7 +3,8 @@
 //! simulation can use: Jolt's own asserts are on in this build, so a value it
 //! cannot work with stops the case. Each property mutates blobs this package
 //! saved and seals them again, so what is tested is the parser behind the
-//! checksum and not the checksum.
+//! checksum and not the checksum. The other way around, what a descriptor of
+//! any numbers makes has to survive being saved and restored.
 
 const std = @import("std");
 const shakedown = @import("shakedown");
@@ -598,4 +599,244 @@ test "any bytes restored as a groom are refused or can be simulated" {
         .world = &world,
     };
     try shakedown.check(std.testing.allocator, &context, groomProperty, .{});
+}
+
+/// Numbers at the ends of what a shape, a body or a joint can have, and past
+/// them.
+const hard_numbers = [_]f32{
+    0,                 1,                  -1,                     0.5,
+    std.math.pi,       -std.math.pi,       1e-20,                  300,
+    1e6,               1e11,               9e11,                   1e12,
+    1.1e12,            -1e13,              1e15,                   2e15,
+    1e19,              1e25,               std.math.floatMax(f32), -std.math.floatMax(f32),
+    std.math.inf(f32), -std.math.inf(f32), std.math.nan(f32),
+};
+
+fn hard(source: *Source) f32 {
+    return gen.oneOf(source, f32, &hard_numbers);
+}
+
+/// Puts a hard number in a few of the fields of `value`, and anything in those
+/// that are not numbers.
+fn vary(source: *Source, value: anytype) void {
+    const T = @typeInfo(@TypeOf(value)).pointer.child;
+    switch (@typeInfo(T)) {
+        .float => if (source.chance(40_000)) {
+            value.* = hard(source);
+        },
+        .bool => value.* = gen.boolean(source),
+        .@"enum" => value.* = gen.enumValue(source, T),
+        .array => for (value) |*item| vary(source, item),
+        .@"struct" => inline for (@typeInfo(T).@"struct".field_names) |name| vary(source, &@field(value, name)),
+        else => {},
+    }
+}
+
+/// `usual`, or now and then a hard number.
+fn number(source: *Source, usual: f32) f32 {
+    return if (source.chance(150_000)) hard(source) else usual;
+}
+
+fn vector(source: *Source, x: f32, y: f32, z: f32) zjolt.Vec3 {
+    return zjolt.vec3(number(source, x), number(source, y), number(source, z));
+}
+
+const MadeCase = struct {
+    world: *World,
+    box: zjolt.Shape,
+    cloth: zjolt.SoftBodySharedSettings,
+    /// What a joint can be between: bodies near and far from the origin, one
+    /// of them turned.
+    ids: [4]zjolt.BodyId,
+
+    fn init(world: *World) !MadeCase {
+        const box = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+        errdefer box.release();
+        const cloth = try @import("softbody_test.zig").buildGrid(3);
+        errdefer cloth.release();
+        cloth.optimize();
+        const turned = try zjolt.Quat.fromAxisAngle(zjolt.vec3(0.6, 0.8, 0), 0.7);
+        var self: MadeCase = .{ .world = world, .box = box, .cloth = cloth, .ids = @splat(zjolt.world_body) };
+        for (self.ids[1..], [_]zjolt.RVec3{ zjolt.rvec3(0, 1, 0), zjolt.rvec3(2.2, 1, 0), zjolt.rvec3(-9e11, 9e11, 0) }, 0..) |*id, at, i| {
+            id.* = try world.system.bodies().createAndAdd(.{
+                .shape = box,
+                .object_layer = Layers.moving,
+                .position = at,
+                .rotation = if (i == 1) turned else zjolt.quat_identity,
+            }, .activate);
+        }
+        return self;
+    }
+
+    fn deinit(self: *const MadeCase) void {
+        self.cloth.release();
+        self.box.release();
+    }
+
+    /// The world as a scene, which can be saved and restored.
+    fn reload(self: *const MadeCase) !void {
+        const scene = try zjolt.Scene.init();
+        defer scene.release();
+        try scene.captureFrom(self.world.system);
+        const blob = try scene.saveAlloc(std.testing.allocator);
+        defer std.testing.allocator.free(blob);
+        const again = try zjolt.Scene.restore(blob);
+        again.release();
+    }
+};
+
+fn madeJointProperty(context: *const MadeCase, case: *shakedown.Case) !void {
+    const source = case.source;
+    const C = zjolt.Constraint;
+    const inits = .{ C.initFixed, C.initPoint, C.initHinge, C.initSlider, C.initDistance, C.initCone, C.initSwingTwist, C.initSixDof, C.initGear, C.initRackAndPinion, C.initPulley };
+    const kind = gen.intRange(source, usize, 0, inits.len - 1);
+    const a = gen.intRange(source, usize, 0, 3);
+    const b = (a + gen.intRange(source, usize, 1, 3)) % 4;
+    inline for (inits, 0..) |init, i| if (i == kind) {
+        var desc: @typeInfo(@TypeOf(init)).@"fn".param_types[3].? = .{};
+        vary(source, &desc);
+        const joint = init(context.world.system, context.ids[a], context.ids[b], desc) catch |e| return std.testing.expectEqual(error.InvalidArgument, e);
+        defer joint.release();
+        try joint.addTo(context.world.system);
+        defer joint.removeFrom(context.world.system) catch @panic("the joint is in the system");
+        try context.reload();
+    };
+}
+
+test "a joint that can be made can be saved and restored" {
+    var host = try Host.start();
+    defer host.stop();
+    var world = try World.init();
+    defer world.deinit();
+    const context: MadeCase = try .init(&world);
+    defer context.deinit();
+    try shakedown.check(std.testing.allocator, &context, madeJointProperty, .{});
+}
+
+fn madeShape(source: *Source, box: zjolt.Shape) !zjolt.Shape {
+    const S = zjolt.Shape;
+    const pair = [_]zjolt.CompoundChild{
+        .{ .shape = box.handle, .position = vector(source, -2, 0, 0) },
+        .{ .shape = box.handle, .position = vector(source, 2, 0, 0) },
+    };
+    switch (gen.intRange(source, u32, 0, 16)) {
+        0 => return S.initBox(vector(source, 1, 0.5, 2), .{ .convex_radius = number(source, 0.05), .density = number(source, 1000) }),
+        1 => return S.initSphere(number(source, 1), .{ .density = number(source, 1000) }),
+        2 => return S.initCapsule(number(source, 0.5), number(source, 0.3), .{}),
+        3 => return S.initCylinder(number(source, 0.5), number(source, 0.3), .{ .convex_radius = number(source, 0.05) }),
+        4 => return S.initTriangle(vector(source, 0, 0, 0), vector(source, 1, 0, 0), vector(source, 0, 1, 0), .{}),
+        5 => return S.initTaperedCapsule(number(source, 0.5), number(source, 0.2), number(source, 0.4), .{}),
+        6 => return S.initTaperedCylinder(number(source, 0.5), number(source, 0.2), number(source, 0.4), .{}),
+        7 => return S.initConvexHull(&.{ vector(source, 0, 0, 0), vector(source, 1, 0, 0), vector(source, 0, 1, 0), vector(source, 0, 0, 1) }, .{}),
+        8 => return S.initPlane(vector(source, 0, 1, 0), number(source, 0), .{ .half_extent = number(source, 1000) }),
+        9 => {
+            var vertices = triangle_grid.vertices;
+            vertices[gen.intRange(source, usize, 0, vertices.len - 1)] = vector(source, 1, 2, 3);
+            return S.initMesh(&vertices, &triangle_grid.indices, .{});
+        },
+        10 => {
+            var heights: [64]f32 = @splat(1);
+            for (heights[0..3]) |*height| height.* = number(source, 2);
+            return S.initHeightField(&heights, 8, .{ .offset = vector(source, 0, 0, 0), .scale = vector(source, 1, 1, 1) });
+        },
+        11 => return S.initStaticCompound(&pair),
+        12 => {
+            const compound = try zjolt.MutableCompound.init(&pair);
+            errdefer compound.release();
+            _ = try compound.addChild(.{ .shape = box.handle, .position = vector(source, 0, 3, 0) });
+            return compound.asShape();
+        },
+        13 => return S.initScaled(box, vector(source, 2, 2, 2)),
+        14 => return S.initRotatedTranslated(box, vector(source, 1, 2, 3), try .fromAxisAngle(zjolt.vec3(0, 1, 0), 0.7)),
+        15 => return S.initOffsetCenterOfMass(box, vector(source, 0, 1, 0)),
+        else => return S.initEmpty(vector(source, 0, 0, 0)),
+    }
+}
+
+fn madeShapeProperty(box: *const zjolt.Shape, case: *shakedown.Case) !void {
+    const shape = madeShape(case.source, box.*) catch |e| switch (e) {
+        error.InvalidArgument, error.ShapeInvalid => return,
+        else => return e,
+    };
+    defer shape.release();
+    const blob = try shape.saveAlloc(std.testing.allocator);
+    defer std.testing.allocator.free(blob);
+    const again = try zjolt.Shape.restore(blob);
+    again.release();
+}
+
+test "a shape that can be made can be saved and restored" {
+    var host = try Host.start();
+    defer host.stop();
+    const box = try zjolt.Shape.initBox(zjolt.vec3(0.5, 0.5, 0.5), .{});
+    defer box.release();
+    try shakedown.check(std.testing.allocator, &box, madeShapeProperty, .{});
+}
+
+fn madeBodyProperty(context: *const MadeCase, case: *shakedown.Case) !void {
+    const source = case.source;
+    const system = context.world.system;
+    const made = if (source.chance(300_000)) blk: {
+        var desc: zjolt.SoftBodyDesc = .{ .shared_settings = context.cloth, .object_layer = Layers.moving };
+        vary(source, &desc);
+        break :blk zjolt.createAndAddSoftBody(system, desc, .activate);
+    } else blk: {
+        var desc: zjolt.BodyDesc = .{ .shape = context.box, .object_layer = Layers.moving };
+        vary(source, &desc);
+        // The moments of inertia alone: products of inertia that no body has are
+        // not looked for when a body is made.
+        for (&desc.mass_properties_override.inertia, 0..) |*moment, i| moment.* = if (i % 4 == 0) number(source, 1) else 0;
+        break :blk system.bodies().createAndAdd(desc, .activate);
+    };
+    const id = made catch |e| return std.testing.expectEqual(error.InvalidArgument, e);
+    defer system.bodies().destroy(id);
+    try context.reload();
+}
+
+test "a body that can be made can be saved and restored" {
+    var host = try Host.start();
+    defer host.stop();
+    var world = try World.init();
+    defer world.deinit();
+    const context: MadeCase = try .init(&world);
+    defer context.deinit();
+    try shakedown.check(std.testing.allocator, &context, madeBodyProperty, .{});
+}
+
+/// Changes a live body in a way that Jolt takes anything for.
+fn changeBody(source: *Source, bodies: zjolt.BodyInterface, id: zjolt.BodyId) void {
+    const value = hard(source);
+    switch (gen.intRange(source, u32, 0, 8)) {
+        0 => bodies.setPositionAndRotation(id, zjolt.rvec3(0, value, 0), null, .activate),
+        1 => bodies.setLinearVelocity(id, zjolt.vec3(value, 0, 0)),
+        2 => bodies.setAngularVelocity(id, zjolt.vec3(0, 0, value)),
+        3 => bodies.setFriction(id, value),
+        4 => bodies.setRestitution(id, value),
+        5 => bodies.setGravityFactor(id, value),
+        6 => bodies.setMaxLinearVelocity(id, value),
+        7 => bodies.setMaxAngularVelocity(id, value),
+        else => bodies.setInverseMass(id, value) catch {},
+    }
+}
+
+fn changedBodyProperty(context: *const MadeCase, case: *shakedown.Case) !void {
+    const bodies = context.world.system.bodies();
+    const id = try bodies.createAndAdd(.{ .shape = context.box, .object_layer = Layers.moving }, .activate);
+    defer bodies.destroy(id);
+    {
+        Host.stepping.store(true, .release);
+        defer Host.stepping.store(false, .release);
+        changeBody(case.source, bodies, id);
+    }
+    context.reload() catch |e| try std.testing.expectEqual(error.InvalidArgument, e);
+}
+
+test "a body that was changed can be restored, or is refused when it is saved" {
+    var host = try Host.start();
+    defer host.stop();
+    var world = try World.init();
+    defer world.deinit();
+    const context: MadeCase = try .init(&world);
+    defer context.deinit();
+    try shakedown.check(std.testing.allocator, &context, changedBodyProperty, .{});
 }

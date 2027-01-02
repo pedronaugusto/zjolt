@@ -1144,12 +1144,12 @@ pub const PhysicsSystem = struct {
     // The step
     //-------------------------------------------------------------------------
 
-    /// Advances the simulation in `collision_steps` sub-steps; 1 is normal,
-    /// more are for fast bodies. Returns the `UpdateError` mask: a non-empty one
-    /// means contacts were dropped, not that the step failed, and an assertion
-    /// trips on it (see docs/design.md). `error.InvalidArgument` while another
-    /// thread steps or restores the system, or when `job_system` has too few
-    /// jobs left.
+    /// Advances the simulation in `collision_steps` sub-steps, more than 1 for
+    /// fast bodies. A non-empty `UpdateError` mask means contacts were dropped,
+    /// and an assertion trips on it. A body whose values overflow reads NaN from
+    /// `getPosition`: destroy it or put it back (docs/design.md has both).
+    /// `error.InvalidArgument` while another thread steps or restores the
+    /// system, or when `job_system` has too few jobs left.
     pub fn step(
         self: PhysicsSystem,
         delta_time: f32,

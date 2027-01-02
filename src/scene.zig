@@ -147,8 +147,8 @@ pub const Scene = struct {
     /// Appends the joint `joint` describes, between bodies `body1`/`body2`
     /// (indices into this scene, or `world_body_index`). Read, not kept:
     /// release `constraint` and its bodies right after — later changes to it do
-    /// not reach this scene's copy. `error.Unsupported` for a joint not between
-    /// two bodies (a vehicle constraint); `error.InvalidArgument` for equal
+    /// not reach this scene's copy. `error.Unsupported` for a vehicle, a path
+    /// and a custom constraint; `error.InvalidArgument` for equal
     /// ends, or a body index this scene lacks (bodies must be added first).
     pub fn addConstraint(
         self: Scene,
@@ -167,9 +167,9 @@ pub const Scene = struct {
     /// Appends everything in `system` — every body, and every two-body
     /// constraint between them — to what this scene already holds: the other
     /// direction, a world built call by call, captured to be saved. Jolt marks
-    /// this a debugging aid; reads without stepping. `error.BodyNotFound` for a
-    /// constraint attached to a body the system no longer holds; checked whole
-    /// before appending, so a refusal leaves the scene as it was.
+    /// this a debugging aid. `error.BodyNotFound` for a constraint attached to a
+    /// body the system no longer holds, `error.Unsupported` for a path or a
+    /// custom constraint; either leaves the scene as it was.
     pub fn captureFrom(self: Scene, system: system_mod.PhysicsSystem) err.Error!void {
         try err.check(c.zjoltSceneFromPhysicsSystem(self.handle, system.handle));
     }
@@ -250,7 +250,10 @@ pub const Scene = struct {
     // NOT written: rigid-body/constraint `user_data` (comes back 0, unlike a SOFT body's); collision group FILTERS (re-attach via `BodyInterface.setCollisionGroup` after instantiating).
     //=========================================================================
 
-    /// Bytes `save` would write. Ask each time rather than caching it.
+    /// Bytes `save` would write. Ask each time rather than caching it. As
+    /// `save`, it refuses a scene that could not be restored, such as one
+    /// captured with a body at NaN: `error.InvalidArgument`, or
+    /// `error.ShapeInvalid` for a shape.
     pub fn saveSize(self: Scene) err.Error!usize {
         var size: usize = 0;
         try err.check(c.zjoltSceneSave(self.handle, null, 0, &size));
