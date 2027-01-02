@@ -925,6 +925,28 @@ test "a path constraint's position impulse is what holds the cart on the track" 
     try std.testing.expectApproxEqAbs(@as(f32, 0), rotation_lambda.x, 1e-6);
 }
 
+test "a fraction far past the path is clamped, or wrapped when the path loops" {
+    try zjolt.init(.{ .allocator = std.testing.allocator });
+    defer zjolt.deinit();
+
+    const normal = zjolt.vec3(0, 0, 1);
+    const points = [_]zjolt.PathPoint{
+        .{ .position = zjolt.vec3(0, 0, 0), .tangent = zjolt.vec3(1, 0, 0), .normal = normal },
+        .{ .position = zjolt.vec3(4, 0, 0), .tangent = zjolt.vec3(0, 1, 0), .normal = normal },
+        .{ .position = zjolt.vec3(4, 4, 0), .tangent = zjolt.vec3(-1, 0, 0), .normal = normal },
+    };
+    const open = try zjolt.ConstraintPath.initHermite(&points, false);
+    defer open.release();
+    try std.testing.expectEqual(points[2].position, (try open.pointOnPath(1e10)).position);
+    try std.testing.expectEqual(points[0].position, (try open.pointOnPath(-1e10)).position);
+
+    // 1e10 is 3333333333 rounds of three and one point more.
+    const loop = try zjolt.ConstraintPath.initHermite(&points, true);
+    defer loop.release();
+    try std.testing.expectEqual(points[1].position, (try loop.pointOnPath(1e10)).position);
+    try std.testing.expectEqual(points[2].position, (try loop.pointOnPath(-1e10)).position);
+}
+
 //=============================================================================
 // Body space against constraint space
 //=============================================================================

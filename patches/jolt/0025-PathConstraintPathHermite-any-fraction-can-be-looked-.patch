@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zjolt <zjolt@localhost>
+Date: Sat, 2 Jan 2027 08:56:14 +0000
+Subject: [PATCH] PathConstraintPathHermite: any fraction can be looked up
+
+GetIndexAndT converted the fraction to an int before it was wrapped or
+clamped to the points of the path. From 2^31 that conversion is undefined.
+On x86 it gives INT_MIN, whose negation overflows, and a looping path read
+a point in front of its array. PathConstraintSettings::mPathFraction,
+PathConstraint::SetPath and GetPointOnPath all get there.
+
+The fraction is now wrapped or clamped first. That is exact, so a fraction
+that worked gives the same point to the bit.
+---
+ Jolt/Physics/Constraints/PathConstraintPathHermite.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp b/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
+index 378fffe..7b3c4ae 100644
+--- a/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
++++ b/Jolt/Physics/Constraints/PathConstraintPathHermite.cpp
+@@ -170,9 +170,12 @@ void PathConstraintPathHermite::GetIndexAndT(float inFraction, int &outIndex, fl
+ {
+ 	int num_points = int(mPoints.size());
+ 
++	// Bring the fraction into the range of an int. This is exact, and the index ends up at the same point below.
++	float fraction = IsLooping()? fmod(inFraction, float(num_points)) : Clamp(inFraction, -1.0f, float(num_points));
++
+ 	// Start by truncating the fraction to get the index and storing the remainder in t
+-	int index = int(trunc(inFraction));
+-	float t = inFraction - float(index);
++	int index = int(trunc(fraction));
++	float t = fraction - float(index);
+ 
+ 	if (IsLooping())
+ 	{

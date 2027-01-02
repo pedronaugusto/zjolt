@@ -182,6 +182,8 @@ the Zig API or in what the build guarantees.
   turret or a door is when its `allowed_dofs` have no translation, was refused
   when it was restored, and so were the joints and shapes that are refused when
   they are made now.
+- A fraction of a path from 2^31 is clamped or wrapped like any other. A looping
+  path read outside its points with one.
 - A body that only turns is refused when its inertia is given as zero, which
   left it nothing to move along and stopped at an assertion.
 
